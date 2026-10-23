@@ -42,6 +42,8 @@ This page is the math reference for the SAE Steering plugin. Each modality follo
    Symbol table used across equations.
 10. [Reranking strategies](#10-reranking-strategies-reranking_strategy-config-key)  
     `feature-conditioned`, `latent-perturbation`, `constrained-subset`.
+11. [Latent share steering (`latent-share`)](#11-latent-share-steering-latent-share)  
+    Concept-share edits of the user's SAE code, grounded text, and steering suggestions.
 
 ### Reference
 
@@ -787,6 +789,142 @@ Source: `recommendation/sae_recommender.py`, the `constrained-subset` branch.
 
 The production system stays on `feature-conditioned` because that is what has been piloted. The other two are available as research toggles and are persisted on every `SaeApproachRun` row so retrospective analysis can match strategy to outcome.
 
+A fourth value, `latent-share`, does not combine the three building blocks at all: it edits the user's SAE code and ranks by ELSA alone. It is described separately in [Section 11](#11-latent-share-steering-latent-share).
+
+## 11. Latent share steering (`latent-share`)
+
+`latent-share` reads the user's SAE code as a **distribution over concepts** and steers by moving mass towards or away from concepts, in the style of Knots to Knobs. A slider, a text request and a suggestion all produce the same thing — signed values on the concept sliders — and all go through one operator. There is no genre bonus, gain, clamp or post-hoc reranking: with no edit the list is exactly the ELSA list.
+
+Source: `recommendation/latent_steering.py` (math), `recommendation/latent_runtime.py` (wiring), `modalities/text_grounded.py` (text), `routes/steering/actions.py::steering_suggestions` (suggestions endpoint).
+
+### 11.1 The user as concept shares
+
+The seed $h$ (`session["elsa_seed"]`, the mean embedding of the elicited movies) is standardised and encoded exactly as in SAE training:
+
+$$
+x = \frac{h - \bar{h}}{\sigma}, \qquad
+z = \mathrm{TopK}_k\bigl(\mathrm{ReLU}((x - b_{\mathrm{dec}}) W_{\mathrm{enc}} + b_{\mathrm{enc}})\bigr) \in \mathbb{R}^n_{\ge 0},
+$$
+
+with $\sigma$ the sample standard deviation of $h$. Let $m = \lVert z \rVert_1$ be the code's mass and $\bar{z} = z / m$ its **neuron shares**. The share of concept (cluster) $c$ is $\pi_c = \sum_{n \in M[c]} \bar{z}_n$. A neuron belongs to at most one cluster (for `TopKSAE-1024`, 1023 of the 1024 neurons are in one), so $\sum_c \pi_c \le 1$; an unclustered neuron keeps its share and is never steered directly.
+
+### 11.2 The operator and the decoder
+
+Every control — a slider, a text phrase, a suggestion — is a set of **signed steps** $s_c \in [-1, 1]$, each measured as a fraction of the profile mass $m$ and taken towards ($s_c > 0$) or away from ($s_c < 0$) a concept's pattern $p_c$:
+
+$$
+z' = (1 - A)\, z + m \sum_c s_c\, p_c, \qquad A = \sum_c \max(s_c, 0).
+$$
+
+The target $p_c$ is a distribution over the cluster's neurons. It is the user's own pattern inside the cluster ($z_{M[c]} / \sum z_{M[c]}$) if the user has any mass there, and otherwise the cluster's catalogue-mean activation pattern.
+
+- **A positive step** is a convex combination. For one concept it is exactly the Knots to Knobs operator, $\bar{z}' = (1 - \alpha)\bar{z} + \alpha p$. The mass $m$ and non-negativity are kept, and the concept's share becomes $(1 - s_c)\pi_c + s_c$. If $A > 0.95$, the positive steps are scaled so that $A = 0.95$, which keeps a sliver of the original profile.
+- **A negative step** moves the same amount of mass *away* from the concept. On a concept the user owns, it first removes their own mass there, and $\lvert s_c \rvert > \pi_c$ goes past removal. On a concept the user does not have, it still acts, unlike an attenuation of the user's share would. The code may then be negative on those neurons, which the linear decoder handles like any other edit. The negative steps are capped at a total of $1$ (the profile's own mass).
+
+The two directions are deliberately not mirror images of each other on the simplex. An attenuation $\bar{z} \odot (1 - b\,\mathbb{1}_{M[c]})$ cannot touch concepts the user lacks. It is also weak on everything but the user's dominant concept, because the collaborative neighbourhood keeps recommending the same movies through the concepts that were left in place. On the app-flow benchmark of [Section 11.5](#115-offline-check), a full step away cut the share of concept-carrying movies on the next page by 74 % for the user's concepts #2–4. For concepts the user does not have but that appear on the page, the cut was 60 %. Attenuation cut 57 % and 0 % respectively. Only on the user's dominant concept, whose share exceeds $\alpha_{\max}$, did attenuation cut more (75 % vs 64 %).
+
+**Slider values.** Each concept slider carries $v_c \in [-1, 1]$, and its step is $s_c = \alpha_{\max} v_c$. A slider at either end therefore moves $\alpha_{\max}$ of the profile towards or away from the concept. The iteration controller stores $v_c \cdot$ `SLIDER_AMPLIFICATION` on every neuron of the cluster ([Section 2](#2-sliders-fr-0506)). The runtime reads it back as $v_c = \mathrm{clip}(\mathrm{mean}_{n \in M[c]} a_n / 2.0,\, -1,\, 1)$.
+
+**Decoding.** The edit is decoded as a *change* to the seed, so the SAE reconstruction error stays in place:
+
+$$
+h' = h + \sigma\, s\, (z' - z)\, W_{\mathrm{dec}}, \qquad
+s = \frac{\lVert x \rVert}{\lVert z W_{\mathrm{dec}} + b_{\mathrm{dec}} \rVert},
+$$
+
+where $s$ fixes the scale of the decoder, which was trained with a cosine loss and so has no fixed scale of its own. Items are ranked by $\mathrm{score}(i) = \hat{e}_i^{\top} h'$ with $\hat{e}_i$ the $L_2$-normalised item embedding. With no edit, $z' = z$ and $h' = h$, so the ranking is pure ELSA.
+
+**Reported influence.** `latent_share_moved_share` is $\tfrac{1}{2}\lVert z' - z \rVert_1 / m$, the fraction of the profile that moved; with only positive steps it is the total-variation distance between the shares before and after. The influence label is *Low* below $0.05$, *Medium* below $0.15$ and *High* otherwise.
+
+### 11.3 Grounded text
+
+A request is split into signed phrases. Clauses are separated by punctuation or "but". Inside a clause, a cue word starts a new phrase with its own sign: *less, no, not, without, avoid, …* lower and *more, want, …* raise, so "comedy without romance" raises comedy and lowers romance. Words before the first cue and parts joined by "and" inherit the sign of the previous phrase, so "less romance and violence" lowers both. A "like <title>" reference that names a catalogue title is kept whole, so cue words inside a title do not split it; "like" after a subject or adverb ("I'd like action") is the verb, not a title cue. Each phrase is resolved in this order:
+
+1. **"like <title>"**: fuzzy title match (`difflib`, cutoff $0.75$). The phrase profile is that movie's concept activations.
+2. **An exact concept label** ("Romantic Stories"): that concept, with value $\pm 1$.
+3. **Words**: unigrams and bigrams after stop-word removal, matched against a movie×term index built from user tags (`tags.csv`) and genres.
+
+The term weight is $w_{i,t} = (1 + \log c_{i,t}) \cdot \mathrm{idf}_t$, where $c_{i,t}$ is how many tag assignments of movie $i$ contain term $t$. Here $\mathrm{idf}_t = \log(N / \mathrm{df}_t)$ if $\mathrm{df}_t \ge 3$ and $0$ otherwise. A phrase matches movie $i$ with $r_i = \sum_{t \in q} w_{i,t}\, \mathrm{idf}_t / \lVert \mathrm{idf}_q \rVert$.
+
+With $C_{i,c} = \sum_{n \in M[c]} f_{i,n}$ the activation of concept $c$ in movie $i$, a phrase becomes a **concept contrast**: the mean concept activation of the movies it describes minus the catalogue mean,
+
+$$
+\kappa_c = \frac{\sum_i r_i\, C_{i,c}}{\sum_i r_i} - \mu_c, \qquad
+\ell_c = \frac{\kappa_c}{\sigma_c},
+$$
+
+where $\mu_c, \sigma_c$ are the mean and standard deviation of $C_{\cdot,c}$ over the catalogue and $\ell_c$ is the standardised contrast (lift). For "like <title>", the movie's own activations replace the weighted mean. A phrase is one slider step in total, split over its concepts in proportion to their score:
+
+- **"more X"** spreads $+1$ over the **3 concepts with the largest lift** $\ell_c > 0$: the concepts most *specific* to X.
+- **"less X"** spreads $-1$ over the **10 concepts with the largest contrast** $\kappa_c > 0$: the concepts X is *made of*.
+
+The asymmetry is the main empirical result behind this design ([Section 11.5](#115-offline-check)). To add X, a few specific concepts suffice: their movies enter the list. To remove X, the edit has to push against every direction in which X movies differ from the catalogue, otherwise the collaborative neighbourhood brings X back. In the SAE code, a phrase like "superhero" is spread over many concepts. Its full contrast decoded through $W_{\mathrm{dec}}$ has cosine $0.75$ with the ELSA-space concept activation vector of X, against $0.33$ for its top-3 part.
+
+**Relation to a closed-form text→concept map.** A ridge map from the movie×term matrix $T$ to the centred concept activations, $W = (T^{\top}T + \lambda I)^{-1} T^{\top}(C - \mu)$, gives a phrase with query vector $q$ the contrast $\kappa = qW$. In the dual form this is $\kappa = (qT^{\top})(TT^{\top} + \lambda I)^{-1}(C - \mu)$, which for $\lambda \to \infty$ becomes proportional to $(qT^{\top})(C - \mu) = \sum_i r_i (C_{i,\cdot} - \mu)$. That is exactly the TF-IDF-weighted mean contrast above. On the held-out benchmark the ridge map improved monotonically with $\lambda$: "less X" went from $0.34 / 0.13$ right / wrong direction at $\lambda = 0.1$ to $0.65 / 0.05$ at $\lambda = 100$, against $0.71 / 0.03$ for the limit. The plugin therefore uses the limit, which needs no inversion, no $\lambda$ and no vocabulary cap. A small $\lambda$ estimates the *partial* effect of a tag with the co-occurring tags held fixed, whereas a request like "superhero" means the *marginal* "movies like those tagged superhero".
+
+Grounding does not depend on the participant, so the same phrase always yields the same slider values. Values of all phrases are summed, clipped to $[-1, 1]$ and dropped below $0.01$. They then act as slider values on the same concept sliders the participant sees ([Section 11.2](#112-the-operator-and-the-decoder)). The UI snaps them to its $0.05$ slider grid.
+
+The term index is built once from `tags.csv` / `movies.csv` and cached as `data/text_index_<dataset>.npz`.
+
+**Dense grounding (optional, `STEERING_TEXT_ENCODER`).** Word phrases can instead go through a sentence encoder. Each movie gets a document: "<Title> (<year>). Genres: …. <plot> Tags: <its 20 most frequent tags>." Let $e_i$ be the document's embedding, $\tilde E$ the centred embedding matrix and $Z = (C - \mu)/\sigma$ the standardised concept activations. One ridge map from the encoder's space onto the concepts is fitted on the catalogue:
+
+$$
+W = (\tilde E^{\top}\tilde E + \lambda I)^{-1}\tilde E^{\top} Z, \qquad
+\kappa(q) = \sigma \odot \big((\mathrm{enc}(q) - q_0)\, W\big),
+$$
+
+where $q_0$ is the mean embedding of the concept labels, the centre of the query side. $\kappa(q)$ is the predicted concept contrast of a movie the phrase describes. It replaces the TF-IDF contrast above; the slider values and the operator are unchanged. One difference in concept selection: "less X" also ranks by lift $\kappa_c/\sigma_c$. The map's errors are comparable on the standardised scale, so ranking by $\kappa = \sigma \odot \hat z$ would rank broad, high-$\sigma$ concepts by their noise.
+
+This is the ridge map of the paragraph above with dense features in place of term counts. As $\lambda \to \infty$ it becomes $\kappa \propto \sum_i \langle \mathrm{enc}(q) - q_0, \tilde e_i\rangle (C_i - \mu)$, the similarity-weighted contrast. $\lambda$ minimises generalised cross-validation over the catalogue, so it is set by how well text predicts the concepts of held-out movies, not by any steering result.
+
+Negation never reaches the encoder: the parser strips the cue words and keeps the sign. Titles and exact concept labels still resolve as before. The map is cached as `data/text_map_<model>_<dataset>_<encoder>.npz`.
+
+### 11.4 Steering suggestions
+
+Suggestions are personalised from the participant's current profile. *Explore* chips name concepts the participant does not have yet. *Trim* chips name dominant concepts. Clicking a chip only appends "more/less <label>" to the text field; nothing is applied until the participant submits.
+
+**Concept EASE over dataset users.** Each dataset user $u$ is represented like a participant after elicitation: $h_u$ is the mean embedding of the movies they rated at least $4.0$. It is encoded by the SAE and read as concept shares $\pi^{(u)}$ ([Section 11.1](#111-the-user-as-concept-shares)). With $G = \sum_u \pi^{(u)} \pi^{(u)\top}$, the closed form of EASE (Steck, 2019) gives
+
+$$
+P = (G + \lambda I)^{-1}, \qquad
+B = I - P\, \mathrm{diag}(1 / \mathrm{diag}(P)), \qquad
+\lambda = 0.5 \cdot \mathrm{mean}(\mathrm{diag}(G)),
+$$
+
+so $B_{cc} = 0$. This is collaborative filtering over concepts instead of items. The explore score of concept $c$ is $(\pi^{\top} B)_c$, computed over concepts with $\pi_c < 0.02$. $G$ needs one pass over `ratings.csv`; for `ml-32m-filtered` that is $\approx 31$k users and $2.95$M likes in about 3 s. It is cached as `data/concept_gram_<model>_<dataset>.npz` and rebuilt when the cluster ids change.
+
+**Faithfulness filter.** Each candidate is previewed with the operator of [Section 11.2](#112-the-operator-and-the-decoder) at the study's $\alpha_{\max}$: $v_c = +1$ (a full step towards) for explore and $v_c = -1$ (a full step away) for trim. The top-10 before and after are compared, excluding elicited and liked movies. A candidate is shown only if at least two movies **carrying the concept** ($C_{i,c} > 0$) enter the top-10 (explore) or leave it (trim). Without this check, a concept can pass "the list changed" while the movies that enter have nothing to do with its label. At most 4 explore and 2 trim chips are shown. The chip's tooltip previews up to 3 entering movies, those carrying the concept first.
+
+Shown chips and clicks are logged as `ui-event`s with `source = "steering-suggestions"`.
+
+### 11.5 Offline check
+
+The design choices above were made on an offline benchmark that mirrors the app flow. It is a sanity check, not a substitute for the user study.
+
+**Setup.**
+
+- **Profiles:** 10 seed profiles (e.g. *Spider-Man*; *The Notebook* + *Pride & Prejudice*; *Toy Story* + *Finding Nemo*; *The Godfather* + *Goodfellas*).
+- **Pages:** iteration 1 is the ELSA top-20. It is then excluded, as the app does, and iteration 2 is the next 20 after one request. The control is the next 20 without the request.
+- **Requests:** "more X" and "less X" for 25 tag/genre terms (romance, horror, superhero, dystopia, heist, …).
+- **Held-out effect:** tags are split by user. Grounding uses only even users' tags plus genres. The effect is measured with odd users' tags only, as the change in the share of the page tagged with X. This keeps the grounding from grading itself.
+- **Reported metrics:** the share of requests that moved the page in the right or wrong direction, and the overlap with the control page. *Targeting* is effect / (replaced movies × room left), where $1$ means the replaced movies are X at the base rate, i.e. the request did not aim at X at all.
+
+| Request | Design | Effect | Right / wrong direction | Overlap | Targeting |
+| --- | --- | --- | --- | --- | --- |
+| more X | top-3 lift, one step towards | $+0.40$ | $0.97 / 0.02$ | $0.40$ | $0.84$ |
+| less X | top-3 lift, attenuation (previous design) | $+0.03$ | $0.43 / 0.08$ | $0.89$ | $0.68$ |
+| less X | top-10 contrast, one step away (**current**) | $+0.07$ | $0.71 / 0.03$ | $0.83$ | $1.23$ |
+| less X | *reference:* subtract the ELSA-space CAV of X (no SAE) | $+0.09$ | $0.75 / 0.01$ | $0.83$ | $1.39$ |
+
+Removing is much harder than adding even for the best linear direction in ELSA space (the CAV row): the movies most similar to the user stay similar along most other directions. The current design gets close to that reference while staying inside the SAE concept space and the slider scale. Variants that were tried and rejected on the same benchmark:
+
+- Bayesian conditioning of the shares on ¬X, $\pi'_c \propto \pi_c (1 - P(X \mid c))$: effect $+0.04$.
+- Attenuation with max-normalised weights: $+0.06$, but $7$ % wrong direction.
+- Fewer concepts for "less X": 3 / 5 / 7 concepts gave targeting $0.87 / 1.03 / 1.08$.
+- A ridge text→concept map with finite $\lambda$ (see [Section 11.3](#113-grounded-text)): worse than its $\lambda \to \infty$ limit for every $\lambda \in \{0.1, 1, 10, 100\}$ on "less X", and equal at best on "more X".
+- Raising with the dense contrast: $+0.05$ to $+0.07$ instead of $+0.40$.
+- Decoding without the reconstruction error: stronger lowering, but with no edit, a *Spider-Man* profile's next page fell from $0.60$ to $0.35$ superhero movies, so the "no edit = ELSA" guarantee would be lost.
+
 ---
 
 ## Appendix: What is configurable
@@ -795,7 +933,7 @@ Every numeric constant in the formulas above is either a **config key** (researc
 
 | Symbol in formulas | Code name | Default | Scope | Read from |
 | --- | --- | --- | --- | --- |
-| $\alpha$ (slider amplification) | `SLIDER_AMPLIFICATION` | `2.0` | **hardcoded** | `modalities/sliders.py` |
+| $\alpha$ (slider amplification) | `SLIDER_AMPLIFICATION` | `2.0` | **hardcoded** | `constants.py` |
 | $\beta$ (toggle magnitude) | `toggle_default_weight` | `0.65` | per-approach (study-level fallback) | `active_model` → `conf` |
 | $w^\ast$ (text baseline) | `text_steering_weight` | `0.55` | per-approach (study-level fallback) | `active_model` → `conf` |
 | `top-K` (text) | `text_steering_top_k` | `6` | per-approach (study-level fallback) | `active_model` → `conf` |
@@ -807,7 +945,9 @@ Every numeric constant in the formulas above is either a **config key** (researc
 | $\lambda$ (like weight for seed) | `selection_signal_weight` | `0.5` (or `0.25` with sliders/toggles/hybrid) | per-approach (study-level fallback) | `active_model` → `conf` |
 | $K$ (`like_cap`) | — | `10` | **hardcoded** at the call site | `iteration_controller.py` |
 | SAE checkpoint | `sae` | `DEFAULT_TOPK_SAE_MODEL_ID` | per-approach | `active_model` |
-| Reranking strategy | `reranking_strategy` ∈ {`feature-conditioned`, `latent-perturbation`, `constrained-subset`} | `feature-conditioned` | study-level | `conf` |
+| Reranking strategy | `reranking_strategy` ∈ {`feature-conditioned`, `latent-perturbation`, `constrained-subset`, `latent-share`} | `feature-conditioned` | study-level | `conf` |
+| $\alpha_{\max}$ (latent share) | `latent_share_alpha_max` | `0.20` | study-level (or per-approach via `models[*].latent_share_alpha_max`) | `conf` |
+| Step caps $0.95$ (towards) / $1.0$ (away), text concepts 3 ("more") / 10 ("less"), explore threshold $\pi_c < 0.02$, like threshold $4.0$, EASE $\lambda$ factor $0.5$, text `min_df` $3$ / title cutoff $0.75$, suggestions 4 explore + 2 trim, $\ge 2$ concept movies in the top-10 | `MAX_TOTAL_RAISE`, `MAX_TOTAL_LOWER`, `TEXT_RAISE_CONCEPTS`, `TEXT_LOWER_CONCEPTS`, `POSITIVE_RATING`, … | as shown | **hardcoded** | `recommendation/latent_steering.py` |
 | $\alpha$ (latent perturbation) | `latent_perturbation_alpha` | `0.30` | study-level (or per-approach via `models[*].latent_perturbation_alpha`) | `conf` |
 | $\tau$ (constrained subset) | `constrained_subset_tau` | `0.25` | study-level (or per-approach via `models[*].constrained_subset_tau`) | `conf` |
 | $\gamma, c$ (`feature-conditioned`) | adaptive | computed per iteration from candidate-set quantiles | **hardcoded** | `recommendation/sae_recommender.py` |

@@ -217,6 +217,10 @@ class TextSteering(SteeringModality):
 
     def apply(self, data: Dict[str, Any], *, conf: dict, active_model: dict) -> SteeringResult:
         query = (data.get("query") or "").strip()
+        from .text_grounded import apply_grounded_text, is_grounded
+
+        if is_grounded(conf):
+            return apply_grounded_text(query, active_model=active_model)
         active_sae_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
         semantic_registry = load_semantic_clusters(active_sae_id)
         resolved = resolve_text_query_to_clusters(

@@ -5,12 +5,10 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from ..approach_state import get_approach_id_map, get_approach_token_set, set_approach_token_set
-from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, Modalities
+from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, SLIDER_AMPLIFICATION, Modalities
 from ..recommendation.features import get_sae_features, personalized_features
 from ..recommendation.semantic_registry import is_near_duplicate_label, normalize_label
 from .base import SteeringModality, SteeringResult
-
-SLIDER_AMPLIFICATION = 2.0
 
 
 class SliderSteering(SteeringModality):

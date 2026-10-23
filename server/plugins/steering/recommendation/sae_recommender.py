@@ -24,6 +24,7 @@ try:
     from ..constants import (
         DEFAULT_CONSTRAINED_SUBSET_TAU,
         DEFAULT_LATENT_PERTURBATION_ALPHA,
+        DEFAULT_LATENT_SHARE_ALPHA_MAX,
         DEFAULT_RERANKING_STRATEGY,
         SUPPORTED_RERANKING_STRATEGIES,
     )
@@ -37,6 +38,7 @@ except ImportError:
     from server.plugins.steering.constants import (
         DEFAULT_CONSTRAINED_SUBSET_TAU,
         DEFAULT_LATENT_PERTURBATION_ALPHA,
+        DEFAULT_LATENT_SHARE_ALPHA_MAX,
         DEFAULT_RERANKING_STRATEGY,
         SUPPORTED_RERANKING_STRATEGIES,
     )
@@ -144,7 +146,9 @@ class SAERecommender:
         if not os.path.exists(ratings_path):
             return None
 
-        item_values: List[str] = []
+        # A set, not a list of every rating row: ratings.csv has ~3M rows and the
+        # list (plus its numpy copy) needs several hundred MB.
+        item_values = set()
         with open(ratings_path, "r", encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
             if not reader.fieldnames:
@@ -159,11 +163,12 @@ class SAERecommender:
             if item_col is None:
                 return None
             for row in reader:
-                item_values.append(str(row[item_col]))
+                item_values.add(str(row[item_col]))
 
-        ordered = np.unique(np.array(item_values, dtype=str))
+        # Same lexicographic order as np.unique over the string IDs.
+        ordered = sorted(item_values)
         item_ids: List[int] = []
-        for value in ordered.tolist():
+        for value in ordered:
             try:
                 item_ids.append(int(value))
             except Exception:
@@ -418,6 +423,18 @@ class SAERecommender:
 
         exclude_set = set(exclude_items or [])
         allowed_set = set(allowed_ids) if allowed_ids is not None else set(self.item_ids)
+        if strategy == "latent-share" and seed_embedding is not None:
+            return self._latent_share_recommendations(
+                feature_adjustments,
+                n_items=n_items,
+                exclude_set=exclude_set,
+                allowed_set=allowed_set,
+                seed_embedding=seed_embedding,
+                alpha_max=float(
+                    params.get("latent_share_alpha_max", DEFAULT_LATENT_SHARE_ALPHA_MAX)
+                ),
+                return_debug=bool(_kwargs.get("return_debug", False)),
+            )
         device = self.item_features.device
         n_items_total = self.item_features.shape[0]
         n_features = self.item_features.shape[1]
@@ -671,6 +688,88 @@ class SAERecommender:
                 "latent_perturbation_alpha": round(float(latent_alpha), 4) if strategy == "latent-perturbation" else None,
                 "constrained_subset_tau": round(float(constrained_tau), 4) if strategy == "constrained-subset" else None,
                 "constrained_subset_survivors": int(constraint_mask.sum().item()) if constraint_mask is not None else None,
+                "top_up": movers.get("top_up", []),
+                "top_down": movers.get("top_down", []),
+            },
+        }
+
+    def _latent_share_recommendations(
+        self,
+        feature_adjustments: Dict[int, float],
+        *,
+        n_items: int,
+        exclude_set: set,
+        allowed_set: set,
+        seed_embedding: np.ndarray,
+        alpha_max: float,
+        return_debug: bool,
+    ) -> Union[List[Dict], Dict]:
+        """``latent-share`` strategy: edit concept shares of the user's SAE code,
+        decode with the reconstruction error kept, rank by ELSA scores only
+        (docs/equations.md §11)."""
+        from .latent_runtime import get_latent_runtime
+
+        runtime = get_latent_runtime(self, self.model_id or DEFAULT_TOPK_SAE_MODEL_ID)
+        ranked = runtime.rank(seed_embedding, feature_adjustments, alpha_max)
+        base = torch.tensor(ranked["base_scores"], dtype=torch.float32)
+        scores = torch.tensor(ranked["scores"], dtype=torch.float32)
+        valid = torch.tensor(
+            [mid in allowed_set and mid not in exclude_set for mid in self.item_ids],
+            dtype=torch.bool,
+        )
+        masked = torch.where(valid, scores, torch.full_like(scores, float("-inf")))
+        results = []
+        for idx in torch.argsort(masked, descending=True)[:n_items].tolist():
+            if not bool(valid[idx]):
+                break
+            results.append(
+                {
+                    "movie_id": int(self.item_ids[idx]),
+                    "score": round(float(scores[idx]), 4),
+                    "cf_score": round(float(base[idx]), 4),
+                    "genre_score": 0.0,
+                    "steering_score": round(float(scores[idx] - base[idx]), 4),
+                }
+            )
+        if not return_debug:
+            return results
+        steering = scores - base
+        movers = self._build_rank_deltas(
+            base_scores=base,
+            final_scores=scores,
+            valid_mask=valid,
+            cf_scores=base,
+            genre_scores=torch.zeros_like(base),
+            steering_scores=steering,
+            top_k=5,
+        )
+        moved = ranked["moved_share"]
+        if moved < 0.05:
+            influence = "Low impact"
+        elif moved < 0.15:
+            influence = "Medium impact"
+        else:
+            influence = "High impact"
+        return {
+            "results": results,
+            "debug": {
+                "blend_strategy": "latent-share",
+                "reranking_strategy": "latent-share",
+                "cf_weight": 1.0,
+                "genre_weight": 0.0,
+                "prior_tiebreak_weight": 0.0,
+                "adaptive_gamma": 0.0,
+                "steering_clamp": 0.0,
+                "steering_ratio": round(moved, 4),
+                "influence_level": influence,
+                "latent_share_alpha_max": round(alpha_max, 4),
+                "latent_share_moved_share": round(moved, 4),
+                "latent_share_cluster_values": {
+                    c: round(v, 4) for c, v in ranked["cluster_values"].items()
+                },
+                "latent_perturbation_alpha": None,
+                "constrained_subset_tau": None,
+                "constrained_subset_survivors": None,
                 "top_up": movers.get("top_up", []),
                 "top_down": movers.get("top_down", []),
             },

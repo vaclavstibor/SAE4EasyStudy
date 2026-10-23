@@ -4,8 +4,11 @@ from flask import session
 
 from .constants import (
     DEFAULT_BASE_MODEL_ID,
+    DEFAULT_CONSTRAINED_SUBSET_TAU,
     DEFAULT_DATASET_VARIANT,
     DEFAULT_FEATURE_SELECTION_ALGORITHM,
+    DEFAULT_LATENT_PERTURBATION_ALPHA,
+    DEFAULT_LATENT_SHARE_ALPHA_MAX,
     DEFAULT_RERANKING_STRATEGY,
     DEFAULT_SELECTION_SIGNAL_WEIGHT,
     DEFAULT_SELECTION_SIGNAL_WEIGHT_WITH_FEATURE_CONTROLS,
@@ -112,6 +115,26 @@ def normalize_reranking_strategy(strategy) -> str:
     if strategy in SUPPORTED_RERANKING_STRATEGIES:
         return strategy
     return DEFAULT_RERANKING_STRATEGY
+
+
+def get_reranking_settings(conf: dict, model_cfg: dict):
+    """Study-level reranking strategy plus its parameters. Strategy-specific
+    knobs live on the approach and fall back to study level, then constants."""
+    conf = conf or {}
+    model_cfg = model_cfg or {}
+
+    def knob(name, default):
+        return float(model_cfg.get(name, conf.get(name, default)))
+
+    strategy = normalize_reranking_strategy(conf.get("reranking_strategy"))
+    params = {
+        "latent_perturbation_alpha": knob(
+            "latent_perturbation_alpha", DEFAULT_LATENT_PERTURBATION_ALPHA
+        ),
+        "constrained_subset_tau": knob("constrained_subset_tau", DEFAULT_CONSTRAINED_SUBSET_TAU),
+        "latent_share_alpha_max": knob("latent_share_alpha_max", DEFAULT_LATENT_SHARE_ALPHA_MAX),
+    }
+    return strategy, params
 
 
 def normalize_dataset_variant(dataset_id: str) -> str:

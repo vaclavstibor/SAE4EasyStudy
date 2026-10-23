@@ -14,17 +14,14 @@ from ..approach_state import (
     set_approach_movie_set,
 )
 from ..constants import (
-    DEFAULT_CONSTRAINED_SUBSET_TAU,
-    DEFAULT_LATENT_PERTURBATION_ALPHA,
-    DEFAULT_RERANKING_STRATEGY,
     DEFAULT_STEERING_MODE,
     DEFAULT_TOPK_SAE_MODEL_ID,
-    SUPPORTED_RERANKING_STRATEGIES,
+    SLIDER_AMPLIFICATION,
     Modalities,
     get_default_models,
 )
 from ..modalities.registry import get_modality_strategy
-from ..modalities.sliders import SLIDER_AMPLIFICATION, compute_updated_sliders
+from ..modalities.sliders import compute_updated_sliders
 from ..recommendation.semantic_registry import expand_feature_adjustments
 from ..recommendation.service import (
     generate_steered_recommendations,
@@ -34,6 +31,7 @@ from ..recommendation.service import (
 from ..study_config import (
     get_active_model_config,
     get_audit_approach_indices,
+    get_reranking_settings,
     get_study_dataset_variant,
     normalize_steering_mode,
     normalize_study_config,
@@ -106,28 +104,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     steering_mode_for_iteration = active_model_cfg.get(
         "steering_mode", conf.get("steering_mode", DEFAULT_STEERING_MODE)
     )
-    reranking_strategy = (
-        str(conf.get("reranking_strategy") or DEFAULT_RERANKING_STRATEGY).strip().lower()
-    )
-    if reranking_strategy not in SUPPORTED_RERANKING_STRATEGIES:
-        reranking_strategy = DEFAULT_RERANKING_STRATEGY
-    # Strategy-specific knobs live alongside the model definition (per-
-    # approach) and fall back to study-level then constant defaults.
-    # The reranker reads them only when its branch is active.
-    reranking_params = {
-        "latent_perturbation_alpha": float(
-            active_model_cfg.get(
-                "latent_perturbation_alpha",
-                conf.get("latent_perturbation_alpha", DEFAULT_LATENT_PERTURBATION_ALPHA),
-            )
-        ),
-        "constrained_subset_tau": float(
-            active_model_cfg.get(
-                "constrained_subset_tau",
-                conf.get("constrained_subset_tau", DEFAULT_CONSTRAINED_SUBSET_TAU),
-            )
-        ),
-    }
+    reranking_strategy, reranking_params = get_reranking_settings(conf, active_model_cfg)
 
     if not preferences_approved:
         return preference_confirmation_error()

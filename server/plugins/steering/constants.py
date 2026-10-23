@@ -46,6 +46,10 @@ PROLIFIC_BASE_URL = "https://app.prolific.com/submissions/complete"
 
 TEXT_STEERING_MAX_QUERY_CHARS = 200
 
+#: Server-side gain applied to a slider delta before it is accumulated per
+#: neuron (see docs/equations.md §2).
+SLIDER_AMPLIFICATION = 2.0
+
 DEFAULT_TEXT_COMPOSITION_MODE = "replace"
 SUPPORTED_TEXT_COMPOSITION_MODES = {"replace", "add", "intersect"}
 
@@ -64,6 +68,13 @@ SUPPORTED_RERANKING_STRATEGIES = {
     # is at least τ × max(positive sae score), then ranks the
     # surviving subset by base CF + genre. See docs/equations.md §10.3.
     "constrained-subset",
+    # Latent share steering (Knots-to-Knobs style). Edits the user's SAE code
+    # with signed concept steps -- a step towards = convex combination toward
+    # the concept, a step away = the same mass moved away from it -- and decodes
+    # the edit with the reconstruction error kept, so no edit = pure ELSA. No genre
+    # bonus, gain or clamp. Also switches text steering to grounded concepts and
+    # enables steering suggestions. See docs/equations.md §11.
+    "latent-share",
 }
 
 #: Default α used by the ``latent-perturbation`` strategy. The seed
@@ -99,3 +110,8 @@ def get_default_models():
             "feature_selection_algorithm": DEFAULT_FEATURE_SELECTION_ALGORITHM,
         },
     ]
+
+#: Default α_max used by the ``latent-share`` strategy: a slider at its
+#: maximum moves this fraction of the user's concept mass into the concept
+#: (Knots to Knobs' α; their qualitative example uses 0.15).
+DEFAULT_LATENT_SHARE_ALPHA_MAX = 0.20

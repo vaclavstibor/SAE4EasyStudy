@@ -1,0 +1,380 @@
+"""Tests for latent share steering, grounded text and steering suggestions."""
+
+import re
+
+import numpy as np
+import pytest
+
+from server.plugins.steering.recommendation import latent_steering as ls
+
+
+def _steering(seed=0, n_items=30, d=8, d_s=12, k=4):
+    rng = np.random.default_rng(seed)
+    items = rng.normal(size=(n_items, d))
+    encoder_w = rng.normal(size=(d, d_s))
+    encoder_b = np.zeros(d_s)
+    decoder_w = rng.normal(size=(d_s, d))
+    decoder_b = rng.normal(size=d) * 0.1
+    clusters = {"c0": [0, 1], "c1": [2, 3, 4], **{f"c{j}": [j + 3] for j in range(2, 9)}}
+    tmp = ls.ShareSteering(
+        items, encoder_w, encoder_b, decoder_w, decoder_b, k, np.ones((n_items, d_s)), clusters
+    )
+    codes = np.stack([tmp.encode_standardised(tmp._standardise(row)[0]) for row in tmp.items])
+    return ls.ShareSteering(items, encoder_w, encoder_b, decoder_w, decoder_b, k, codes, clusters)
+
+
+def _code(d_s=12):
+    z = np.zeros(d_s)
+    z[[0, 2, 5, 7]] = [3.0, 1.0, 0.5, 0.5]
+    return z
+
+
+def test_single_raise_is_the_knots_to_knobs_convex_combination():
+    z = _code()
+    target = np.zeros_like(z)
+    target[9] = 1.0
+    steered = ls.ShareSteering.steer(z, [(target, 0.3)])
+    expected = (1 - 0.3) * z / z.sum() + 0.3 * target
+    np.testing.assert_allclose(steered / z.sum(), expected)
+
+
+def test_raises_preserve_mass_and_non_negativity():
+    z = _code()
+    p = np.zeros_like(z)
+    p[[9, 10]] = [0.5, 0.5]
+    q = np.zeros_like(z)
+    q[[0, 2]] = [0.25, 0.75]
+    # The two raises sum to 1.3 and are scaled down to MAX_TOTAL_RAISE.
+    steered = ls.ShareSteering.steer(z, [(p, 0.4), (q, 0.9)])
+    assert steered.min() >= 0
+    assert steered.sum() == pytest.approx(z.sum())
+    assert steered[[9, 10]].sum() / z.sum() == pytest.approx(0.4 / 1.3 * ls.MAX_TOTAL_RAISE)
+
+
+def test_negative_step_moves_mass_away_even_from_an_absent_concept():
+    z = _code()
+    p = np.zeros_like(z)
+    p[[9, 10]] = [0.5, 0.5]  # the user has no mass there
+    steered = ls.ShareSteering.steer(z, [(p, -0.2)])
+    np.testing.assert_allclose(steered, z - 0.2 * z.sum() * p)
+    # Up and down steps combine: the raise is a convex combination, the
+    # step away is added on top.
+    q = np.zeros_like(z)
+    q[0] = 1.0
+    both = ls.ShareSteering.steer(z, [(q, 0.3), (p, -0.2)])
+    np.testing.assert_allclose(both, 0.7 * z + z.sum() * (0.3 * q - 0.2 * p))
+
+
+def test_no_edit_returns_exact_elsa_scores_and_edits_are_linear():
+    st = _steering()
+    h = st.items[[1, 4, 7]].mean(axis=0)
+    state = st.user_state(h)
+    np.testing.assert_allclose(st.scores(state, state.z.copy()), st.items @ h)
+    dz = np.zeros_like(state.z)
+    dz[3] = 1.0
+    gain = st.scores(state, state.z + 2 * dz) - st.scores(state)
+    np.testing.assert_allclose(gain, 2 * (st.scores(state, state.z + dz) - st.scores(state)))
+
+
+def test_slider_values_raise_and_remove_clusters():
+    st = _steering()
+    state = st.user_state(st.items[[0, 1, 2]].mean(axis=0))
+    shares_before = st.cluster_shares(state.z)
+    z_up = st.edit_from_cluster_values(state.z, {"c1": 1.0}, alpha_max=0.2)
+    assert st.cluster_shares(z_up)["c1"] == pytest.approx(0.8 * shares_before.get("c1", 0.0) + 0.2)
+    owned = max(shares_before, key=shares_before.get)
+    z_down = st.edit_from_cluster_values(state.z, {owned: -0.5}, alpha_max=0.2)
+    neurons = st.cluster_map[owned]
+    # Half a step down removes 0.1 of the profile mass from the concept,
+    # spread like the user's own pattern inside it.
+    removed = state.z[neurons] - z_down[neurons]
+    assert removed.sum() == pytest.approx(0.1 * state.z.sum())
+    np.testing.assert_allclose(removed / removed.sum(), state.z[neurons] / state.z[neurons].sum())
+
+
+def test_parse_request_signs():
+    parsed = ls.parse_request("less romance and violence, more action and comedy but no horror")
+    assert parsed == [
+        ("less romance", -1),
+        ("violence", -1),
+        ("more action", +1),
+        ("comedy", +1),
+        ("no horror", -1),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # A cue inside a clause starts a new phrase; words before it keep their sign.
+        ("comedy without romance", [("comedy", +1), ("without romance", -1)]),
+        (
+            "I like tom cruise but in action not romance",
+            [("I like tom cruise", +1), ("in action", +1), ("not romance", -1)],
+        ),
+        ("less romance more action", [("less romance", -1), ("more action", +1)]),
+        # Cue words without content stay with the phrase they introduce.
+        ("I don't want horror", [("I don't want horror", -1)]),
+        ("I want comedy without romance", [("I want comedy", +1), ("without romance", -1)]),
+        ("not too dark", [("not too dark", -1)]),
+    ],
+)
+def test_parse_request_cue_scope(text, expected):
+    assert ls.parse_request(text) == expected
+
+
+def test_verb_like_is_not_a_title_cue():
+    # "I'd like action" used to resolve to the movie "Vacation" (difflib ratio 0.86).
+    assert ls._title_refs("i'd like action") == []
+    assert ls._title_refs("i don't like horror") == []
+    for low in ("like heat", "something like heat", "i like movies like heat"):
+        assert [low[ref:] for _, ref in ls._title_refs(low)] == ["heat"]
+
+
+def test_parse_request_keeps_titles_whole():
+    def is_title(s):
+        return s.strip().lower() == "no country for old men"
+
+    assert ls.parse_request("more like No Country for Old Men", is_title) == [
+        ("more like No Country for Old Men", +1)
+    ]
+    assert ls.parse_request("horror like No Country for Old Men", is_title) == [
+        ("horror", +1),
+        ("like No Country for Old Men", +1),
+    ]
+    assert ls.parse_request("less like No Country for Old Men", is_title) == [
+        ("less like No Country for Old Men", -1)
+    ]
+
+
+def _write_csvs(tmp_path):
+    (tmp_path / "movies.csv").write_text(
+        "movieId,title,genres\n"
+        "1,Star Voyage (1999),Sci-Fi\n"
+        "2,Space Station (2001),Sci-Fi\n"
+        "3,Love Letters (2003),Romance\n"
+        "4,Paris Hearts (2005),Romance|Comedy\n",
+        encoding="utf-8",
+    )
+    rows = ["userId,movieId,tag,timestamp"]
+    for user in range(4):
+        rows += [
+            f"{user},1,space opera,0",
+            f"{user},2,space,0",
+            f"{user},3,love story,0",
+            f"{user},4,love,0",
+        ]
+    (tmp_path / "tags.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return str(tmp_path / "tags.csv"), str(tmp_path / "movies.csv")
+
+
+def _grounder(tmp_path, **kwargs):
+    tags, movies = _write_csvs(tmp_path)
+    index = ls.build_term_index(tags, movies)
+    codes = np.array([[2.0, 0.0, 0.1], [1.5, 0.0, 0.2], [0.0, 2.0, 0.1], [0.0, 1.8, 0.3]])
+    clusters = {"space": [0], "romance": [1], "misc": [2]}
+    labels = {"space": "Space Adventures", "romance": "Romantic Stories", "misc": "Misc"}
+    return ls.TextGrounder(
+        [1, 2, 3, 4], index, ls.load_titles(movies), codes, clusters, labels, min_df=1, **kwargs
+    )
+
+
+_STEMS = ["space", "star", "station", "sci", "love", "letter", "roman", "heart"]
+
+
+def _bow(text):
+    """A stand-in sentence encoder: normalised counts of a few word stems."""
+    words = re.findall(r"[a-z]+", text.lower())
+    v = np.array([float(sum(w.startswith(t) for w in words)) for t in _STEMS])
+    return v / max(np.linalg.norm(v), 1e-9)
+
+
+def test_text_concept_map_recovers_a_linear_relation_and_its_limit():
+    rng = np.random.default_rng(0)
+    E = rng.normal(size=(400, 6))
+    C = E @ rng.normal(size=(6, 3)) + 0.01 * rng.normal(size=(400, 3)) + 5.0
+    centre = E.mean(axis=0)
+    tm = ls.TextConceptMap.fit(E, C, query_mean=centre)
+    assert tm.r2 > 0.99
+    assert np.corrcoef(tm.contrast(E[0]), C[0] - C.mean(axis=0))[0, 1] > 0.99
+    # lam -> inf: the similarity-weighted contrast sum_i <q, e_i> (C_i - mu), up to scale.
+    limit = ls.TextConceptMap.fit(E, C, query_mean=centre, lam=np.inf).contrast(E[0])
+    cov = ((E - centre) @ (E[0] - centre)) @ (C - C.mean(axis=0))
+    assert np.allclose(limit / np.linalg.norm(limit), cov / np.linalg.norm(cov), atol=1e-4)
+
+
+def test_text_concept_map_round_trips(tmp_path):
+    rng = np.random.default_rng(1)
+    E, C = rng.normal(size=(50, 4)), rng.random((50, 3))
+    tm = ls.TextConceptMap.fit(E, C, E.mean(axis=0), cluster_ids=["a", "b", "c"])
+    tm.save(str(tmp_path / "map.npz"))
+    back = ls.TextConceptMap.load(str(tmp_path / "map.npz"))
+    assert back.cluster_ids == ["a", "b", "c"] and back.lam == tm.lam
+    assert np.allclose(back.contrast(E[3]), tm.contrast(E[3]))
+
+
+def test_dense_grounding_goes_through_the_text_map(tmp_path):
+    tags, movies = _write_csvs(tmp_path)
+    docs = ls.movie_documents([1, 2, 3, 4], movies, tags_csv=tags)
+    assert docs[0] == "Star Voyage (1999). Genres: Sci-Fi. Tags: space opera."
+    labels = np.stack([_bow(t) for t in ("Space Adventures", "Romantic Stories", "Misc")])
+    concepts = _grounder(tmp_path).concepts
+    tm = ls.TextConceptMap.fit(np.stack([_bow(d) for d in docs]), concepts, labels.mean(axis=0))
+    gr = _grounder(tmp_path, text_map=tm, encode=_bow)
+    more = ls.ground_request("more space", gr)[0]
+    assert more["kind"] == "text" and max(more["clusters"], key=more["clusters"].get) == "space"
+    less = ls.ground_request("no love stories", gr)[0]["clusters"]
+    assert min(less, key=less.get) == "romance"
+    # Titles and exact concept labels still resolve directly.
+    assert ls.ground_request("like Star Voyage", gr)[0]["kind"] == "title"
+    assert ls.ground_request("less romantic stories", gr)[0]["kind"] == "label"
+
+
+def test_term_index_counts_tag_terms_per_movie(tmp_path):
+    tags, movies = _write_csvs(tmp_path)
+    index = ls.build_term_index(tags, movies)
+    pairs = {
+        (int(m), index.terms[t]): c
+        for m, t, c in zip(index.movie_ids, index.term_ids, index.counts)
+    }
+    assert pairs[(1, "space opera")] == 4
+    assert pairs[(1, "space")] == 4
+    assert pairs[(4, "comedy")] == 1
+
+
+def test_grounding_maps_words_labels_and_titles(tmp_path):
+    gr = _grounder(tmp_path)
+    words = ls.ground_request("more space", gr)
+    assert list(words[0]["clusters"]) == ["space"]
+    assert words[0]["kind"] == "words"
+    label = ls.ground_request("less romantic stories", gr)
+    assert label[0]["kind"] == "label" and label[0]["clusters"] == {"romance": -1.0}
+    title = ls.ground_request("like Star Voyage", gr)
+    assert (
+        title[0]["kind"] == "title"
+        and max(title[0]["clusters"], key=title[0]["clusters"].get) == "space"
+    )
+
+
+def test_more_uses_specific_concepts_and_less_the_concepts_x_is_made_of(tmp_path):
+    tags, movies = _write_csvs(tmp_path)
+    # "space" describes movies 1 and 2. "big" carries most of their mass but is
+    # common in the catalogue; "small" is weak but specific to them.
+    codes = np.array([[10.0, 0.5], [10.0, 0.5], [9.0, 0.0], [0.0, 0.0]])
+    gr = ls.TextGrounder(
+        [1, 2, 3, 4],
+        ls.build_term_index(tags, movies),
+        ls.load_titles(movies),
+        codes,
+        {"big": [0], "small": [1]},
+        {"big": "Big Concept", "small": "Small Concept"},
+        min_df=1,
+    )
+    more = ls.ground_request("more space", gr)[0]["clusters"]
+    less = ls.ground_request("less space", gr)[0]["clusters"]
+    assert max(more, key=more.get) == "small" and sum(more.values()) == pytest.approx(1.0)
+    assert min(less, key=less.get) == "big" and sum(less.values()) == pytest.approx(-1.0)
+
+
+def test_concept_ease_recommends_co_occurring_concepts():
+    rng = np.random.default_rng(1)
+    a = rng.random(200)
+    codes = np.stack([a, a + 0.05 * rng.random(200), rng.random(200)], axis=1)
+    b = ls.concept_ease(codes.T @ codes)
+    assert np.allclose(np.diag(b), 0)
+    scores = np.array([1.0, 0.0, 0.0]) @ b
+    assert scores[1] > scores[2]
+
+
+def test_encode_rows_matches_single_user_encoding():
+    st = _steering()
+    h = np.stack([st.items[[0, 3]].mean(axis=0), st.items[[5, 6, 9]].mean(axis=0)])
+    batch = st.encode_rows(h)
+    for row, z in zip(h, batch):
+        np.testing.assert_allclose(z, st.user_state(row).z)
+
+
+def test_user_concept_gram_uses_liked_movies_only(tmp_path):
+    st = _steering()
+    index_of = {100 + i: i for i in range(len(st.items))}
+    (tmp_path / "ratings.csv").write_text(
+        "userId,movieId,rating,timestamp\n"
+        "u1,100,5.0,0\nu1,103,4.0,0\nu1,107,1.0,0\n"
+        "u2,105,4.5,0\nu2,999,5.0,0\n"
+        "u3,101,2.0,0\n",
+        encoding="utf-8",
+    )
+    gram, n_users = ls.user_concept_gram(
+        str(tmp_path / "ratings.csv"), index_of, st.items, st, st.cluster_map
+    )
+    # u3 has no like; u2's unknown movie is skipped.
+    assert n_users == 2
+    expected = np.zeros_like(gram)
+    for liked in ([0, 3], [5]):
+        z = st.user_state(st.items[liked].mean(axis=0)).z
+        s = ls.concept_matrix(z[None, :], st.cluster_map)[0] / z.sum()
+        expected += np.outer(s, s)
+    np.testing.assert_allclose(gram, expected, rtol=1e-4, atol=1e-7)
+
+
+def test_suggestions_require_movies_that_carry_the_concept():
+    st = _steering()
+    state = st.user_state(st.items[[0, 1, 2]].mean(axis=0))
+    ids = list(st.cluster_map)
+    concepts = ls.concept_matrix(st.item_codes, st.cluster_map)
+    ease = ls.concept_ease(concepts.T @ concepts)
+    labels = {c: c for c in ids}
+    rows = ls.SuggestionEngine(st, ids, ease, labels, concepts).suggest(
+        state, alpha_max=0.5, top_n=5
+    )
+    assert {row["kind"] for row in rows} == {"explore", "trim"}
+    for row in rows:
+        carriers = concepts[row["entering_item_indices"], ids.index(row["cluster_id"])] > 0
+        if row["kind"] == "explore":
+            assert carriers.sum() >= 2 and carriers[0]
+    # No movie carries any concept -> nothing can be suggested.
+    silent = ls.SuggestionEngine(st, ids, ease, labels, np.zeros_like(concepts))
+    assert silent.suggest(state, alpha_max=0.5, top_n=5) == []
+
+
+def test_runtime_reads_cluster_values_from_expanded_neuron_map():
+    from server.plugins.steering.recommendation.latent_runtime import LatentRuntime
+
+    runtime = LatentRuntime.__new__(LatentRuntime)
+    runtime.slider_scale = 2.0
+    runtime.steering = _steering()
+    # The iteration controller stores v * 2 on every neuron of a cluster.
+    values = runtime.cluster_values({"2": 1.2, "3": 1.2, "4": 1.2, "0": -2.0, "1": -2.0})
+    assert values == {"c1": pytest.approx(0.6), "c0": pytest.approx(-1.0)}
+
+
+def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    from server.plugins.steering.recommendation.latent_runtime import LatentRuntime
+
+    class FakeEncoder:
+        def __init__(self, name, device="cpu"):
+            pass
+
+        def encode(self, texts, batch_size=64, normalize_embeddings=True):
+            return np.stack([_bow(t) for t in texts])
+
+    fake = types.SimpleNamespace(SentenceTransformer=FakeEncoder)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", fake)
+    tags, movies = _write_csvs(tmp_path)
+    runtime = LatentRuntime.__new__(LatentRuntime)
+    runtime.text_encoder = "fake-encoder"
+    runtime.cluster_map = {"space": [0], "romance": [1], "misc": [2]}
+    runtime.labels = {"space": "Space Adventures", "romance": "Romantic Stories", "misc": "Misc"}
+    runtime.item_ids = [1, 2, 3, 4]
+    runtime.movies_csv, runtime.tags_csv = movies, tags
+    runtime.plots_csv = str(tmp_path / "plots.csv")  # absent: documents without plots
+    runtime.concepts = _grounder(tmp_path).concepts
+    runtime.text_map_cache = str(tmp_path / "text_map.npz")
+    text_map, encode = runtime._text_map()
+    assert text_map.cluster_ids == ["space", "romance", "misc"]
+    assert int(np.argmax(text_map.contrast(encode("space")) / text_map.concept_std)) == 0
+    cached, _ = runtime._text_map()  # second call reads the cache
+    assert np.allclose(cached.weights, text_map.weights)

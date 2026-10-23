@@ -732,3 +732,110 @@ def test_researcher_routes_require_login(app_ctx, path):
     )
     if response.status_code == 302:
         assert "/login" in response.headers["Location"]
+
+
+# Latent-share steering: grounded text and suggestions (docs/equations.md §11)
+
+
+def _use_latent_share(db, study):
+    settings = json.loads(study.settings)
+    settings["reranking_strategy"] = "latent-share"
+    study.settings = json.dumps(settings)
+    db.session.commit()
+
+
+def test_steering_suggestions_are_disabled_for_other_strategies(app_ctx):
+    app, db = app_ctx
+    app.config["WTF_CSRF_ENABLED"] = False
+    _, study, _ = _seed(db)
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["user_study_id"] = study.id
+        sess["elsa_seed"] = [0.1, 0.2]
+    body = client.post("/sae_steering/steering-suggestions", json={}).get_json()
+    assert body == {"status": "disabled", "suggestions": []}
+
+
+def test_steering_suggestions_come_from_the_participants_profile(app_ctx, monkeypatch):
+    app, db = app_ctx
+    app.config["WTF_CSRF_ENABLED"] = False
+    _, study, _ = _seed(db)
+    _use_latent_share(db, study)
+    calls = {}
+
+    class _StubRuntime:
+        def suggest(self, seed, alpha_max, exclude_movie_ids=()):
+            calls.update(seed=seed, alpha_max=alpha_max, exclude=sorted(exclude_movie_ids))
+            return [{"kind": "explore", "cluster_id": "cluster_1", "text": "more space"}]
+
+    monkeypatch.setattr(
+        "server.plugins.steering.recommendation.latent_runtime.get_latent_runtime",
+        lambda *_args, **_kwargs: _StubRuntime(),
+    )
+    monkeypatch.setattr(
+        "server.plugins.steering.recommendation.sae_recommender.get_sae_recommender",
+        lambda **_kwargs: None,
+    )
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["user_study_id"] = study.id
+        sess["elicitation_selected_movies"] = [5, 3]
+    no_profile = client.post("/sae_steering/steering-suggestions", json={}).get_json()
+    assert no_profile["status"] == "no-profile"
+
+    with client.session_transaction() as sess:
+        sess["elsa_seed"] = [0.1, 0.2]
+    body = client.post(
+        "/sae_steering/steering-suggestions", json={"liked_movies": [7, None]}
+    ).get_json()
+    assert body["status"] == "ok" and body["suggestions"][0]["text"] == "more space"
+    # Elicited and liked movies are excluded from the previews.
+    assert calls == {"seed": [0.1, 0.2], "alpha_max": 0.2, "exclude": [3, 5, 7]}
+
+
+def test_parse_text_steering_grounds_text_on_concept_sliders_for_latent_share(
+    app_ctx, monkeypatch
+):
+    app, db = app_ctx
+    app.config["WTF_CSRF_ENABLED"] = False
+    _, study, _ = _seed(db)
+    _use_latent_share(db, study)
+
+    class _StubRuntime:
+        labels = {"cluster_1": "Space Opera", "cluster_2": "Robots"}
+        descriptions = {}
+        cluster_map = {"cluster_1": [4], "cluster_2": [7, 8]}
+
+        def ground(self, text):
+            return [
+                {
+                    "phrase": text,
+                    "sign": -1,
+                    "kind": "words",
+                    "matched_terms": ["space"],
+                    "clusters": {"cluster_1": -0.6, "cluster_2": -0.4},
+                }
+            ]
+
+    monkeypatch.setattr(
+        "server.plugins.steering.modalities.text_grounded.get_latent_runtime",
+        lambda *_args, **_kwargs: _StubRuntime(),
+    )
+    monkeypatch.setattr(
+        "server.plugins.steering.modalities.text_grounded.get_sae_recommender",
+        lambda **_kwargs: None,
+    )
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["user_study_id"] = study.id
+        sess["user_study_guid"] = study.guid
+        sess["current_phase"] = 0
+    body = client.post(
+        "/sae_steering/parse-text-steering", json={"query": "less space"}
+    ).get_json()
+    assert body["status"] == "ok"
+    assert body["adjustments"] == {"cluster_1": -0.6, "cluster_2": -0.4}
+    assert [(f["label"], f["direction"]) for f in body["features"]] == [
+        ("Space Opera", "suppress"),
+        ("Robots", "suppress"),
+    ]

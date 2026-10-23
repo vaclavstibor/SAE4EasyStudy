@@ -25,6 +25,7 @@ from ...study_config import (
     get_active_model_config,
     get_active_sae_model_id,
     get_audit_approach_indices,
+    get_reranking_settings,
     normalize_study_config,
 )
 
@@ -170,6 +171,54 @@ def parse_text_steering():
             "Try different wording, e.g. specific genres or themes."
         )
     return jsonify(response)
+
+
+@bp.route("/steering-suggestions", methods=["POST"])
+def steering_suggestions():
+    """Personalised steering suggestions for the text box (latent-share only).
+
+    Built from the participant's current profile (elicitation + likes): concepts
+    to explore (EASE over SAE concepts) and dominant concepts to trim, each kept
+    only if it visibly changes the top-N. See docs/equations.md §11.4."""
+    try:
+        conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+        if conf.get("reranking_strategy") != "latent-share":
+            return jsonify({"status": "disabled", "suggestions": []})
+        seed = session.get("elsa_seed")
+        if not seed:
+            return jsonify({"status": "no-profile", "suggestions": []})
+        from ...recommendation.latent_runtime import get_latent_runtime
+        from ...recommendation.sae_recommender import get_sae_recommender
+
+        data = request.get_json(silent=True) or {}
+        active_model = get_active_model_config(conf)
+        model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+        _, params = get_reranking_settings(conf, active_model)
+        runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+        exclude = [int(m) for m in session.get("elicitation_selected_movies", [])]
+        exclude += [int(m) for m in data.get("liked_movies", []) if m is not None]
+        rows = runtime.suggest(seed, params["latent_share_alpha_max"], exclude_movie_ids=exclude)
+        participation_id = session.get("participation_id")
+        if participation_id:
+            audit.record_event(
+                "ui-event",
+                participation_id=participation_id,
+                approach_index=int(session.get("current_phase", 0)),
+                iteration=session.get("iteration", 1),
+                modality="text",
+                source="steering-suggestions",
+                raw_payload={
+                    "action": "suggestions-shown",
+                    "suggestions": [
+                        {key: row[key] for key in ("kind", "cluster_id", "text")} for row in rows
+                    ],
+                },
+            )
+        return jsonify({"status": "ok", "suggestions": rows})
+    except Exception as exc:
+        print(f"[steering-suggestions] Error: {exc}")
+        traceback.print_exc()
+        return jsonify({"status": "error", "message": str(exc), "suggestions": []}), 200
 
 
 @bp.route("/apply-example-steering", methods=["POST"])

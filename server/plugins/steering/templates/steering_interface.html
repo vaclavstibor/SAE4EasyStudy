@@ -336,6 +336,30 @@
             color: #666;
             margin-top: 6px;
         }
+        .text-suggestions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            margin: 8px 0 4px;
+        }
+        .text-suggestions-label {
+            font-size: 0.75em;
+            color: #666;
+            width: 100%;
+        }
+        .suggestion-chip {
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            color: #1e293b;
+            border-radius: 16px;
+            padding: 3px 10px;
+            font-size: 0.78em;
+            cursor: pointer;
+        }
+        .suggestion-chip.explore { border-color: #86efac; }
+        .suggestion-chip.trim { border-color: #fca5a5; }
+        .suggestion-chip.used { opacity: 0.5; }
         .detected-tags {
             display: flex;
             flex-wrap: wrap;
@@ -1073,6 +1097,9 @@
                     Natural language steering: describe your preferences and we'll adjust the features automatically.
                     <span id="text-input-counter" class="text-muted">(0 / {{ text_steering_max_chars|default(200) }})</span>
                 </div>
+                {% if text_suggestions_enabled %}
+                <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
+                {% endif %}
                 <button class="btn btn-sm btn-primary mt-2" id="parse-text-btn">
                     Apply Text Preferences
                 </button>
@@ -1203,6 +1230,7 @@
             logMovieFeedback: '{{ url_for("sae_steering.log_movie_feedback") }}',
             autosave: '{{ url_for("sae_steering.autosave") }}',
             parseTextSteering: '{{ url_for("sae_steering.parse_text_steering") }}',
+            steeringSuggestions: '{{ url_for("sae_steering.steering_suggestions") }}',
             resetSteering: '{{ url_for("sae_steering.reset_steering") }}'
         };
         const TEXT_STEERING_MAX_CHARS = {{ text_steering_max_chars|default(200) }};
@@ -1529,6 +1557,64 @@
             return isToggleMode() ? '' : `<div class="slider-value" id="slider-value-${featureId}">${displayValue}</div>`;
         }
 
+        const TEXT_SUGGESTIONS_ENABLED = {{ 'true' if text_suggestions_enabled else 'false' }};
+
+        async function loadSteeringSuggestions() {
+            const box = document.getElementById('text-suggestions');
+            if (!box || !TEXT_SUGGESTIONS_ENABLED) return;
+            try {
+                const response = await fetch(ROUTES.steeringSuggestions, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: JSON_CSRF_HEADERS,
+                    body: JSON.stringify({ liked_movies: Object.keys(likedMovies).map(Number) })
+                });
+                const data = await response.json();
+                renderSteeringSuggestions(box, data.suggestions || []);
+            } catch (error) {
+                console.error('suggestions failed', error);
+            }
+        }
+
+        function renderSteeringSuggestions(box, rows) {
+            box.replaceChildren();
+            if (!rows.length) return;
+            const label = document.createElement('div');
+            label.className = 'text-suggestions-label';
+            label.textContent = 'Ideas based on your picks (click to add to your text):';
+            box.appendChild(label);
+            rows.forEach(row => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = `suggestion-chip ${row.kind}`;
+                chip.textContent = row.text;
+                const preview = (row.preview || []).map(p => p.title).join(', ');
+                chip.title = [row.description, preview ? `Would add e.g.: ${preview}` : ''].filter(Boolean).join('\n');
+                chip.addEventListener('click', () => {
+                    const input = document.getElementById('text-input');
+                    if (!input) return;
+                    const current = input.value.trim();
+                    const next = current ? `${current}, ${row.text}` : row.text;
+                    if (next.length > TEXT_STEERING_MAX_CHARS) {
+                        showToast(`Text query too long (max ${TEXT_STEERING_MAX_CHARS} characters).`);
+                        return;
+                    }
+                    input.value = next;
+                    input.dispatchEvent(new Event('input'));
+                    input.focus();
+                    chip.classList.add('used');
+                    logUiEvent('ui-event', {
+                        source: 'steering-suggestions',
+                        action: 'suggestion-click',
+                        text: row.text,
+                        kind: row.kind,
+                        cluster_id: row.cluster_id,
+                    });
+                });
+                box.appendChild(chip);
+            });
+        }
+
         async function applyTextSteering() {
             const input = document.getElementById('text-input');
             const container = document.getElementById('detected-tags-container');
@@ -1558,10 +1644,27 @@
                     featureAdjustments[String(featureId)] = weight;
                     syncSlider(String(featureId), weight);
                 });
+                if (TEXT_SUGGESTIONS_ENABLED && document.getElementById('sliders-container')) {
+                    // Grounded text moves the same concept sliders; concepts that are
+                    // not on screen yet get a slider so the participant can refine them.
+                    const byId = Object.fromEntries((data.features || []).map(f => [String(f.id), f]));
+                    injectTextSliders(Object.entries(data.adjustments || {}).map(([fid, weight]) => {
+                        const f = byId[fid] || {};
+                        featureLabelMap[fid] = f.label || featureLabelMap[fid] || fid;
+                        return {
+                            neuron_id: fid,
+                            weight,
+                            label: f.label || featureLabelMap[fid],
+                            description: f.description || '',
+                            direction: weight >= 0 ? 'boost' : 'suppress',
+                        };
+                    }));
+                }
                 if (container) {
                     const features = data.features || [];
                     container.innerHTML = features.map(feature => `
-                        <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1">
+                        <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1"
+                              title="${feature.phrase ? `from &quot;${String(feature.phrase).replace(/"/g, '&quot;')}&quot;` : ''}">
                             ${feature.label} ${feature.weight >= 0 ? '+' : ''}${Number(feature.weight).toFixed(2)}
                         </span>
                     `).join('');
@@ -1771,6 +1874,7 @@
                         textInput.value = '';
                         textInput.dispatchEvent(new Event('input'));
                     }
+                    loadSteeringSuggestions();
                     const detectedTagsContainer = document.getElementById('detected-tags-container');
                     if (detectedTagsContainer) detectedTagsContainer.innerHTML = '';
                     const previousTextQueryBox = document.getElementById('previous-text-query');
@@ -2105,10 +2209,12 @@
             if (!topFeatures || !topFeatures.length) return;
             const container = document.getElementById('sliders-container');
 
-            // Remove previously injected text sliders
+            // Remove previously injected text sliders. Their value is set to 0
+            // (not deleted) so the next request sends the negative delta and the
+            // server-side cumulative state forgets the previous prompt.
             container.querySelectorAll('.text-injected').forEach(el => {
                 const fid = el.id.replace('slider-card-', '');
-                delete featureAdjustments[fid];
+                featureAdjustments[fid] = 0;
                 el.remove();
             });
 
@@ -2553,6 +2659,7 @@
         ensureIterationEntry(currentIteration);
         renderActivityHistory();
         updateApprovalUI();
+        loadSteeringSuggestions();
         window.addEventListener('resize', () => refreshResolutionGate(false));
         document.querySelectorAll('.lock-msg-btn').forEach(link => {
             link.addEventListener('click', function(event) {

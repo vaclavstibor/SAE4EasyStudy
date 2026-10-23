@@ -1,0 +1,64 @@
+"""Grounded text steering for the ``latent-share`` backend.
+
+The request is split into signed phrases; each phrase is grounded in the
+movies it describes (TF-IDF over user tags and genres), an exact concept
+label, or a "like <title>" reference, and becomes slider values on the same
+concept clusters the participant sees as sliders (docs/equations.md §11.3).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from ..constants import DEFAULT_TOPK_SAE_MODEL_ID
+from ..recommendation.latent_runtime import get_latent_runtime
+from ..recommendation.sae_recommender import get_sae_recommender
+from .base import SteeringResult
+
+
+def apply_grounded_text(query: str, *, active_model: dict) -> SteeringResult:
+    model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    phrases = runtime.ground(query)
+
+    values: Dict[str, float] = {}
+    origin: Dict[str, str] = {}
+    for phrase in phrases:
+        for cluster_id, value in phrase["clusters"].items():
+            values[cluster_id] = values.get(cluster_id, 0.0) + value
+            origin.setdefault(cluster_id, phrase["phrase"])
+    adjustments = {c: round(max(-1.0, min(1.0, v)), 2) for c, v in values.items() if abs(v) >= 0.01}
+
+    features = [
+        {
+            "id": cluster_id,
+            "label": runtime.labels.get(cluster_id, cluster_id),
+            "description": runtime.descriptions.get(cluster_id, ""),
+            "weight": weight,
+            "direction": "boost" if weight >= 0 else "suppress",
+            "match_score": abs(weight),
+            "intensity": 1.0,
+            "member_ids": [int(n) for n in runtime.cluster_map.get(cluster_id, [])],
+            "phrase": origin[cluster_id],
+        }
+        for cluster_id, weight in sorted(adjustments.items(), key=lambda kv: -abs(kv[1]))
+    ]
+    segments = [
+        {
+            "text": p["phrase"],
+            "direction": p["sign"],
+            "kind": p["kind"],
+            "terms": p["matched_terms"],
+            "clusters": p["clusters"],
+        }
+        for p in phrases
+    ]
+    return SteeringResult(
+        features=features,
+        adjustments=adjustments,
+        metadata={"query": query, "segments": segments, "method": "grounded"},
+    )
+
+
+def is_grounded(conf: Dict[str, Any]) -> bool:
+    return (conf or {}).get("reranking_strategy") == "latent-share"

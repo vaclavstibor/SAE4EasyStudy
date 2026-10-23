@@ -30,6 +30,7 @@ from ..recommendation.service import (
 )
 from ..study_config import (
     get_active_model_config,
+    get_reranking_settings,
     get_steering_guidance,
     get_steering_subtitle,
     get_study_dataset_variant,
@@ -50,6 +51,14 @@ def _default_config(interaction_mode="cumulative"):
             "steering_mode": DEFAULT_STEERING_MODE,
         }
     )
+
+
+def _reranking_kwargs(conf, model_cfg):
+    """Initial (unsteered) lists must come from the same strategy as the
+    steered ones, so the participant's starting point is that strategy's
+    baseline (for latent-share: pure ELSA, no genre bonus)."""
+    strategy, params = get_reranking_settings(conf, model_cfg)
+    return {"reranking_strategy": strategy, "reranking_params": params}
 
 
 def build_steering_page_context(get_min_resolution_settings, phase_questionnaire_exists):
@@ -184,6 +193,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
                 feature_adjustments=empty_adj,
                 model_config=active_model,
                 k=num_recommendations,
+                **_reranking_kwargs(conf, active_model),
             )
             initial_recs, initial_debug = unwrap_recommendation_payload(payload)
             participation_id = session.get("participation_id")
@@ -206,6 +216,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
                 feature_adjustments=empty_adj,
                 model_config=models[0],
                 k=num_recommendations,
+                **_reranking_kwargs(conf, models[0]),
             )
             payload_b = generate_steered_recommendations_for_model(
                 loader=loader,
@@ -213,6 +224,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
                 feature_adjustments=empty_adj,
                 model_config=models[1],
                 k=num_recommendations,
+                **_reranking_kwargs(conf, models[1]),
             )
             initial_recs_a, initial_debug_a = unwrap_recommendation_payload(payload_a)
             initial_recs_b, initial_debug_b = unwrap_recommendation_payload(payload_b)
@@ -245,6 +257,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
                     feature_adjustments=empty_adj,
                     model_config=models[0],
                     k=num_recommendations,
+                    **_reranking_kwargs(conf, models[0]),
                 )
                 initial_recs, initial_debug = unwrap_recommendation_payload(payload)
                 participation_id = session.get("participation_id")
@@ -358,5 +371,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
             text_cfg.get("max_query_chars") or TEXT_STEERING_MAX_QUERY_CHARS
         ),
         "previous_text_query": previous_text_query,
+        # Grounded text + steering suggestions belong to the latent-share backend.
+        "text_suggestions_enabled": conf.get("reranking_strategy") == "latent-share",
         "reranking_strategy": conf.get("reranking_strategy", "feature-conditioned"),
     }

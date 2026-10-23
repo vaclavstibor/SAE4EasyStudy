@@ -213,12 +213,14 @@
                                 <option value="feature-conditioned" selected>Feature-conditioned (additive blend, default)</option>
                                 <option value="latent-perturbation">Latent perturbation (perturb seed; pure CF rank)</option>
                                 <option value="constrained-subset">Constrained subset (hard τ-filter, CF rank inside)</option>
+                                <option value="latent-share">Latent share (Knots-to-Knobs concept shares; grounded text + suggestions)</option>
                             </select>
                             <div class="form-text">
                                 How SAE feature steering is combined with the base recommender. See <code>docs/equations.md §10</code>.
                                 <strong>Feature-conditioned</strong> adds an adaptive γ·SAE score on top of CF (current production default).
                                 <strong>Latent perturbation</strong> decodes the SAE adjustment vector back to embedding space and adds α·direction to the user seed; ranking is pure CF on the rotated seed.
                                 <strong>Constrained subset</strong> keeps only items whose SAE score ≥ τ × max-positive-SAE, then ranks the survivors by base CF (falls back to base ranking if no item satisfies the constraint).
+                                <strong>Latent share</strong> edits the user's SAE code as concept shares (a slider moves up to α<sub>max</sub> of the profile towards a concept or away from it), decodes the edit back through the SAE and ELSA and ranks by ELSA only — no genre bonus, gain or clamp. Text prompts are grounded in the movies they describe and personalised steering suggestions are shown (<code>docs/equations.md §11</code>).
                             </div>
                         </div>
                         <div class="col-md-6">

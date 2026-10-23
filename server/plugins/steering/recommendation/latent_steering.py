@@ -1,0 +1,899 @@
+"""Latent share steering over SAE concepts (no post-hoc reranking).
+
+Three pieces share one representation -- the user's SAE code read as a
+distribution over concepts:
+
+1. ``ShareSteering``: the steering operator and decoder.  A user code z >= 0
+   with mass m = |z|_1 is read as concept shares z / m.  Every control is a
+   signed step s of the profile mass towards a concept's pattern p:
+   z' = (1 - A) z + m * sum s p, A = sum of the positive steps.  A positive
+   step is exactly the Knots-to-Knobs convex combination; a negative step
+   moves the same amount of mass away from the concept.  The edit is decoded
+   with the reconstruction error kept, so an empty edit returns the ELSA
+   ranking exactly.
+2. ``TextGrounder``: free text -> concept contrast, grounded in the movies
+   the words describe (TF-IDF over user tags and genres): their mean concept
+   activation minus the catalogue mean.  Optionally ``TextConceptMap`` does
+   the same densely: one ridge map from a sentence encoder's space onto the
+   concepts.  "more X" steps towards the concepts
+   most specific to X, "less X" away from the concepts X is made of.  Exact
+   concept labels and "like <title>" references resolve directly.
+3. ``SuggestionEngine``: personalised steering suggestions from the
+   elicitation profile -- concepts to explore (EASE over the dataset users'
+   concept shares, i.e. collaborative filtering over SAE concepts instead of
+   items) and dominant concepts to trim -- each kept only if movies carrying
+   the concept visibly enter (or leave) the top-N.
+
+See docs/equations.md, Section 11.
+"""
+
+from __future__ import annotations
+
+import csv
+import difflib
+import math
+import os
+import re
+from array import array
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+# Positive steps form a convex combination; this cap only keeps a sliver of
+# the original profile when many raises are combined (their sum would
+# otherwise reach 1). Steps away are bounded by the profile's own mass.
+MAX_TOTAL_RAISE = 0.95
+MAX_TOTAL_LOWER = 1.0
+
+# Concepts one text phrase spreads its step over. Adding X needs the concepts
+# most *specific* to X (largest standardised contrast); removing X needs the
+# concepts X is *made of* (largest contrast mass), because the collaborative
+# neighbourhood brings X back through any concept left untouched
+# (docs/equations.md §11.3).
+TEXT_RAISE_CONCEPTS = 3
+TEXT_LOWER_CONCEPTS = 10
+
+
+# ---------------------------------------------------------------------------
+# 1. Steering operator + decoder
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class UserState:
+    """Everything needed to decode an edit for one user."""
+
+    h: np.ndarray  # dense ELSA user representation (seed)
+    sigma: float  # std used by the SAE input standardisation
+    scale: float  # |x| / |D(z)|: the cosine-trained decoder has no fixed scale
+    z: np.ndarray  # SAE code (non-negative, k-sparse)
+
+
+class ShareSteering:
+    def __init__(
+        self,
+        item_embeddings: np.ndarray,
+        encoder_w: np.ndarray,
+        encoder_b: np.ndarray,
+        decoder_w: np.ndarray,
+        decoder_b: np.ndarray,
+        k: int,
+        item_codes: np.ndarray,
+        cluster_map: Dict[str, Sequence[int]],
+    ):
+        norms = np.linalg.norm(item_embeddings, axis=1, keepdims=True)
+        self.items = item_embeddings / np.maximum(norms, 1e-12)
+        self.encoder_w = encoder_w
+        self.encoder_b = encoder_b
+        self.decoder_w = decoder_w
+        self.decoder_b = decoder_b
+        self.k = int(k)
+        self.item_codes = item_codes
+        self.cluster_map = {str(c): np.asarray(list(n), dtype=int) for c, n in cluster_map.items()}
+        self.neuron_to_cluster = {
+            int(n): c for c, neurons in self.cluster_map.items() for n in neurons
+        }
+        # Prototype within-cluster distribution (used when the user has no mass
+        # in a cluster): the cluster's mean activation pattern over the catalogue.
+        mean_code = item_codes.mean(axis=0)
+        self.prototypes = {}
+        for c, neurons in self.cluster_map.items():
+            w = mean_code[neurons]
+            total = float(w.sum())
+            self.prototypes[c] = (
+                w / total if total > 0 else np.full(len(neurons), 1.0 / len(neurons))
+            )
+
+    # -- encoding ----------------------------------------------------------
+    def _standardise(self, h: np.ndarray) -> Tuple[np.ndarray, float]:
+        centred = h - h.mean()
+        sigma = float(centred.std(ddof=1)) + 1e-7
+        return centred / sigma, sigma
+
+    def encode_standardised(self, x: np.ndarray) -> np.ndarray:
+        pre = np.maximum((x - self.decoder_b) @ self.encoder_w + self.encoder_b, 0.0)
+        z = np.zeros_like(pre)
+        top = np.argpartition(-pre, self.k)[: self.k]
+        z[top] = pre[top]
+        return z
+
+    def encode_rows(self, h: np.ndarray) -> np.ndarray:
+        """SAE codes of many representations at once (rows of h); the batch
+        form of ``user_state(h).z``."""
+        centred = h - h.mean(axis=1, keepdims=True)
+        x = centred / (centred.std(axis=1, ddof=1, keepdims=True) + 1e-7)
+        pre = np.maximum((x - self.decoder_b) @ self.encoder_w + self.encoder_b, 0.0)
+        top = np.argpartition(-pre, self.k, axis=1)[:, : self.k]
+        z = np.zeros_like(pre)
+        np.put_along_axis(z, top, np.take_along_axis(pre, top, axis=1), axis=1)
+        return z
+
+    def user_state(self, h: np.ndarray) -> UserState:
+        x, sigma = self._standardise(np.asarray(h, dtype=np.float64))
+        z = self.encode_standardised(x)
+        recon = z @ self.decoder_w + self.decoder_b
+        scale = float(np.linalg.norm(x) / max(np.linalg.norm(recon), 1e-12))
+        return UserState(h=np.asarray(h, dtype=np.float64), sigma=sigma, scale=scale, z=z)
+
+    # -- concept views -----------------------------------------------------
+    def cluster_shares(self, z: np.ndarray) -> Dict[str, float]:
+        total = float(z.sum())
+        if total <= 0:
+            return {}
+        shares = defaultdict(float)
+        for n in np.flatnonzero(z):
+            c = self.neuron_to_cluster.get(int(n))
+            if c is not None:
+                shares[c] += float(z[n]) / total
+        return dict(shares)
+
+    def cluster_direction(self, cluster_id: str, z: np.ndarray) -> np.ndarray:
+        """Target distribution over neurons for raising one cluster: the user's
+        own within-cluster pattern if they have one, else the prototype."""
+        neurons = self.cluster_map[str(cluster_id)]
+        own = z[neurons]
+        weights = own / own.sum() if own.sum() > 0 else self.prototypes[str(cluster_id)]
+        p = np.zeros_like(z)
+        p[neurons] = weights
+        return p
+
+    # -- the operator ------------------------------------------------------
+    @staticmethod
+    def steer(z: np.ndarray, steps: Iterable[Tuple[np.ndarray, float]]) -> np.ndarray:
+        """Signed concept steps on the user's code.
+
+        steps: (p, s) with p a distribution over neurons and s a signed step,
+        measured as a fraction of the profile mass m = |z|_1:
+
+            z' = (1 - A) z + m * sum_s s p,    A = sum of the positive s.
+
+        A positive step is the Knots-to-Knobs convex combination (the mass is
+        kept). A negative step moves |s| of the mass *away* from p, so it also
+        acts on a concept the user does not have; the code may then go negative
+        there, which the linear decoder handles like any other edit.
+        """
+        mass = float(z.sum())
+        if mass <= 0:
+            return z.copy()
+        ups = [(p, float(s)) for p, s in steps if s > 0]
+        downs = [(p, float(s)) for p, s in steps if s < 0]
+        up = sum(s for _, s in ups)
+        if up > MAX_TOTAL_RAISE:
+            ups = [(p, s * MAX_TOTAL_RAISE / up) for p, s in ups]
+            up = MAX_TOTAL_RAISE
+        down = -sum(s for _, s in downs)
+        if down > MAX_TOTAL_LOWER:
+            downs = [(p, s * MAX_TOTAL_LOWER / down) for p, s in downs]
+        steered = (1.0 - up) * z
+        for p, s in ups + downs:
+            steered = steered + mass * s * p
+        return steered
+
+    def edit_from_cluster_values(
+        self, z: np.ndarray, cluster_values: Dict[str, float], alpha_max: float
+    ) -> np.ndarray:
+        """Slider semantics: value v in [-1, 1] per cluster is a step of
+        s = alpha_max * v of the profile mass towards (v > 0) or away from
+        (v < 0) the cluster's pattern (``cluster_direction``)."""
+        steps = [
+            (self.cluster_direction(str(c), z), alpha_max * float(np.clip(v, -1.0, 1.0)))
+            for c, v in cluster_values.items()
+            if str(c) in self.cluster_map and abs(v) >= 1e-6
+        ]
+        return self.steer(z, steps)
+
+    # -- decoding ----------------------------------------------------------
+    def scores(self, state: UserState, z_new: Optional[np.ndarray] = None) -> np.ndarray:
+        """ELSA scores of the steered user, keeping the SAE reconstruction error:
+        h' = h + sigma * scale * (z' - z) W_d, scores = A h'."""
+        if z_new is None:
+            return self.items @ state.h
+        delta = (z_new - state.z) @ self.decoder_w
+        return self.items @ (state.h + state.sigma * state.scale * delta)
+
+
+# ---------------------------------------------------------------------------
+# 2. Text grounding
+# ---------------------------------------------------------------------------
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_STOP = frozenset(
+    "a an the of in on at to for with and or but some any very really movie movies film films "
+    "something things stuff kind sort type lot lots bit please want would like i me my we us "
+    "is are be was it this that these those there more less".split()
+)
+_NEGATIVE_CUES = frozenset(
+    "less no not without fewer avoid never dont don hate dislike except minus".split()
+)
+_POSITIVE_CUES = frozenset("more extra plus add want love".split())
+_TITLE_CUES = ("like ", "similar to ", "something like ")
+_CLAUSE_SPLIT_RE = re.compile(r"[,;.!?\n]+|\s+but\s+")
+_AND_SPLIT_RE = re.compile(r"\s+and\s+")
+_CUE_SPLIT_RE = re.compile(
+    r"\s+(?=(?:%s)\b)" % "|".join(sorted(_NEGATIVE_CUES | _POSITIVE_CUES)), re.IGNORECASE
+)
+# "like" after a subject or an adverb is the verb ("I'd like action"), not "like <title>".
+_VERB_LIKE_RE = re.compile(r"\b(?:i|d|we|you|they|would|really|also|just|do|t)\s+$")
+
+
+def _tokens(text: str) -> List[str]:
+    return [t for t in _TOKEN_RE.findall(text.lower()) if len(t) > 1 and t not in _STOP]
+
+
+def _terms(text: str) -> List[str]:
+    toks = _tokens(text)
+    return toks + [f"{a} {b}" for a, b in zip(toks, toks[1:])]
+
+
+def _normalise_title(title: str) -> str:
+    t = re.sub(r"\(\d{4}\)\s*$", "", title).strip().lower()
+    m = re.match(r"^(.*), (the|a|an)$", t)
+    if m:
+        t = f"{m.group(2)} {m.group(1)}"
+    return " ".join(_TOKEN_RE.findall(t))
+
+
+@dataclass
+class Phrase:
+    text: str
+    sign: int  # +1 raise, -1 lower
+    kind: str  # "label" | "title" | "words" | "text"
+    terms: List[str] = field(default_factory=list)
+    item_index: Optional[int] = None
+    cluster_id: Optional[str] = None
+
+
+def _title_refs(low: str) -> List[Tuple[int, int]]:
+    """(cue start, reference start) of each "like <title>"-style cue in ``low``,
+    in text order; the verb "like" is skipped."""
+    refs: Dict[int, int] = {}
+    for cue in _TITLE_CUES:
+        for m in re.finditer(re.escape(cue), low):
+            if cue == "like " and _VERB_LIKE_RE.search(low[: m.start()]):
+                continue
+            refs.setdefault(m.end(), m.start())
+    return sorted((at, ref) for ref, at in refs.items())
+
+
+def _cue_pieces(text: str) -> Tuple[List[str], str]:
+    """Split at cue words. A piece without a content word joins the next one,
+    so "I don't want horror" stays whole; returns the pieces and the trailing
+    content-free rest."""
+    out, carry = [], ""
+    for piece in _CUE_SPLIT_RE.split(text):
+        carry = f"{carry} {piece}" if carry else piece
+        if any(t not in _NEGATIVE_CUES and t not in _POSITIVE_CUES for t in _tokens(carry)):
+            out.append(carry)
+            carry = ""
+    return out, carry
+
+
+def _split_part(part: str, is_title: Optional[Callable[[str], bool]]) -> List[Tuple[str, str]]:
+    """(phrase, text whose cue words set the phrase's sign) for one "and"-part."""
+    head, tail = part, ""
+    if is_title is not None:
+        for at, ref in _title_refs(part.lower()):
+            if is_title(part[ref:]):
+                head, tail = part[:at], part[at:]
+                break
+    pieces, carry = _cue_pieces(head)
+    if tail:
+        return [(p, p) for p in pieces] + [(carry + tail, carry)]
+    if carry:
+        pieces = pieces[:-1] + [f"{pieces[-1]} {carry}"] if pieces else [carry]
+    return [(p, p) for p in pieces]
+
+
+def parse_request(
+    text: str, is_title: Optional[Callable[[str], bool]] = None
+) -> List[Tuple[str, int]]:
+    """Split a request into (phrase, sign).
+
+    Clauses are separated by punctuation or "but". Inside a clause, a cue word
+    starts a new phrase with its own sign: negative cues ("less", "no",
+    "without", ...) lower, positive cues ("more", "want", ...) raise, so
+    "comedy without romance" raises comedy and lowers romance. Words before the
+    first cue and parts joined by "and" inherit the sign of the previous phrase
+    ("less romance and violence" lowers both). A "like <title>" reference that
+    ``is_title`` recognises is kept whole, so cue words inside a title ("like
+    No Country for Old Men") do not split it."""
+    out = []
+    for chunk in _CLAUSE_SPLIT_RE.split(text or ""):
+        sign = +1
+        for part in _AND_SPLIT_RE.split(chunk.strip()):
+            for piece, cue_text in _split_part(part, is_title):
+                words = set(_TOKEN_RE.findall(cue_text.lower()))
+                if words & _NEGATIVE_CUES:
+                    sign = -1
+                elif words & _POSITIVE_CUES:
+                    sign = +1
+                if piece.strip():
+                    out.append((piece.strip(), sign))
+    return out
+
+
+def concept_matrix(item_codes: np.ndarray, cluster_map: Dict[str, Sequence[int]]) -> np.ndarray:
+    """Concept activation per movie: the sum of its codes over each cluster's
+    neurons, columns in ``cluster_map`` order. Kept in the codes' dtype
+    (float32 in the app): the matrix is items x concepts."""
+    membership = np.zeros((item_codes.shape[1], len(cluster_map)), dtype=item_codes.dtype)
+    for j, neurons in enumerate(cluster_map.values()):
+        membership[list(neurons), j] = 1.0
+    return item_codes @ membership
+
+
+@dataclass
+class TermIndex:
+    """Movie x term counts in coordinate form (one row per (movie, term))."""
+
+    terms: List[str]
+    movie_ids: np.ndarray
+    term_ids: np.ndarray
+    counts: np.ndarray
+
+    def save(self, path: str) -> None:
+        np.savez_compressed(
+            path,
+            terms=np.array(self.terms, dtype=object),
+            movie_ids=self.movie_ids,
+            term_ids=self.term_ids,
+            counts=self.counts,
+        )
+
+    @classmethod
+    def load(cls, path: str) -> "TermIndex":
+        data = np.load(path, allow_pickle=True)
+        return cls(list(data["terms"]), data["movie_ids"], data["term_ids"], data["counts"])
+
+
+@dataclass
+class TextConceptMap:
+    """Ridge map from a sentence-embedding space onto the concepts.
+
+    Fitted on the catalogue: e_i is the embedding of movie i's document, C its
+    concept activations. With E~ the centred embeddings and Z = (C - mu) / sigma,
+
+        W = (E~^T E~ + lam I)^-1 E~^T Z,      kappa(q) = sigma * ((q - q0) W),
+
+    so a phrase becomes the predicted concept contrast of a movie it describes.
+    It is the ridge map of Section 11.3 with dense features in place of tag
+    counts; lam -> inf gives kappa ~ Cov_i(<q, e_i>, C), the similarity-weighted
+    contrast. lam minimises generalised cross-validation, i.e. it is set by how
+    well the text predicts the concepts of held-out movies, never by steering.
+    q0 centres the query side: the mean embedding of the concept labels."""
+
+    weights: np.ndarray  # embedding dim x concepts, onto standardised concepts
+    whiten: np.ndarray  # (E~^T E~ + lam I)^-1: dual weights over movies are E~ whiten (q - q0)
+    query_mean: np.ndarray
+    concept_std: np.ndarray
+    lam: float
+    r2: float  # GCV estimate of the held-out R^2 on standardised concepts
+    cluster_ids: List[str] = field(default_factory=list)
+
+    @classmethod
+    def fit(
+        cls,
+        doc_embeddings: np.ndarray,
+        concepts: np.ndarray,
+        query_mean: np.ndarray,
+        lam: Optional[float] = None,
+        cluster_ids: Sequence[str] = (),
+    ) -> "TextConceptMap":
+        E = np.asarray(doc_embeddings, dtype=np.float64)
+        E = E - E.mean(axis=0)
+        sigma = np.maximum(concepts.std(axis=0), 1e-9)
+        Z = (concepts - concepts.mean(axis=0)) / sigma
+        n = len(E)
+        U, s, Vt = np.linalg.svd(E, full_matrices=False)
+        R = U.T @ Z
+        row_sq = (R**2).sum(axis=1)
+        total = float((Z**2).sum())
+        outside = total - float(row_sq.sum())
+        s2 = s**2
+
+        def gcv(lam_):
+            rss = outside + float(((lam_ / (s2 + lam_)) ** 2) @ row_sq)
+            dof = float((s2 / (s2 + lam_)).sum())
+            return rss / n / (1.0 - dof / n) ** 2
+
+        if lam is None:
+            lam = float(min(s2.max() * np.logspace(-8, 2, 101), key=gcv))
+        if np.isinf(lam):  # the limit, up to a positive scale
+            shrink, r2 = s, float("nan")
+            whiten = Vt.T @ Vt
+        else:
+            shrink, r2 = s / (s2 + lam), 1.0 - gcv(lam) / (total / n)
+            whiten = (Vt.T / (s2 + lam)) @ Vt
+        return cls(
+            weights=(Vt.T @ (shrink[:, None] * R)).astype(np.float32),
+            whiten=whiten.astype(np.float32),
+            query_mean=np.asarray(query_mean, dtype=np.float32),
+            concept_std=sigma.astype(np.float32),
+            lam=float(lam),
+            r2=r2,
+            cluster_ids=[str(c) for c in cluster_ids],
+        )
+
+    def contrast(self, query_embedding: np.ndarray) -> np.ndarray:
+        return ((np.asarray(query_embedding) - self.query_mean) @ self.weights) * self.concept_std
+
+    def save(self, path: str) -> None:
+        np.savez(
+            path,
+            weights=self.weights,
+            whiten=self.whiten,
+            query_mean=self.query_mean,
+            concept_std=self.concept_std,
+            lam=self.lam,
+            r2=self.r2,
+            cluster_ids=np.array(self.cluster_ids),
+        )
+
+    @classmethod
+    def load(cls, path: str) -> "TextConceptMap":
+        d = np.load(path)
+        return cls(
+            d["weights"],
+            d["whiten"],
+            d["query_mean"],
+            d["concept_std"],
+            float(d["lam"]),
+            float(d["r2"]),
+            [str(c) for c in d["cluster_ids"]],
+        )
+
+
+# Instruction prefixes (query side, document side) that some encoders expect.
+_ENCODER_PREFIXES = {
+    "bge": ("Represent this sentence for searching relevant passages: ", ""),
+    "e5": ("query: ", "passage: "),
+}
+
+
+def encoder_prefixes(model_name: str) -> Tuple[str, str]:
+    name = model_name.lower()
+    return next((v for k, v in _ENCODER_PREFIXES.items() if k in name), ("", ""))
+
+
+def movie_documents(
+    item_ids: Sequence[int],
+    movies_csv: str,
+    plots_csv: Optional[str] = None,
+    tags_csv: Optional[str] = None,
+    top_tags: int = 20,
+    tag_user: Optional[Callable[[int], bool]] = None,
+) -> List[str]:
+    """One text per movie for the sentence encoder:
+    "<Title> (<year>). Genres: <genres>. <plot> Tags: <most frequent tags>."
+    ``tag_user`` keeps only some users' tags (the benchmark's grounding half)."""
+    want = {int(m) for m in item_ids}
+    meta, plots, tags = {}, {}, defaultdict(lambda: defaultdict(int))
+    with open(movies_csv, newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            meta[int(row["movieId"])] = (row["title"], row["genres"])
+    if plots_csv and os.path.exists(plots_csv):
+        with open(plots_csv, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                plots[int(row["movieId"])] = row["plot"].strip()
+    if tags_csv and os.path.exists(tags_csv):
+        with open(tags_csv, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                m = int(row["movieId"])
+                if m in want and (tag_user is None or tag_user(int(row["userId"]))):
+                    tags[m][" ".join(row["tag"].lower().split())] += 1
+    docs = []
+    for m in item_ids:
+        title, genres = meta.get(int(m), (str(m), ""))
+        hit = re.match(r"^(.*?)\s*\((\d{4})\)\s*$", title)
+        name, year = (hit.group(1), hit.group(2)) if hit else (title, "")
+        name = re.sub(r"^(.*), (The|A|An)$", r"\2 \1", name)
+        genres = ", ".join(g for g in genres.split("|") if g and g != "(no genres listed)")
+        doc = f"{name} ({year})." if year else f"{name}."
+        doc += f" Genres: {genres}." if genres else ""
+        doc += f" {plots[int(m)]}" if plots.get(int(m)) else ""
+        top = sorted(tags[int(m)].items(), key=lambda kv: -kv[1])[:top_tags]
+        doc += " Tags: " + ", ".join(t for t, _ in top) + "." if top else ""
+        docs.append(doc)
+    return docs
+
+
+class TextGrounder:
+    def __init__(
+        self,
+        item_ids: Sequence[int],
+        index: TermIndex,
+        item_titles: Dict[int, str],
+        item_codes: np.ndarray,
+        cluster_map: Dict[str, Sequence[int]],
+        cluster_labels: Dict[str, str],
+        min_df: int = 3,
+        concepts: Optional[np.ndarray] = None,
+        text_map: Optional[TextConceptMap] = None,
+        encode: Optional[Callable[[str], np.ndarray]] = None,
+    ):
+        # With a text map and its encoder, word phrases are grounded densely
+        # (TextConceptMap); otherwise by TF-IDF over tags and genres.
+        self.text_map = text_map if encode is not None else None
+        self.encode = encode
+        self.item_ids = list(item_ids)
+        self.index_of = {int(m): i for i, m in enumerate(self.item_ids)}
+        n = len(self.item_ids)
+        # Movie id -> catalogue row via a lookup table: the index has ~1.3M rows,
+        # too many for a Python-level loop in a small container.
+        ids = np.asarray(self.item_ids, dtype=np.int64)
+        lut = np.full(int(max(ids.max(), index.movie_ids.max())) + 1, -1, dtype=np.int32)
+        lut[ids] = np.arange(n, dtype=np.int32)
+        rows = lut[index.movie_ids]
+        del lut
+        keep = rows >= 0
+        rows, term_ids, counts = rows[keep], index.term_ids[keep], index.counts[keep]
+        df = np.bincount(term_ids, minlength=len(index.terms))
+        idf = np.where(df >= min_df, np.log(n / np.maximum(df, 1)), 0.0)
+        # Entries of terms with zero IDF can never match a query; drop them.
+        used = idf[term_ids] > 0
+        rows, term_ids, counts = rows[used], term_ids[used].astype(np.int32), counts[used]
+        del keep, used
+        # How strongly a term describes a movie: sublinear tag count times IDF.
+        # No per-movie length normalisation: a movie tagged "comedy" by 50 users
+        # is more of a comedy than one with three tags in total (cf. the
+        # tag-item counts Knots to Knobs uses for labelling).
+        weights = ((1.0 + np.log(counts)) * idf[term_ids]).astype(np.float32)
+        order = np.argsort(term_ids, kind="stable")
+        self._rows, self._weights = rows[order], weights[order]
+        self._ptr = np.concatenate(
+            [[0], np.cumsum(np.bincount(term_ids, minlength=len(index.terms)))]
+        )
+        self.term_id = {t: j for j, t in enumerate(index.terms) if idf[j] > 0}
+        self.idf = {t: float(idf[j]) for t, j in self.term_id.items()}
+        # Concept activations per movie (sum over a cluster's neurons) and their
+        # catalogue mean/std, so concepts of any size are compared on one scale.
+        self.cluster_ids = [str(c) for c in cluster_map]
+        self.concepts = (
+            concepts if concepts is not None else concept_matrix(item_codes, cluster_map)
+        )
+        self.concept_mean = self.concepts.mean(axis=0)
+        self.concept_std = np.maximum(self.concepts.std(axis=0), 1e-9)
+        self.label_to_cluster = {_normalise_title(lbl): c for c, lbl in cluster_labels.items()}
+        self.cluster_labels = cluster_labels
+        self.title_to_index = {}
+        for mid, title in item_titles.items():
+            i = self.index_of.get(int(mid))
+            if i is not None:
+                self.title_to_index.setdefault(_normalise_title(title), i)
+        self._title_keys = list(self.title_to_index)
+
+    # -- resolvers ---------------------------------------------------------
+    def is_title(self, text: str) -> bool:
+        """Whether ``text`` names a catalogue title (the match ``resolve`` uses)."""
+        key = _normalise_title(text.lower())
+        return bool(difflib.get_close_matches(key, self._title_keys, n=1, cutoff=0.75))
+
+    def resolve(self, clause: str, sign: int) -> Phrase:
+        low = clause.lower().strip()
+        for _, at in _title_refs(low):
+            ref = _normalise_title(low[at:])
+            match = difflib.get_close_matches(ref, self._title_keys, n=1, cutoff=0.75)
+            if match:
+                return Phrase(clause, sign, "title", item_index=self.title_to_index[match[0]])
+        words = [w for w in _TOKEN_RE.findall(low) if w not in _NEGATIVE_CUES]
+        key = " ".join(w for w in words if w not in {"more", "less", "some", "please"})
+        if key in self.label_to_cluster:
+            return Phrase(clause, sign, "label", cluster_id=self.label_to_cluster[key])
+        if self.text_map is not None and key:
+            return Phrase(clause, sign, "text", terms=[key])
+        return Phrase(
+            clause, sign, "words", terms=[t for t in _terms(" ".join(words)) if t in self.idf]
+        )
+
+    def item_weights(self, terms: Sequence[str]) -> np.ndarray:
+        """TF-IDF match of the phrase against each movie's tags and genres."""
+        s = np.zeros(len(self.item_ids))
+        if not terms:
+            return s
+        q = {t: self.idf[t] for t in set(terms)}
+        qn = math.sqrt(sum(v * v for v in q.values())) or 1.0
+        for t, w in q.items():
+            j = self.term_id[t]
+            lo, hi = self._ptr[j], self._ptr[j + 1]
+            np.add.at(s, self._rows[lo:hi], self._weights[lo:hi] * (w / qn))
+        return s
+
+    def concept_contrast(self, phrase: Phrase) -> np.ndarray:
+        """Concept contrast of a phrase: the mean concept activation of the
+        movies it describes (TF-IDF weighted; for "like <title>", the movie
+        itself) minus the catalogue mean; for a dense phrase, the text map's
+        prediction of that contrast."""
+        if phrase.kind == "text":
+            kappa = self.text_map.contrast(self.encode(phrase.terms[0]))
+            return kappa.astype(self.concepts.dtype)
+        if phrase.kind == "title":
+            profile = self.concepts[phrase.item_index]
+        else:
+            s = self.item_weights(phrase.terms)
+            total = float(s.sum())
+            if total <= 0:
+                return np.zeros(len(self.cluster_ids), dtype=self.concepts.dtype)
+            profile = s.astype(self.concepts.dtype) @ self.concepts / total
+        return profile - self.concept_mean
+
+
+def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
+    """Request -> per-phrase cluster values (the slider scale).
+
+    Each phrase is one slider step in total, split over its concepts in
+    proportion to their score: "more X" over the TEXT_RAISE_CONCEPTS
+    concepts with the largest standardised contrast (lift), "less X" over the
+    TEXT_LOWER_CONCEPTS concepts with the largest contrast mass (with a text
+    map, the largest lift)."""
+    results = []
+    for clause, sign in parse_request(text, grounder.is_title):
+        phrase = grounder.resolve(clause, sign)
+        if phrase.kind == "label":
+            clusters = {phrase.cluster_id: 1.0}
+        else:
+            contrast = grounder.concept_contrast(phrase)
+            top = TEXT_RAISE_CONCEPTS if sign > 0 else TEXT_LOWER_CONCEPTS
+            # A text map predicts standardised concepts, whose errors are alike
+            # across concepts; scaling back by sigma would rank broad concepts
+            # by their noise, so its "less" also ranks by lift.
+            if sign > 0 or phrase.kind == "text":
+                score = contrast / grounder.concept_std
+            else:
+                score = contrast
+            best = [j for j in np.argsort(-score)[:top] if score[j] > 0]
+            total = float(sum(score[j] for j in best))
+            clusters = {grounder.cluster_ids[j]: float(score[j] / total) for j in best}
+        results.append(
+            {
+                "phrase": clause,
+                "sign": sign,
+                "kind": phrase.kind,
+                "matched_terms": phrase.terms,
+                "clusters": {c: sign * w for c, w in clusters.items()},
+            }
+        )
+    return results
+
+
+def load_titles(movies_csv: str) -> Dict[int, str]:
+    with open(movies_csv, newline="", encoding="utf-8") as fh:
+        return {int(row["movieId"]): row["title"] for row in csv.DictReader(fh)}
+
+
+def build_term_index(tags_csv: str, movies_csv: str) -> TermIndex:
+    """Movie x term counts from user tags (unigrams + bigrams of each tag) and
+    genres. Built with integer arrays so the 1.5M-row tag file fits in little
+    memory: (movie, tag) pairs are counted first, then expanded to terms."""
+    tag_id: Dict[str, int] = {}
+    movies, tags = array("q"), array("q")
+    with open(tags_csv, newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            movies.append(int(row["movieId"]))
+            tags.append(tag_id.setdefault(" ".join(row["tag"].lower().split()), len(tag_id)))
+    with open(movies_csv, newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            for g in row["genres"].split("|"):
+                if g and g != "(no genres listed)":
+                    movies.append(int(row["movieId"]))
+                    tags.append(tag_id.setdefault(g.lower().replace("-", " "), len(tag_id)))
+    n_tags = len(tag_id)
+    pair, pair_count = np.unique(
+        np.frombuffer(movies, dtype=np.int64) * n_tags + np.frombuffer(tags, dtype=np.int64),
+        return_counts=True,
+    )
+    del movies, tags
+    pair_movie, pair_tag = pair // n_tags, pair % n_tags
+    del pair
+
+    term_id: Dict[str, int] = {}
+    tag_terms: List[List[int]] = [[] for _ in range(n_tags)]
+    for tag, j in tag_id.items():
+        tag_terms[j] = sorted({term_id.setdefault(t, len(term_id)) for t in _terms(tag)})
+    del tag_id
+    n_terms = len(term_id)
+    per_tag = np.array([len(t) for t in tag_terms], dtype=np.int64)
+    flat = np.fromiter(
+        (t for terms in tag_terms for t in terms), dtype=np.int64, count=int(per_tag.sum())
+    )
+    tag_ptr = np.concatenate([[0], np.cumsum(per_tag)])
+    del tag_terms
+
+    reps = per_tag[pair_tag]
+    starts = np.repeat(tag_ptr[pair_tag], reps)
+    starts += np.arange(len(starts)) - np.repeat(np.cumsum(reps) - reps, reps)
+    keys = np.repeat(pair_movie, reps) * n_terms + flat[starts]
+    del starts
+    counts_per_entry = np.repeat(pair_count, reps)
+    del pair_movie, pair_tag, pair_count, reps
+    key, inverse = np.unique(keys, return_inverse=True)
+    del keys
+    counts = np.bincount(inverse, weights=counts_per_entry)
+    terms = [None] * n_terms
+    for t, j in term_id.items():
+        terms[j] = t
+    return TermIndex(terms, key // n_terms, key % n_terms, counts)
+
+
+# ---------------------------------------------------------------------------
+# 3. Steering suggestions
+# ---------------------------------------------------------------------------
+
+
+#: A rating at or above this counts as a "like" when a dataset user is turned
+#: into an elicitation-style profile (the mean embedding of liked movies).
+POSITIVE_RATING = 4.0
+
+
+def user_concept_gram(
+    ratings_csv: str,
+    index_of: Dict[int, int],
+    item_embeddings: np.ndarray,
+    steering: ShareSteering,
+    cluster_map: Dict[str, Sequence[int]],
+    batch: int = 2048,
+) -> Tuple[np.ndarray, int]:
+    """Gram matrix S^T S of the dataset users' concept shares, the input of
+    ``concept_ease``. Each user is represented like a participant after
+    elicitation -- the mean embedding of the movies they rated at least
+    POSITIVE_RATING -- encoded by the SAE and read as concept shares. Users
+    are processed in batches, so only the concepts x concepts matrix is kept."""
+    import scipy.sparse as sp
+
+    users, items = array("i"), array("i")
+    user_row: Dict[str, int] = {}
+    with open(ratings_csv, newline="", encoding="utf-8") as fh:
+        reader = csv.reader(fh)
+        header = next(reader)
+        u_col, m_col, r_col = (header.index(c) for c in ("userId", "movieId", "rating"))
+        for row in reader:
+            if float(row[r_col]) >= POSITIVE_RATING:
+                i = index_of.get(int(row[m_col]))
+                if i is not None:
+                    users.append(user_row.setdefault(row[u_col], len(user_row)))
+                    items.append(i)
+    n_users = len(user_row)
+    del user_row
+    likes = sp.csr_matrix(
+        (
+            np.ones(len(users), dtype=np.float32),
+            (np.frombuffer(users, dtype=np.int32), np.frombuffer(items, dtype=np.int32)),
+        ),
+        shape=(n_users, len(item_embeddings)),
+    )
+    del users, items
+    counts = np.asarray(likes.sum(axis=1)).ravel()
+    embeddings = np.asarray(item_embeddings, dtype=np.float32)
+    gram = np.zeros((len(cluster_map), len(cluster_map)))
+    for start in range(0, n_users, batch):
+        h = (likes[start : start + batch] @ embeddings) / counts[start : start + batch, None]
+        z = steering.encode_rows(h)
+        # Shares of the whole code, as in ShareSteering.cluster_shares.
+        shares = concept_matrix(z, cluster_map) / np.maximum(z.sum(axis=1, keepdims=True), 1e-12)
+        gram += shares.T.astype(np.float64) @ shares
+    return gram, n_users
+
+
+def concept_ease(gram: np.ndarray, reg: float = 0.5) -> np.ndarray:
+    """EASE (Steck 2019) over concepts: B = I - P diag(1/diag(P)),
+    P = (G + lambda I)^-1, lambda = reg * mean(diag(G)), where G = S^T S and
+    the rows of S are users' concept shares (``user_concept_gram``)."""
+    gram = np.asarray(gram, dtype=np.float64)
+    lam = reg * float(np.mean(np.diag(gram)))
+    p = np.linalg.inv(gram + lam * np.eye(gram.shape[0]))
+    b = -p / np.diag(p)
+    np.fill_diagonal(b, 0.0)
+    return b
+
+
+class SuggestionEngine:
+    def __init__(
+        self,
+        steering: ShareSteering,
+        cluster_ids: Sequence[str],
+        ease: np.ndarray,
+        cluster_labels: Dict[str, str],
+        concepts: np.ndarray,
+    ):
+        self.steering = steering
+        self.cluster_ids = [str(c) for c in cluster_ids]
+        self.position = {c: i for i, c in enumerate(self.cluster_ids)}
+        self.ease = ease
+        self.labels = cluster_labels
+        self.concepts = concepts  # items x concepts (``concept_matrix``)
+
+    def suggest(
+        self,
+        state: UserState,
+        alpha_max: float,
+        exclude_items: Iterable[int] = (),
+        n_explore: int = 4,
+        n_trim: int = 2,
+        top_n: int = 10,
+        min_changed: int = 2,
+        candidates: int = 40,
+    ) -> List[dict]:
+        shares = self.steering.cluster_shares(state.z)
+        vec = np.zeros(len(self.cluster_ids))
+        for c, s in shares.items():
+            if c in self.position:
+                vec[self.position[c]] = s
+        explore_scores = vec @ self.ease
+        exclude = list(exclude_items)
+
+        def top(scores):
+            s = scores.copy()
+            if exclude:
+                s[exclude] = -np.inf
+            return np.argsort(-s)[:top_n]
+
+        base_top = top(self.steering.scores(state))
+        base_set = set(base_top.tolist())
+
+        def preview(cluster_id, value):
+            """Movies the edit brings into the top-N (those carrying the concept
+            first), and how many movies carrying the concept it moves in (raise)
+            or out (trim): a suggestion must change the list *by that concept*."""
+            z_new = self.steering.edit_from_cluster_values(state.z, {cluster_id: value}, alpha_max)
+            new_top = [int(i) for i in top(self.steering.scores(state, z_new))]
+            carries = self.concepts[:, self.position[cluster_id]] > 0
+            entering = [i for i in new_top if i not in base_set]
+            moved = entering if value > 0 else [int(i) for i in base_top if int(i) not in new_top]
+            entering.sort(key=lambda i: not carries[i])
+            return entering, int(sum(carries[i] for i in moved))
+
+        out = []
+        explore_order = [
+            self.cluster_ids[i]
+            for i in np.argsort(-explore_scores)
+            if shares.get(self.cluster_ids[i], 0.0) < 0.02
+        ][:candidates]
+        for c in explore_order:
+            entering, faithful = preview(c, 1.0)
+            if faithful >= min_changed:
+                out.append(
+                    self._row("explore", c, +1, entering, float(explore_scores[self.position[c]]))
+                )
+            if sum(r["kind"] == "explore" for r in out) >= n_explore:
+                break
+        for c, s in sorted(shares.items(), key=lambda kv: -kv[1])[: n_trim * 3]:
+            if sum(r["kind"] == "trim" for r in out) >= n_trim:
+                break
+            entering, faithful = preview(c, -1.0)
+            if faithful >= min_changed:
+                out.append(self._row("trim", c, -1, entering, s))
+        return out
+
+    def _row(self, kind, cluster_id, sign, entering, score):
+        label = self.labels.get(cluster_id, cluster_id)
+        verb = "more" if sign > 0 else "less"
+        return {
+            "kind": kind,
+            "cluster_id": cluster_id,
+            "label": label,
+            "text": f"{verb} {label.lower()}",
+            "sign": sign,
+            "score": round(score, 4),
+            "entering_item_indices": entering,
+        }
