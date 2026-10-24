@@ -1,9 +1,11 @@
 """Grounded text steering for the ``latent-share`` backend.
 
 The request is split into signed phrases; each phrase is grounded in the
-movies it describes (TF-IDF over user tags and genres), an exact concept
-label, or a "like <title>" reference, and becomes slider values on the same
-concept clusters the participant sees as sliders (docs/equations.md §11.3).
+movies it describes (a sentence-encoder map, or TF-IDF over user tags and
+genres), an exact concept label, or a "like <title>" reference, and becomes
+slider values on the same concept clusters the participant sees as sliders
+(docs/equations.md §11.3). Each phrase carries its evidence, the movies it was
+read as, so that the interface can show how the text was understood.
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ def apply_grounded_text(query: str, *, active_model: dict) -> SteeringResult:
             "kind": p["kind"],
             "terms": p["matched_terms"],
             "clusters": p["clusters"],
+            "evidence": p.get("evidence", []),
         }
         for p in phrases
     ]

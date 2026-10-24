@@ -348,7 +348,72 @@ def test_runtime_reads_cluster_values_from_expanded_neuron_map():
     assert values == {"c1": pytest.approx(0.6), "c0": pytest.approx(-1.0)}
 
 
-def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch):
+def test_prototype_map_scores_by_cosine_to_concept_prototypes():
+    rng = np.random.default_rng(2)
+    E = rng.normal(size=(300, 5))
+    C = np.zeros((300, 2))
+    C[:100, 0] = rng.random(100) + 1.0  # concept 0 lives on the movies 0..99
+    C[100:150, 1] = 50.0 * rng.random(50)  # concept 1: few movies, heavy tail
+    E[:100] += 3.0 * np.eye(5)[0]  # concept 0's movies share a direction
+    tm = ls.PrototypeConceptMap.fit(E, C, query_mean=E.mean(axis=0), cluster_ids=["a", "b"])
+    proto = (C[:, 0] @ (E - E.mean(axis=0))) / C[:, 0].sum()
+    q = E.mean(axis=0) + np.eye(5)[0]
+    expected = proto @ np.eye(5)[0] / np.linalg.norm(proto)
+    assert np.isclose(tm.lift(q)[0], expected, atol=1e-5)
+    assert np.all(np.abs(tm.lift(q)) <= 1.0 + 1e-6)  # cosines: a scale does not buy a win
+    assert np.argmax(tm.lift(q)) == 0
+    assert all(i < 100 for i in tm.evidence(q))  # read as concept 0's movies
+
+
+def test_prototype_map_round_trips(tmp_path):
+    rng = np.random.default_rng(3)
+    E, C = rng.normal(size=(40, 4)), rng.random((40, 3))
+    tm = ls.PrototypeConceptMap.fit(E, C, E.mean(axis=0), cluster_ids=["a", "b", "c"])
+    tm.save(str(tmp_path / "map.npz"))
+    back = ls.PrototypeConceptMap.load(str(tmp_path / "map.npz"))
+    assert back.cluster_ids == ["a", "b", "c"]
+    assert np.allclose(back.lift(E[3]), tm.lift(E[3]))
+    assert back.evidence(E[3]) == tm.evidence(E[3])
+
+
+def test_ridge_evidence_are_the_dual_weights_of_its_prediction():
+    rng = np.random.default_rng(4)
+    E = rng.normal(size=(200, 6))
+    C = E @ rng.normal(size=(6, 3)) + 5.0
+    tm = ls.TextConceptMap.fit(E, C, query_mean=E.mean(axis=0))
+    q = E[7]
+    alpha = tm.docs @ (tm.whiten @ (q - tm.query_mean))
+    Z = (C - C.mean(axis=0)) / C.std(axis=0)
+    assert np.allclose(alpha @ Z, tm.lift(q), atol=1e-3)
+    assert tm.evidence(q, k=1) == [int(np.argmax(alpha))]
+
+
+@pytest.mark.parametrize("kind", ["prototype", "ridge"])
+def test_every_phrase_names_its_evidence(tmp_path, kind):
+    tags, movies = _write_csvs(tmp_path)
+    docs = ls.movie_documents([1, 2, 3, 4], movies, tags_csv=tags)
+    labels = np.stack([_bow(t) for t in ("Space Adventures", "Romantic Stories", "Misc")])
+    concepts = _grounder(tmp_path).concepts
+    cls = ls.PrototypeConceptMap if kind == "prototype" else ls.TextConceptMap
+    tm = cls.fit(np.stack([_bow(d) for d in docs]), concepts, labels.mean(axis=0))
+    gr = _grounder(tmp_path, text_map=tm, encode=_bow)
+    more = ls.ground_request("more space", gr)[0]
+    assert max(more["clusters"], key=more["clusters"].get) == "space"
+    assert set(more["evidence"]) <= {0, 1} and more["evidence"]  # the two space movies
+    less = ls.ground_request("no love stories", gr)[0]
+    assert min(less["clusters"], key=less["clusters"].get) == "romance"
+    assert set(less["evidence"]) <= {2, 3} and less["evidence"]
+    assert ls.ground_request("like Star Voyage", gr)[0]["evidence"] == [0]
+    assert ls.ground_request("less romantic stories", gr)[0]["evidence"][0] in {2, 3}
+
+
+def test_word_phrases_name_their_best_tf_idf_matches(tmp_path):
+    gr = _grounder(tmp_path)
+    assert set(ls.ground_request("more space", gr)[0]["evidence"]) <= {0, 1}
+
+
+@pytest.mark.parametrize("kind", ["prototype", "ridge"])
+def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch, kind):
     import sys
     import types
 
@@ -372,9 +437,12 @@ def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch):
     runtime.movies_csv, runtime.tags_csv = movies, tags
     runtime.plots_csv = str(tmp_path / "plots.csv")  # absent: documents without plots
     runtime.concepts = _grounder(tmp_path).concepts
+    runtime.text_map_kind = kind
     runtime.text_map_cache = str(tmp_path / "text_map.npz")
     text_map, encode = runtime._text_map()
+    assert isinstance(text_map, ls.PrototypeConceptMap if kind == "prototype" else ls.TextConceptMap)
     assert text_map.cluster_ids == ["space", "romance", "misc"]
-    assert int(np.argmax(text_map.contrast(encode("space")) / text_map.concept_std)) == 0
+    assert int(np.argmax(text_map.lift(encode("space")))) == 0
     cached, _ = runtime._text_map()  # second call reads the cache
-    assert np.allclose(cached.weights, text_map.weights)
+    assert np.allclose(cached.lift(encode("love")), text_map.lift(encode("love")))
+    assert cached.evidence(encode("space")) == text_map.evidence(encode("space"))

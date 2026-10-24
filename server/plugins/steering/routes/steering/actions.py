@@ -162,6 +162,7 @@ def parse_text_steering():
         "raw_adjustments": resolved.adjustments,
         "composition_mode": composition_mode,
         "matched": matched,
+        "segments": (resolved.metadata or {}).get("segments", []),
     }
     if matched == 0:
         # NFR-12: ambiguous input degrades gracefully; UI shows a hint, audit row is written.

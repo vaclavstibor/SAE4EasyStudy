@@ -14,8 +14,11 @@ distribution over concepts:
 2. ``TextGrounder``: free text -> concept contrast, grounded in the movies
    the words describe (TF-IDF over user tags and genres): their mean concept
    activation minus the catalogue mean.  Optionally ``TextConceptMap`` does
-   the same densely: one ridge map from a sentence encoder's space onto the
-   concepts.  "more X" steps towards the concepts
+   the same densely, from a sentence encoder's space onto the concepts:
+   ``PrototypeConceptMap`` (cosine to each concept's activation-weighted mean
+   document; the default) or ``TextConceptMap`` (one ridge map).  Every
+   phrase also names its evidence: the movies it was read as.  "more X" steps
+   towards the concepts
    most specific to X, "less X" away from the concepts X is made of.  Exact
    concept labels and "like <title>" references resolve directly.
 3. ``SuggestionEngine``: personalised steering suggestions from the
@@ -391,6 +394,7 @@ class TextConceptMap:
     lam: float
     r2: float  # GCV estimate of the held-out R^2 on standardised concepts
     cluster_ids: List[str] = field(default_factory=list)
+    docs: Optional[np.ndarray] = None  # centred document embeddings, for the evidence
 
     @classmethod
     def fit(
@@ -434,10 +438,24 @@ class TextConceptMap:
             lam=float(lam),
             r2=r2,
             cluster_ids=[str(c) for c in cluster_ids],
+            docs=E.astype(np.float32),
         )
 
+    def lift(self, query_embedding: np.ndarray) -> np.ndarray:
+        """The predicted standardised contrast: what "more" and "less" rank by."""
+        return (np.asarray(query_embedding) - self.query_mean) @ self.weights
+
     def contrast(self, query_embedding: np.ndarray) -> np.ndarray:
-        return ((np.asarray(query_embedding) - self.query_mean) @ self.weights) * self.concept_std
+        return self.lift(query_embedding) * self.concept_std
+
+    def evidence(self, query_embedding: np.ndarray, k: int = 3) -> List[int]:
+        """The movies the phrase was read as: the largest dual weights
+        alpha_i = e~_i (E~^T E~ + lam I)^-1 (q - q0), whose sum over the movies'
+        standardised concepts is the prediction itself."""
+        if self.docs is None:
+            return []
+        alpha = self.docs @ (self.whiten @ (np.asarray(query_embedding) - self.query_mean))
+        return [int(i) for i in np.argsort(-alpha)[:k] if alpha[i] > 0]
 
     def save(self, path: str) -> None:
         np.savez(
@@ -449,6 +467,7 @@ class TextConceptMap:
             lam=self.lam,
             r2=self.r2,
             cluster_ids=np.array(self.cluster_ids),
+            **({} if self.docs is None else {"docs": self.docs}),
         )
 
     @classmethod
@@ -462,7 +481,76 @@ class TextConceptMap:
             float(d["lam"]),
             float(d["r2"]),
             [str(c) for c in d["cluster_ids"]],
+            d["docs"] if "docs" in d.files else None,
         )
+
+
+@dataclass
+class PrototypeConceptMap:
+    """Prototype map from a sentence-embedding space onto the concepts.
+
+    Each concept c gets a prototype: the activation-weighted mean of the
+    centred document embeddings, p_c = sum_i C_ic (e_i - e_bar) / sum_i C_ic.
+    A phrase scores every concept by cosine,
+
+        lift_c(q) = cos(q - q0, p_c),
+
+    q0 the mean embedding of the concept labels (the query side's centre).
+    This is the lam -> inf limit of ``TextConceptMap`` (the similarity-weighted
+    contrast) normalised per concept, so it needs no lam, no GCV and no sigma.
+    Per concept it ranks like a correlation, which keeps heavy-tailed
+    franchise concepts from winning every phrase. It was the best or tied
+    variant on every grounding diagnostic (textual-steering-grounding.md 6c).
+    The evidence are the movies whose documents the phrase is closest to: the
+    terms <q - q0, e_i - e_bar> that every prototype score averages."""
+
+    prototypes: np.ndarray  # concepts x embedding dim, unit rows
+    docs: np.ndarray  # centred document embeddings
+    query_mean: np.ndarray
+    cluster_ids: List[str] = field(default_factory=list)
+
+    @classmethod
+    def fit(
+        cls,
+        doc_embeddings: np.ndarray,
+        concepts: np.ndarray,
+        query_mean: np.ndarray,
+        cluster_ids: Sequence[str] = (),
+    ) -> "PrototypeConceptMap":
+        E = np.asarray(doc_embeddings, dtype=np.float64)
+        E = E - E.mean(axis=0)
+        C = np.asarray(concepts, dtype=np.float64)
+        P = (C.T @ E) / np.maximum(C.sum(axis=0), 1e-12)[:, None]
+        P /= np.maximum(np.linalg.norm(P, axis=1, keepdims=True), 1e-12)
+        return cls(
+            prototypes=P.astype(np.float32),
+            docs=E.astype(np.float32),
+            query_mean=np.asarray(query_mean, dtype=np.float32),
+            cluster_ids=[str(c) for c in cluster_ids],
+        )
+
+    def lift(self, query_embedding: np.ndarray) -> np.ndarray:
+        v = np.asarray(query_embedding, dtype=np.float32) - self.query_mean
+        return self.prototypes @ (v / max(float(np.linalg.norm(v)), 1e-12))
+
+    def evidence(self, query_embedding: np.ndarray, k: int = 3) -> List[int]:
+        sim = self.docs @ (np.asarray(query_embedding, dtype=np.float32) - self.query_mean)
+        return [int(i) for i in np.argsort(-sim)[:k] if sim[i] > 0]
+
+    def save(self, path: str) -> None:
+        np.savez(
+            path,
+            kind="prototype",
+            prototypes=self.prototypes,
+            docs=self.docs,
+            query_mean=self.query_mean,
+            cluster_ids=np.array(self.cluster_ids),
+        )
+
+    @classmethod
+    def load(cls, path: str) -> "PrototypeConceptMap":
+        d = np.load(path)
+        return cls(d["prototypes"], d["docs"], d["query_mean"], [str(c) for c in d["cluster_ids"]])
 
 
 # Instruction prefixes (query side, document side) that some encoders expect.
@@ -530,13 +618,14 @@ class TextGrounder:
         cluster_labels: Dict[str, str],
         min_df: int = 3,
         concepts: Optional[np.ndarray] = None,
-        text_map: Optional[TextConceptMap] = None,
+        text_map: Optional["TextConceptMap | PrototypeConceptMap"] = None,
         encode: Optional[Callable[[str], np.ndarray]] = None,
     ):
         # With a text map and its encoder, word phrases are grounded densely
         # (TextConceptMap); otherwise by TF-IDF over tags and genres.
         self.text_map = text_map if encode is not None else None
         self.encode = encode
+        self._embedded: Dict[str, np.ndarray] = {}  # a phrase is embedded once per request
         self.item_ids = list(item_ids)
         self.index_of = {int(m): i for i, m in enumerate(self.item_ids)}
         n = len(self.item_ids)
@@ -626,7 +715,7 @@ class TextGrounder:
         itself) minus the catalogue mean; for a dense phrase, the text map's
         prediction of that contrast."""
         if phrase.kind == "text":
-            kappa = self.text_map.contrast(self.encode(phrase.terms[0]))
+            kappa = self.text_map.lift(self._embed(phrase.terms[0])) * self.concept_std
             return kappa.astype(self.concepts.dtype)
         if phrase.kind == "title":
             profile = self.concepts[phrase.item_index]
@@ -637,6 +726,29 @@ class TextGrounder:
                 return np.zeros(len(self.cluster_ids), dtype=self.concepts.dtype)
             profile = s.astype(self.concepts.dtype) @ self.concepts / total
         return profile - self.concept_mean
+
+    def _embed(self, text: str) -> np.ndarray:
+        if text not in self._embedded:
+            if len(self._embedded) > 256:
+                self._embedded.clear()
+            self._embedded[text] = self.encode(text)
+        return self._embedded[text]
+
+    def evidence(self, phrase: Phrase, k: int = 3) -> List[int]:
+        """Catalogue rows the phrase was read as, shown next to it so that a
+        mis-reading is visible before the list moves: for a dense phrase its
+        map's evidence; for words, the movies with the largest TF-IDF match
+        (the weights of the mean it takes); for a label, the concept's
+        strongest movies; for a title, the movie itself."""
+        if phrase.kind == "title":
+            return [int(phrase.item_index)]
+        if phrase.kind == "text":
+            return self.text_map.evidence(self._embed(phrase.terms[0]), k)
+        if phrase.kind == "label":
+            score = self.concepts[:, self.cluster_ids.index(phrase.cluster_id)]
+        else:
+            score = self.item_weights(phrase.terms)
+        return [int(i) for i in np.argsort(-score)[:k] if score[i] > 0]
 
 
 def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
@@ -672,6 +784,7 @@ def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
                 "kind": phrase.kind,
                 "matched_terms": phrase.terms,
                 "clusters": {c: sign * w for c, w in clusters.items()},
+                "evidence": grounder.evidence(phrase),
             }
         )
     return results

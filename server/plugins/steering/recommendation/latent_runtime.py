@@ -8,9 +8,11 @@ the text index and ``ratings.csv`` for the concept EASE behind suggestions
 ``data/concept_gram_<model>_<dataset>.npz`` after the first build).
 
 Setting ``STEERING_TEXT_ENCODER`` to a sentence-transformers model (e.g.
-``all-MiniLM-L6-v2``) grounds word phrases densely instead: one ridge map from
-the encoder's space onto the concepts, fitted on the movies' documents (title,
-genres, plot, tags) and cached as ``data/text_map_<model>_<dataset>_<encoder>.npz``.
+``BAAI/bge-small-en-v1.5``) grounds word phrases densely instead, through a map
+from the encoder's space onto the concepts fitted on the movies' documents
+(title, genres, plot, tags): ``STEERING_TEXT_MAP=prototype`` (the default;
+cosine to each concept's prototype) or ``ridge`` (one ridge map). The map is
+cached as ``data/text_map_<model>_<dataset>_<encoder>[_ridge].npz``.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from ..constants import DEFAULT_DATASET_VARIANT, SLIDER_AMPLIFICATION
 from .latent_steering import (
     ShareSteering,
     SuggestionEngine,
+    PrototypeConceptMap,
     TermIndex,
     TextConceptMap,
     TextGrounder,
@@ -76,9 +79,14 @@ class LatentRuntime:
         self.ratings_csv = os.path.join(dataset_dir, "ratings.csv")
         self.plots_csv = os.path.join(dataset_dir, "plots.csv")
         self.text_encoder = os.environ.get("STEERING_TEXT_ENCODER", "").strip() or None
+        self.text_map_kind = os.environ.get("STEERING_TEXT_MAP", "prototype").strip().lower()
+        if self.text_map_kind not in ("prototype", "ridge"):
+            self.text_map_kind = "prototype"
+        suffix = "" if self.text_map_kind == "prototype" else "_ridge"
         self.text_map_cache = os.path.join(
             recommender.data_dir,
-            f"text_map_{model_id}_{dataset_variant}_{(self.text_encoder or '').split('/')[-1]}.npz",
+            f"text_map_{model_id}_{dataset_variant}_{(self.text_encoder or '').split('/')[-1]}"
+            f"{suffix}.npz",
         )
         self.index_cache = os.path.join(recommender.data_dir, f"text_index_{dataset_variant}.npz")
         self.gram_cache = os.path.join(
@@ -132,15 +140,17 @@ class LatentRuntime:
             )
 
         cluster_ids = [str(c) for c in self.cluster_map]
+        kind = PrototypeConceptMap if self.text_map_kind == "prototype" else TextConceptMap
         text_map = None
         if os.path.exists(self.text_map_cache):
-            cached = TextConceptMap.load(self.text_map_cache)
-            if cached.cluster_ids == cluster_ids:
+            cached = kind.load(self.text_map_cache)
+            # A cache from before the evidence was stored is rebuilt.
+            if cached.cluster_ids == cluster_ids and getattr(cached, "docs", None) is not None:
                 text_map = cached
         if text_map is None:
             docs = movie_documents(self.item_ids, self.movies_csv, self.plots_csv, self.tags_csv)
             labels = embed([self.labels[c] for c in self.cluster_map], query_prefix)
-            text_map = TextConceptMap.fit(
+            text_map = kind.fit(
                 embed(docs, doc_prefix), self.concepts, labels.mean(axis=0), cluster_ids=cluster_ids
             )
             text_map.save(self.text_map_cache)
@@ -211,7 +221,13 @@ class LatentRuntime:
         }
 
     def ground(self, text: str) -> List[dict]:
-        return ground_request(text, self.grounder)
+        phrases = ground_request(text, self.grounder)
+        for phrase in phrases:
+            movie_ids = [self.item_ids[i] for i in phrase.pop("evidence", [])]
+            phrase["evidence"] = [
+                {"movie_id": m, "title": self.titles.get(m, str(m))} for m in movie_ids
+            ]
+        return phrases
 
     def suggest(self, seed, alpha_max: float, exclude_movie_ids: Iterable[int] = ()) -> List[dict]:
         state = self.steering.user_state(np.asarray(seed, dtype=np.float64))

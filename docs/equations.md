@@ -866,7 +866,18 @@ Grounding does not depend on the participant, so the same phrase always yields t
 
 The term index is built once from `tags.csv` / `movies.csv` and cached as `data/text_index_<dataset>.npz`.
 
-**Dense grounding (optional, `STEERING_TEXT_ENCODER`).** Word phrases can instead go through a sentence encoder. Each movie gets a document: "<Title> (<year>). Genres: …. <plot> Tags: <its 20 most frequent tags>." Let $e_i$ be the document's embedding, $\tilde E$ the centred embedding matrix and $Z = (C - \mu)/\sigma$ the standardised concept activations. One ridge map from the encoder's space onto the concepts is fitted on the catalogue:
+**Dense grounding (optional, `STEERING_TEXT_ENCODER`).** Word phrases can instead go through a sentence encoder (recommended: `BAAI/bge-small-en-v1.5`). Each movie gets a document: "<Title> (<year>). Genres: …. <plot> Tags: <its 20 most frequent tags>." Let $e_i$ be the document's embedding, $\tilde e_i = e_i - \bar e$ its centred version and $q_0$ the mean embedding of the concept labels, the centre of the query side. Two maps from the encoder's space onto the concepts are available (`STEERING_TEXT_MAP`).
+
+*Prototype map (default, `prototype`).* Each concept gets a prototype, the activation-weighted mean of the centred documents, and a phrase scores every concept by cosine:
+
+$$
+p_c = \frac{\sum_i C_{i,c}\, \tilde e_i}{\sum_i C_{i,c}}, \qquad
+\ell_c(q) = \cos\big(\mathrm{enc}(q) - q_0,\; p_c\big).
+$$
+
+$\ell_c$ is used as the lift for both "more X" and "less X". The prototype map is the $\lambda \to \infty$ limit of the ridge map below, normalised per concept, so it needs no $\lambda$, no cross-validation and no $\sigma$. Because each concept's score is a cosine, a heavy-tailed concept (a franchise with a few movies and very large activations) cannot win a phrase by scale alone. With `all-MiniLM-L6-v2` and `bge-small-en-v1.5`, it was the best or tied variant on every grounding diagnostic: cross-validated text → concept AUC, and whether a concept's own label grounds onto it.
+
+*Ridge map (`ridge`).* With $\tilde E$ the centred embedding matrix and $Z = (C - \mu)/\sigma$ the standardised concept activations, one ridge map from the encoder's space onto the concepts is fitted on the catalogue:
 
 $$
 W = (\tilde E^{\top}\tilde E + \lambda I)^{-1}\tilde E^{\top} Z, \qquad
@@ -877,7 +888,14 @@ where $q_0$ is the mean embedding of the concept labels, the centre of the query
 
 This is the ridge map of the paragraph above with dense features in place of term counts. As $\lambda \to \infty$ it becomes $\kappa \propto \sum_i \langle \mathrm{enc}(q) - q_0, \tilde e_i\rangle (C_i - \mu)$, the similarity-weighted contrast. $\lambda$ minimises generalised cross-validation over the catalogue, so it is set by how well text predicts the concepts of held-out movies, not by any steering result.
 
-Negation never reaches the encoder: the parser strips the cue words and keeps the sign. Titles and exact concept labels still resolve as before. The map is cached as `data/text_map_<model>_<dataset>_<encoder>.npz`.
+Negation never reaches the encoder: the parser strips the cue words and keeps the sign. Titles and exact concept labels still resolve as before. The map is cached as `data/text_map_<model>_<dataset>_<encoder>.npz` (with the suffix `_ridge` for the ridge map).
+
+**Evidence.** Every phrase names up to three movies it was read as, and the interface shows them next to the concept badges ("“heist” read as: Heat · Ocean's Eleven · Inception"). A mis-reading is then visible before the list moves. The evidence is the part of the computation that weighs the movies, so it is faithful to the grounding rather than a separate search:
+
+- prototype map: the largest $\langle \mathrm{enc}(q) - q_0, \tilde e_i \rangle$, the terms every prototype score averages;
+- ridge map: the largest dual weights $\alpha_i = \tilde e_i (\tilde E^{\top}\tilde E + \lambda I)^{-1}(\mathrm{enc}(q) - q_0)$, with $\sum_i \alpha_i Z_i$ equal to the prediction;
+- words: the largest TF-IDF matches $r_i$, the weights of the mean contrast;
+- a concept label: that concept's strongest movies; a title: the movie itself.
 
 ### 11.4 Steering suggestions
 

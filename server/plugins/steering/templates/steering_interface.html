@@ -336,6 +336,15 @@
             color: #666;
             margin-top: 6px;
         }
+        .text-evidence {
+            font-size: 0.78em;
+            color: #555;
+            margin-top: 4px;
+        }
+        .text-evidence-phrase {
+            font-weight: 600;
+            color: #333;
+        }
         .text-suggestions {
             display: flex;
             flex-wrap: wrap;
@@ -1662,12 +1671,25 @@
                 }
                 if (container) {
                     const features = data.features || [];
+                    const esc = value => String(value).replace(/[&<>"']/g, ch => (
+                        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+                    ));
+                    // Evidence: the movies each phrase was read as, so a mis-reading is
+                    // visible before the list moves (grounded text only).
+                    const evidence = (data.segments || [])
+                        .filter(seg => Array.isArray(seg.evidence) && seg.evidence.length)
+                        .map(seg => `
+                            <div class="text-evidence">
+                                <span class="text-evidence-phrase">${seg.direction < 0 ? '−' : '+'} “${esc(seg.text)}”</span>
+                                read as: ${seg.evidence.map(m => esc(m.title)).join(' · ')}
+                            </div>
+                        `).join('');
                     container.innerHTML = features.map(feature => `
                         <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1"
                               title="${feature.phrase ? `from &quot;${String(feature.phrase).replace(/"/g, '&quot;')}&quot;` : ''}">
                             ${feature.label} ${feature.weight >= 0 ? '+' : ''}${Number(feature.weight).toFixed(2)}
                         </span>
-                    `).join('');
+                    `).join('') + evidence;
                 }
                 if (data.status === 'no-match') {
                     if (noMatchBox) {
