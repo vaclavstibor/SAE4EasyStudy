@@ -12,7 +12,7 @@ Setting ``STEERING_TEXT_ENCODER`` to a sentence-transformers model (e.g.
 from the encoder's space onto the concepts fitted on the movies' documents
 (title, genres, plot, tags): ``STEERING_TEXT_MAP=prototype`` (the default;
 cosine to each concept's prototype) or ``ridge`` (one ridge map). The map is
-cached as ``data/text_map_<model>_<dataset>_<encoder>[_ridge].npz``.
+cached as ``data/text_map_<model>_<dataset>_<encoder>_<map>.npz``.
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ class LatentRuntime:
         self.text_map_kind = os.environ.get("STEERING_TEXT_MAP", "prototype").strip().lower()
         if self.text_map_kind not in ("prototype", "ridge"):
             self.text_map_kind = "prototype"
-        suffix = "" if self.text_map_kind == "prototype" else "_ridge"
+        suffix = f"_{self.text_map_kind}"
         self.text_map_cache = os.path.join(
             recommender.data_dir,
             f"text_map_{model_id}_{dataset_variant}_{(self.text_encoder or '').split('/')[-1]}"
@@ -143,9 +143,16 @@ class LatentRuntime:
         kind = PrototypeConceptMap if self.text_map_kind == "prototype" else TextConceptMap
         text_map = None
         if os.path.exists(self.text_map_cache):
-            cached = kind.load(self.text_map_cache)
-            # A cache from before the evidence was stored is rebuilt.
-            if cached.cluster_ids == cluster_ids and getattr(cached, "docs", None) is not None:
+            try:
+                cached = kind.load(self.text_map_cache)
+            except (KeyError, ValueError, OSError):
+                cached = None  # another map kind or an older format: rebuild
+            # A cache from before the evidence was stored is rebuilt too.
+            if (
+                cached is not None
+                and cached.cluster_ids == cluster_ids
+                and getattr(cached, "docs", None) is not None
+            ):
                 text_map = cached
         if text_map is None:
             docs = movie_documents(self.item_ids, self.movies_csv, self.plots_csv, self.tags_csv)

@@ -446,3 +446,8 @@ def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch, kind):
     cached, _ = runtime._text_map()  # second call reads the cache
     assert np.allclose(cached.lift(encode("love")), text_map.lift(encode("love")))
     assert cached.evidence(encode("space")) == text_map.evidence(encode("space"))
+    # A cache of the other map kind at the same path is rebuilt, not loaded.
+    runtime.text_map_kind = "ridge" if kind == "prototype" else "prototype"
+    rebuilt, _ = runtime._text_map()
+    assert type(rebuilt) is not type(text_map)
+    assert int(np.argmax(rebuilt.lift(encode("space")))) == 0

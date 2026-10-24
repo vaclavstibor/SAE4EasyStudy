@@ -888,7 +888,7 @@ where $q_0$ is the mean embedding of the concept labels, the centre of the query
 
 This is the ridge map of the paragraph above with dense features in place of term counts. As $\lambda \to \infty$ it becomes $\kappa \propto \sum_i \langle \mathrm{enc}(q) - q_0, \tilde e_i\rangle (C_i - \mu)$, the similarity-weighted contrast. $\lambda$ minimises generalised cross-validation over the catalogue, so it is set by how well text predicts the concepts of held-out movies, not by any steering result.
 
-Negation never reaches the encoder: the parser strips the cue words and keeps the sign. Titles and exact concept labels still resolve as before. The map is cached as `data/text_map_<model>_<dataset>_<encoder>.npz` (with the suffix `_ridge` for the ridge map).
+Negation never reaches the encoder: the parser strips the cue words and keeps the sign. Titles and exact concept labels still resolve as before. The map is cached as `data/text_map_<model>_<dataset>_<encoder>_<map>.npz` (`<map>` = `prototype` or `ridge`); an unreadable or outdated cache is rebuilt.
 
 **Evidence.** Every phrase names up to three movies it was read as, and the interface shows them next to the concept badges ("“heist” read as: Heat · Ocean's Eleven · Inception"). A mis-reading is then visible before the list moves. The evidence is the part of the computation that weighs the movies, so it is faithful to the grounding rather than a separate search:
 
