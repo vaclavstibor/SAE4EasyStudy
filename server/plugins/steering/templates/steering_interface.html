@@ -1674,16 +1674,21 @@
                     const esc = value => String(value).replace(/[&<>"']/g, ch => (
                         { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
                     ));
-                    // Evidence: the movies each phrase was read as, so a mis-reading is
-                    // visible before the list moves (grounded text only).
+                    // Evidence: the tag terms and movies each phrase was read as, so a
+                    // mis-reading is visible before the list moves (grounded text only).
                     const evidence = (data.segments || [])
-                        .filter(seg => Array.isArray(seg.evidence) && seg.evidence.length)
-                        .map(seg => `
+                        .filter(seg => (Array.isArray(seg.evidence) && seg.evidence.length)
+                            || (Array.isArray(seg.words) && seg.words.length))
+                        .map(seg => {
+                            const words = (seg.words || []).map(w => `“${esc(w.term)}”`).join(', ');
+                            const movies = (seg.evidence || []).map(m => esc(m.title)).join(' · ');
+                            return `
                             <div class="text-evidence">
                                 <span class="text-evidence-phrase">${seg.direction < 0 ? '−' : '+'} “${esc(seg.text)}”</span>
-                                read as: ${seg.evidence.map(m => esc(m.title)).join(' · ')}
+                                read as: ${[words, movies].filter(Boolean).join(' — ')}
                             </div>
-                        `).join('');
+                        `;
+                        }).join('');
                     container.innerHTML = features.map(feature => `
                         <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1"
                               title="${feature.phrase ? `from &quot;${String(feature.phrase).replace(/"/g, '&quot;')}&quot;` : ''}">

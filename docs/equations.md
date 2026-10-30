@@ -866,9 +866,9 @@ Grounding does not depend on the participant, so the same phrase always yields t
 
 The term index is built once from `tags.csv` / `movies.csv` and cached as `data/text_index_<dataset>.npz`.
 
-**Dense grounding (optional, `STEERING_TEXT_ENCODER`).** Word phrases can instead go through a sentence encoder (recommended: `BAAI/bge-small-en-v1.5`). Each movie gets a document: "<Title> (<year>). Genres: …. <plot> Tags: <its 20 most frequent tags>." Let $e_i$ be the document's embedding, $\tilde e_i = e_i - \bar e$ its centred version and $q_0$ the mean embedding of the concept labels, the centre of the query side. Two maps from the encoder's space onto the concepts are available (`STEERING_TEXT_MAP`).
+**Dense grounding (optional, `STEERING_TEXT_ENCODER`).** Word phrases can instead go through a sentence encoder (recommended: `BAAI/bge-small-en-v1.5`). Each movie gets a document: "<Title> (<year>). Genres: …. <plot> Tags: <its 20 most frequent tags>." Let $e_i$ be the document's embedding, $\tilde e_i = e_i - \bar e$ its centred version and $q_0$ the mean embedding of the concept labels, the centre of the query side. Four maps from the encoder's space onto the concepts are available (`STEERING_TEXT_MAP`): the fusion (the default) of a document map and a word map, each of which can also be used alone, and the ridge map.
 
-*Prototype map (default, `prototype`).* Each concept gets a prototype, the activation-weighted mean of the centred documents, and a phrase scores every concept by cosine:
+*Prototype map (`prototype`).* Each concept gets a prototype, the activation-weighted mean of the centred documents, and a phrase scores every concept by cosine:
 
 $$
 p_c = \frac{\sum_i C_{i,c}\, \tilde e_i}{\sum_i C_{i,c}}, \qquad
@@ -888,13 +888,47 @@ where $q_0$ is the mean embedding of the concept labels, the centre of the query
 
 This is the ridge map of the paragraph above with dense features in place of term counts. As $\lambda \to \infty$ it becomes $\kappa \propto \sum_i \langle \mathrm{enc}(q) - q_0, \tilde e_i\rangle (C_i - \mu)$, the similarity-weighted contrast. $\lambda$ minimises generalised cross-validation over the catalogue, so it is set by how well text predicts the concepts of held-out movies, not by any steering result.
 
-Negation never reaches the encoder: the parser strips the cue words and keeps the sign. Titles and exact concept labels still resolve as before. The map is cached as `data/text_map_<model>_<dataset>_<encoder>_<map>.npz` (`<map>` = `prototype` or `ridge`); an unreadable or outdated cache is rebuilt.
+*Word map (`words`).* The encoder finds the words, the tags give them meaning. Every term $w$ the words path can match has the contrast of the one-word phrase $w$ (its idf cancels in the weighted mean),
 
-**Evidence.** Every phrase names up to three movies it was read as, and the interface shows them next to the concept badges ("“heist” read as: Heat · Ocean's Eleven · Inception"). A mis-reading is then visible before the list moves. The evidence is the part of the computation that weighs the movies, so it is faithful to the grounding rather than a separate search:
+$$
+\kappa_w = \frac{\sum_i (1 + \log c_{i,w})\, C_{i,\cdot}}{\sum_i (1 + \log c_{i,w})} - \mu .
+$$
+
+A phrase $q$ is a posterior over the terms in the encoder's space, and its contrast is the expectation:
+
+$$
+p(w \mid q) \propto \exp\!\big(\cos(\mathrm{enc}(q) - q_0,\; \mathrm{enc}(w) - q_0) / \tau\big) \quad (\text{the } k = 50 \text{ nearest terms}), \qquad
+\kappa(q) = \sum_w p(w \mid q)\, \kappa_w .
+$$
+
+This is a kernel regression (Nadaraya 1964) with a von Mises–Fisher kernel on the encoder's sphere.
+- A phrase that is a term reads as that term, exactly as on the words path. A typo or a paraphrase borrows its nearest terms.
+- "More X" ranks by $\kappa_c(q)/\sigma_c$ and "less X" by $\kappa_c(q)$, as words do.
+- $\tau$ is chosen from $\{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1\}$ by leave-one-out on the vocabulary. Every term's standardised contrast is predicted from its neighbours, and the score is the cosine centred on the average term, so regressing to generic concepts scores 0. No steering phrase is seen; on MovieLens it chooses $\tau = 0.05$.
+- The oracle that knows which term a phrase means is the special case $p(w \mid q) = 1$ for that term. The word map therefore leaves only one thing to the encoder: finding the term.
+
+*Fusion (default, `fusion`).* The prototype map's and the word map's concept scores, each standardised over the concepts and summed:
+
+$$
+s_c(q) = \mathrm{std}\big(\ell(q)\big)_c + \mathrm{std}\big(s^{\mathrm{words}}(q)\big)_c ,
+$$
+
+where $\mathrm{std}(x)_c = (x_c - \bar x)/\mathrm{sd}(x)$ is taken over the concepts and $s^{\mathrm{words}}$ is the word map's score for the phrase's sign. The two sources complement each other: the documents carry phrase-level meaning (paraphrases), the words carry names, exact terms and typos.
+
+**Why the fusion is the default.** The research benchmark measures the lever (thesis repo, `bench-taste/bench_e5.py`, E5/E5b): the change in the share of held-out-tagged movies on a real profile's next page, at equal disruption (25 % of the page replaced); 110 profiles, 127 phrases. Against the prototype map on full documents (0.089 "more" / 0.055 "less"):
+- fusion: 0.103 / 0.064. It is the only map better for both signs: +0.014 [+0.006, +0.024] and +0.009 [+0.005, +0.014], 95 % CIs over target terms;
+- word map alone: 0.101 / 0.061;
+- the words path without an encoder: 0.095 / 0.060;
+- a phrase grounded through the tags of the term it means: 0.129 / 0.079.
+
+Negation never reaches the encoder: the parser strips the cue words and keeps the sign. Titles and exact concept labels still resolve as before. Each part of a map is cached as `data/text_map_<model>_<dataset>_<encoder>_<part>.npz` (`<part>` = `prototype`, `ridge` or `words`; the fusion uses the first and the last). An unreadable or outdated cache is rebuilt.
+
+**Evidence.** Every phrase names up to three movies it was read as, and with the word map up to three terms. The interface shows them next to the concept badges ("“falling in love” read as: “falling love”, “fall love” — About Time · …"). A mis-reading is then visible before the list moves. The evidence is the part of the computation that weighs the movies, so it is faithful to the grounding rather than a separate search:
 
 - prototype map: the largest $\langle \mathrm{enc}(q) - q_0, \tilde e_i \rangle$, the terms every prototype score averages;
 - ridge map: the largest dual weights $\alpha_i = \tilde e_i (\tilde E^{\top}\tilde E + \lambda I)^{-1}(\mathrm{enc}(q) - q_0)$, with $\sum_i \alpha_i Z_i$ equal to the prediction;
 - words: the largest TF-IDF matches $r_i$, the weights of the mean contrast;
+- word map and fusion: the terms with the largest $p(w \mid q) \ge 0.05$, the weights of the expected contrast (the fusion also shows the prototype map's movies);
 - a concept label: that concept's strongest movies; a title: the movie itself.
 
 ### 11.4 Steering suggestions

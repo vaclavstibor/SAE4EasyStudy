@@ -9,10 +9,13 @@ the text index and ``ratings.csv`` for the concept EASE behind suggestions
 
 Setting ``STEERING_TEXT_ENCODER`` to a sentence-transformers model (e.g.
 ``BAAI/bge-small-en-v1.5``) grounds word phrases densely instead, through a map
-from the encoder's space onto the concepts fitted on the movies' documents
-(title, genres, plot, tags): ``STEERING_TEXT_MAP=prototype`` (the default;
-cosine to each concept's prototype) or ``ridge`` (one ridge map). The map is
-cached as ``data/text_map_<model>_<dataset>_<encoder>_<map>.npz``.
+from the encoder's space onto the concepts, chosen by ``STEERING_TEXT_MAP``:
+``fusion`` (the default: documents and words together), ``prototype`` (cosine
+to each concept's prototype over the movies' documents: title, genres, plot,
+tags), ``ridge`` (one ridge map over the documents) or ``words`` (the encoder
+finds the tag terms a phrase means; their tag contrasts give the meaning).
+Each part is cached as ``data/text_map_<model>_<dataset>_<encoder>_<part>.npz``
+(the fusion reuses the prototype and words parts).
 """
 
 from __future__ import annotations
@@ -28,10 +31,12 @@ from ..constants import DEFAULT_DATASET_VARIANT, SLIDER_AMPLIFICATION
 from .latent_steering import (
     ShareSteering,
     SuggestionEngine,
+    FusionConceptMap,
     PrototypeConceptMap,
     TermIndex,
     TextConceptMap,
     TextGrounder,
+    WordConceptMap,
     build_term_index,
     concept_ease,
     concept_matrix,
@@ -45,6 +50,7 @@ from .semantic_registry import load_semantic_clusters
 
 _RUNTIMES: Dict[str, "LatentRuntime"] = {}
 _LOCK = threading.Lock()
+TEXT_MAP_KINDS = ("fusion", "prototype", "ridge", "words")
 
 
 class LatentRuntime:
@@ -79,14 +85,13 @@ class LatentRuntime:
         self.ratings_csv = os.path.join(dataset_dir, "ratings.csv")
         self.plots_csv = os.path.join(dataset_dir, "plots.csv")
         self.text_encoder = os.environ.get("STEERING_TEXT_ENCODER", "").strip() or None
-        self.text_map_kind = os.environ.get("STEERING_TEXT_MAP", "prototype").strip().lower()
-        if self.text_map_kind not in ("prototype", "ridge"):
-            self.text_map_kind = "prototype"
-        suffix = f"_{self.text_map_kind}"
+        self.text_map_kind = os.environ.get("STEERING_TEXT_MAP", "fusion").strip().lower()
+        if self.text_map_kind not in TEXT_MAP_KINDS:
+            self.text_map_kind = "fusion"
+        # A prefix: every part of a map is cached as <prefix>_<part>.npz.
         self.text_map_cache = os.path.join(
             recommender.data_dir,
-            f"text_map_{model_id}_{dataset_variant}_{(self.text_encoder or '').split('/')[-1]}"
-            f"{suffix}.npz",
+            f"text_map_{model_id}_{dataset_variant}_{(self.text_encoder or '').split('/')[-1]}",
         )
         self.index_cache = os.path.join(recommender.data_dir, f"text_index_{dataset_variant}.npz")
         self.gram_cache = os.path.join(
@@ -113,8 +118,7 @@ class LatentRuntime:
                 else:
                     index = build_term_index(self.tags_csv, self.movies_csv)
                     index.save(self.index_cache)
-                text_map, encode = self._text_map() if self.text_encoder else (None, None)
-                self._grounder = TextGrounder(
+                grounder = TextGrounder(
                     self.item_ids,
                     index,
                     self.titles,
@@ -122,45 +126,75 @@ class LatentRuntime:
                     self.cluster_map,
                     self.labels,
                     concepts=self.concepts,
-                    text_map=text_map,
-                    encode=encode,
                 )
+                if self.text_encoder:
+                    # The word map is fitted on the grounder's own term weights.
+                    grounder.text_map, grounder.encode = self._text_map(grounder)
+                self._grounder = grounder
             return self._grounder
 
-    def _text_map(self):
-        """The sentence encoder and its map onto the concepts (built once, cached)."""
+    def _text_map(self, grounder: Optional[TextGrounder] = None):
+        """The sentence encoder and its map onto the concepts (built once, cached).
+        The words and fusion maps need ``grounder`` for the term contrasts."""
         from sentence_transformers import SentenceTransformer
 
         model = SentenceTransformer(self.text_encoder, device="cpu")
         query_prefix, doc_prefix = encoder_prefixes(self.text_encoder)
+        cluster_ids = [str(c) for c in self.cluster_map]
 
         def embed(texts, prefix):
             return model.encode(
                 [prefix + t for t in texts], batch_size=64, normalize_embeddings=True
             )
 
-        cluster_ids = [str(c) for c in self.cluster_map]
-        kind = PrototypeConceptMap if self.text_map_kind == "prototype" else TextConceptMap
-        text_map = None
-        if os.path.exists(self.text_map_cache):
+        def query_mean():  # the query side's centre: the mean concept label
+            return embed([self.labels[c] for c in self.cluster_map], query_prefix).mean(axis=0)
+
+        def cached(cls, part, valid=lambda m: True):
+            path = f"{self.text_map_cache}_{part}.npz"
+            if not os.path.exists(path):
+                return None, path
             try:
-                cached = kind.load(self.text_map_cache)
+                m = cls.load(path)
             except (KeyError, ValueError, OSError):
-                cached = None  # another map kind or an older format: rebuild
+                return None, path  # another map kind or an older format: rebuild
+            return (m if m.cluster_ids == cluster_ids and valid(m) else None), path
+
+        def documents_map(cls):
+            part = "prototype" if cls is PrototypeConceptMap else "ridge"
             # A cache from before the evidence was stored is rebuilt too.
-            if (
-                cached is not None
-                and cached.cluster_ids == cluster_ids
-                and getattr(cached, "docs", None) is not None
-            ):
-                text_map = cached
-        if text_map is None:
-            docs = movie_documents(self.item_ids, self.movies_csv, self.plots_csv, self.tags_csv)
-            labels = embed([self.labels[c] for c in self.cluster_map], query_prefix)
-            text_map = kind.fit(
-                embed(docs, doc_prefix), self.concepts, labels.mean(axis=0), cluster_ids=cluster_ids
+            m, path = cached(cls, part, lambda m: getattr(m, "docs", None) is not None)
+            if m is None:
+                docs = movie_documents(self.item_ids, self.movies_csv, self.plots_csv, self.tags_csv)
+                m = cls.fit(embed(docs, doc_prefix), self.concepts, query_mean(), cluster_ids=cluster_ids)
+                m.save(path)
+            return m
+
+        def words_map():
+            if grounder is None:
+                raise ValueError("the word map is fitted on a grounder's term contrasts")
+            terms, contrasts = grounder.word_contrasts()
+            m, path = cached(WordConceptMap, "words", lambda m: m.terms == terms)
+            if m is None:
+                m = WordConceptMap.fit(
+                    terms,
+                    embed(terms, query_prefix),
+                    contrasts,
+                    grounder.concept_std,
+                    query_mean(),
+                    cluster_ids=cluster_ids,
+                )
+                m.save(path)
+            return m
+
+        if self.text_map_kind == "words":
+            text_map = words_map()
+        elif self.text_map_kind == "fusion":
+            text_map = FusionConceptMap(documents_map(PrototypeConceptMap), words_map())
+        else:
+            text_map = documents_map(
+                PrototypeConceptMap if self.text_map_kind == "prototype" else TextConceptMap
             )
-            text_map.save(self.text_map_cache)
         return text_map, lambda text: embed([text], query_prefix)[0]
 
     @property
@@ -233,6 +267,9 @@ class LatentRuntime:
             movie_ids = [self.item_ids[i] for i in phrase.pop("evidence", [])]
             phrase["evidence"] = [
                 {"movie_id": m, "title": self.titles.get(m, str(m))} for m in movie_ids
+            ]
+            phrase["words"] = [
+                {"term": t, "p": round(float(p), 2)} for t, p in phrase.get("words", [])
             ]
         return phrases
 

@@ -412,8 +412,111 @@ def test_word_phrases_name_their_best_tf_idf_matches(tmp_path):
     assert set(ls.ground_request("more space", gr)[0]["evidence"]) <= {0, 1}
 
 
-@pytest.mark.parametrize("kind", ["prototype", "ridge"])
-def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch, kind):
+def test_word_contrasts_are_the_one_word_tag_contrasts(tmp_path):
+    gr = _grounder(tmp_path)
+    terms, K = gr.word_contrasts(chunk=3)  # small chunks: the chunk boundaries are exercised
+    assert set(terms) == set(gr.idf) and K.shape == (len(terms), 3)
+    for term, row in zip(terms, K):
+        phrase = ls.Phrase(term, 1, "words", terms=[term])
+        assert np.allclose(row, gr.concept_contrast(phrase), atol=1e-5)
+
+
+def _word_map(seed=5, n_terms=60, d=6, m=4):
+    """Terms in four tight groups of the encoder space; a group shares its concept contrast."""
+    rng = np.random.default_rng(seed)
+    group = np.arange(n_terms) % m
+    emb = 3.0 * np.eye(d)[group] + 0.3 * rng.normal(size=(n_terms, d))
+    K = 2.0 * np.eye(m)[group] + 0.1 * rng.normal(size=(n_terms, m))
+    wm = ls.WordConceptMap.fit(
+        [f"t{i}" for i in range(n_terms)], emb, K, np.ones(m), np.zeros(d), k=10, cluster_ids=list("abcd")
+    )
+    return wm, emb, group
+
+
+def test_word_map_reads_a_term_as_itself_and_other_phrases_by_their_nearest_terms():
+    wm, emb, group = _word_map()
+    idx, p = wm.posterior(emb[7])
+    assert idx[0] == 7 and p[0] == p.max() and np.isclose(p.sum(), 1.0)
+    assert np.argmax(wm.lift(emb[7])) == group[7]
+    # A phrase among group 2's terms, but none of them, reads as group 2.
+    q = emb[group == 2].mean(axis=0)
+    assert np.argmax(wm.score(q, 1)) == 2 and np.argmax(wm.score(q, -1)) == 2
+    assert np.allclose(wm.score(q, -1), wm.contrast(q))  # "less" ranks by mass, "more" by lift
+    assert [int(w[1:]) % 4 for w, _ in wm.read_words(q)] == [2] * len(wm.read_words(q))
+
+
+def test_word_map_chooses_tau_by_leave_one_out():
+    wm, _, _ = _word_map()
+    assert set(wm.loo) == set(ls.WORD_MAP_TAUS) and wm.tau == max(wm.loo, key=wm.loo.get)
+    assert wm.loo[wm.tau] > 0.5  # neighbours in the encoder share the meaning here
+    # Unrelated meanings: neighbours predict nothing beyond the average term.
+    rng = np.random.default_rng(6)
+    noise = ls.WordConceptMap.fit(
+        [f"t{i}" for i in range(60)], rng.normal(size=(60, 6)), rng.normal(size=(60, 4)), np.ones(4),
+        np.zeros(6), k=10,
+    )
+    assert max(noise.loo.values()) < 0.3
+
+
+def test_word_map_round_trips(tmp_path):
+    wm, emb, _ = _word_map()
+    wm.save(str(tmp_path / "words.npz"))
+    back = ls.WordConceptMap.load(str(tmp_path / "words.npz"))
+    assert back.terms == wm.terms and back.tau == wm.tau and back.k == wm.k
+    assert back.cluster_ids == list("abcd") and set(back.loo) == set(wm.loo)
+    assert np.allclose(back.lift(emb[3]), wm.lift(emb[3]))
+    rng = np.random.default_rng(8)
+    E = rng.normal(size=(20, 6))
+    ls.PrototypeConceptMap.fit(E, rng.random((20, 4)), E.mean(axis=0)).save(str(tmp_path / "proto.npz"))
+    with pytest.raises(ValueError):
+        ls.WordConceptMap.load(str(tmp_path / "proto.npz"))
+
+
+def test_fusion_adds_the_standardised_scores_of_documents_and_words():
+    wm, emb, _ = _word_map()
+    rng = np.random.default_rng(7)
+    docs = ls.PrototypeConceptMap.fit(
+        rng.normal(size=(80, 6)), rng.random((80, 4)), np.zeros(6), cluster_ids=list("abcd")
+    )
+    fm = ls.FusionConceptMap(docs, wm)
+    q = emb[5]
+
+    def z(v):
+        return (v - v.mean()) / v.std()
+
+    for sign in (1, -1):
+        assert np.allclose(fm.score(q, sign), z(docs.lift(q)) + z(wm.score(q, sign)), atol=1e-5)
+    assert fm.cluster_ids == list("abcd") and fm.read_words(q)[0][0] == "t5"
+    assert fm.evidence(q) == docs.evidence(q)
+
+
+def _word_and_fusion_maps(tmp_path):
+    tags, movies = _write_csvs(tmp_path)
+    gr = _grounder(tmp_path)
+    terms, K = gr.word_contrasts()
+    q0 = np.stack([_bow(t) for t in ("Space Adventures", "Romantic Stories", "Misc")]).mean(axis=0)
+    ids = ["space", "romance", "misc"]
+    wm = ls.WordConceptMap.fit(terms, np.stack([_bow(t) for t in terms]), K, gr.concept_std, q0, cluster_ids=ids)
+    docs = ls.movie_documents([1, 2, 3, 4], movies, tags_csv=tags)
+    pm = ls.PrototypeConceptMap.fit(np.stack([_bow(d) for d in docs]), gr.concepts, q0, cluster_ids=ids)
+    return {"words": wm, "fusion": ls.FusionConceptMap(pm, wm)}
+
+
+@pytest.mark.parametrize("kind", ["words", "fusion"])
+def test_dense_grounding_through_words_and_fusion(tmp_path, kind):
+    gr = _grounder(tmp_path, text_map=_word_and_fusion_maps(tmp_path)[kind], encode=_bow)
+    more = ls.ground_request("more space", gr)[0]
+    assert more["kind"] == "text" and max(more["clusters"], key=more["clusters"].get) == "space"
+    assert more["words"] and more["words"][0][0].startswith("space")
+    less = ls.ground_request("no love stories", gr)[0]["clusters"]
+    assert min(less, key=less.get) == "romance"
+    # A word with no term of its own reads as its nearest terms.
+    typo = ls.ground_request("more spaceships", gr)[0]
+    assert max(typo["clusters"], key=typo["clusters"].get) == "space"
+    assert ls.ground_request("like Star Voyage", gr)[0]["words"] == []  # titles still resolve directly
+
+
+def _runtime(tmp_path, monkeypatch, kind):
     import sys
     import types
 
@@ -426,8 +529,7 @@ def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch, kind):
         def encode(self, texts, batch_size=64, normalize_embeddings=True):
             return np.stack([_bow(t) for t in texts])
 
-    fake = types.SimpleNamespace(SentenceTransformer=FakeEncoder)
-    monkeypatch.setitem(sys.modules, "sentence_transformers", fake)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", types.SimpleNamespace(SentenceTransformer=FakeEncoder))
     tags, movies = _write_csvs(tmp_path)
     runtime = LatentRuntime.__new__(LatentRuntime)
     runtime.text_encoder = "fake-encoder"
@@ -438,16 +540,47 @@ def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch, kind):
     runtime.plots_csv = str(tmp_path / "plots.csv")  # absent: documents without plots
     runtime.concepts = _grounder(tmp_path).concepts
     runtime.text_map_kind = kind
-    runtime.text_map_cache = str(tmp_path / "text_map.npz")
-    text_map, encode = runtime._text_map()
-    assert isinstance(text_map, ls.PrototypeConceptMap if kind == "prototype" else ls.TextConceptMap)
+    runtime.text_map_cache = str(tmp_path / "text_map")
+    return runtime
+
+
+@pytest.mark.parametrize("kind", ["prototype", "ridge", "words", "fusion"])
+def test_runtime_builds_and_caches_the_text_map(tmp_path, monkeypatch, kind):
+    runtime = _runtime(tmp_path, monkeypatch, kind)
+    gr = _grounder(tmp_path)
+    text_map, encode = runtime._text_map(gr)
+    expected = {"prototype": ls.PrototypeConceptMap, "ridge": ls.TextConceptMap,
+                "words": ls.WordConceptMap, "fusion": ls.FusionConceptMap}[kind]
+    assert isinstance(text_map, expected)
     assert text_map.cluster_ids == ["space", "romance", "misc"]
-    assert int(np.argmax(text_map.lift(encode("space")))) == 0
-    cached, _ = runtime._text_map()  # second call reads the cache
-    assert np.allclose(cached.lift(encode("love")), text_map.lift(encode("love")))
+    assert int(np.argmax(text_map.score(encode("space"), 1))) == 0
+    cached, _ = runtime._text_map(gr)  # second call reads the cache
+    assert np.allclose(cached.score(encode("love"), 1), text_map.score(encode("love"), 1))
     assert cached.evidence(encode("space")) == text_map.evidence(encode("space"))
-    # A cache of the other map kind at the same path is rebuilt, not loaded.
-    runtime.text_map_kind = "ridge" if kind == "prototype" else "prototype"
-    rebuilt, _ = runtime._text_map()
-    assert type(rebuilt) is not type(text_map)
+    parts = {"prototype": ["prototype"], "ridge": ["ridge"], "words": ["words"], "fusion": ["prototype", "words"]}
+    assert sorted(f.name for f in tmp_path.glob("text_map_*.npz")) == [f"text_map_{p}.npz" for p in parts[kind]]
+
+
+def test_runtime_rebuilds_a_cache_of_another_kind(tmp_path, monkeypatch):
+    runtime = _runtime(tmp_path, monkeypatch, "prototype")
+    gr = _grounder(tmp_path)
+    runtime._text_map(gr)
+    # A prototype map where the ridge map's cache belongs is rebuilt, not loaded.
+    (tmp_path / "text_map_prototype.npz").replace(tmp_path / "text_map_ridge.npz")
+    runtime.text_map_kind = "ridge"
+    rebuilt, encode = runtime._text_map(gr)
+    assert isinstance(rebuilt, ls.TextConceptMap)
     assert int(np.argmax(rebuilt.lift(encode("space")))) == 0
+
+
+def test_runtime_ground_reports_words_and_movies(tmp_path, monkeypatch):
+    import threading
+
+    runtime = _runtime(tmp_path, monkeypatch, "fusion")
+    gr = _grounder(tmp_path)
+    gr.text_map, gr.encode = runtime._text_map(gr)
+    runtime._grounder, runtime._lock = gr, threading.Lock()
+    runtime._titles = ls.load_titles(runtime.movies_csv)
+    phrase = runtime.ground("more space")[0]
+    assert phrase["words"] and set(phrase["words"][0]) == {"term", "p"}
+    assert {m["title"] for m in phrase["evidence"]} <= {"Star Voyage (1999)", "Space Station (2001)"}

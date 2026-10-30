@@ -16,8 +16,11 @@ distribution over concepts:
    activation minus the catalogue mean.  Optionally ``TextConceptMap`` does
    the same densely, from a sentence encoder's space onto the concepts:
    ``PrototypeConceptMap`` (cosine to each concept's activation-weighted mean
-   document; the default) or ``TextConceptMap`` (one ridge map).  Every
-   phrase also names its evidence: the movies it was read as.  "more X" steps
+   document), ``TextConceptMap`` (one ridge map), ``WordConceptMap`` (the
+   encoder finds the tag terms a phrase means, their tag contrasts give the
+   meaning) or ``FusionConceptMap`` (documents and words together; the
+   default in the app).  Every phrase also names its evidence: the movies,
+   and with the word map the terms, it was read as.  "more X" steps
    towards the concepts
    most specific to X, "less X" away from the concepts X is made of.  Exact
    concept labels and "like <title>" references resolve directly.
@@ -448,6 +451,12 @@ class TextConceptMap:
     def contrast(self, query_embedding: np.ndarray) -> np.ndarray:
         return self.lift(query_embedding) * self.concept_std
 
+    def score(self, query_embedding: np.ndarray, sign: int) -> np.ndarray:
+        """Concept scores for "more" (sign > 0) and "less": the lift for both, since
+        the map's errors are alike across concepts and scaling back by sigma would
+        rank broad concepts by their noise."""
+        return self.lift(query_embedding)
+
     def evidence(self, query_embedding: np.ndarray, k: int = 3) -> List[int]:
         """The movies the phrase was read as: the largest dual weights
         alpha_i = e~_i (E~^T E~ + lam I)^-1 (q - q0), whose sum over the movies'
@@ -533,6 +542,10 @@ class PrototypeConceptMap:
         v = np.asarray(query_embedding, dtype=np.float32) - self.query_mean
         return self.prototypes @ (v / max(float(np.linalg.norm(v)), 1e-12))
 
+    def score(self, query_embedding: np.ndarray, sign: int) -> np.ndarray:
+        """Concept scores for "more" (sign > 0) and "less": the lift for both."""
+        return self.lift(query_embedding)
+
     def evidence(self, query_embedding: np.ndarray, k: int = 3) -> List[int]:
         sim = self.docs @ (np.asarray(query_embedding, dtype=np.float32) - self.query_mean)
         return [int(i) for i in np.argsort(-sim)[:k] if sim[i] > 0]
@@ -551,6 +564,216 @@ class PrototypeConceptMap:
     def load(cls, path: str) -> "PrototypeConceptMap":
         d = np.load(path)
         return cls(d["prototypes"], d["docs"], d["query_mean"], [str(c) for c in d["cluster_ids"]])
+
+
+# Kernel widths the word map chooses from by leave-one-out (0.05 won on MovieLens).
+WORD_MAP_TAUS = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0)
+
+
+def _unit_rows(a: np.ndarray) -> np.ndarray:
+    return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-12)
+
+
+def _nearest(
+    bank: np.ndarray, queries: np.ndarray, k: int, exclude: Optional[np.ndarray] = None
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Indices and cosines of the k nearest bank rows to each query row (unit
+    rows), optionally leaving out one bank row per query; in chunks of queries."""
+    idx = np.empty((len(queries), k), dtype=np.int64)
+    sim = np.empty((len(queries), k), dtype=np.float32)
+    for s in range(0, len(queries), 1000):
+        S = queries[s : s + 1000] @ bank.T
+        if exclude is not None:
+            S[np.arange(len(S)), exclude[s : s + 1000]] = -np.inf
+        top = np.argpartition(-S, k - 1, axis=1)[:, :k]
+        idx[s : s + 1000], sim[s : s + 1000] = top, np.take_along_axis(S, top, axis=1)
+    return idx, sim
+
+
+def _kernel_mean(idx: np.ndarray, sim: np.ndarray, tau: float, values: np.ndarray) -> np.ndarray:
+    """sum_j K_j values[idx_j] / sum_j K_j per row, K_j = exp(cos_j / tau)."""
+    K = np.exp((sim - sim.max(axis=1, keepdims=True)) / tau)
+    K /= K.sum(axis=1, keepdims=True)
+    out = np.zeros((len(idx), values.shape[1]), dtype=np.float32)
+    for j in range(idx.shape[1]):
+        out += K[:, j : j + 1] * values[idx[:, j]]
+    return out
+
+
+def _standardise(scores: np.ndarray) -> np.ndarray:
+    """Scores over the concepts to mean 0 and std 1, so two maps' scores add up
+    without either winning by its units."""
+    s = np.asarray(scores, dtype=np.float64)
+    return (s - s.mean()) / max(float(s.std()), 1e-12)
+
+
+@dataclass
+class WordConceptMap:
+    """The encoder finds the words, the tags give them meaning.
+
+    Every term w the words path can match (tag and genre terms on at least
+    ``min_df`` movies) has the concept contrast of the one-word phrase w,
+    kappa_w (``TextGrounder.word_contrasts``). A phrase q is a posterior over
+    these terms in the sentence encoder's space,
+
+        p(w | q) ~ exp(cos(q - q0, t_w - q0) / tau)    over its k nearest terms,
+
+    and its contrast is the expectation kappa(q) = sum_w p(w | q) kappa_w: a
+    kernel regression (Nadaraya 1964) with a von Mises-Fisher kernel. A phrase
+    that is a term reads as that term, as on the words path; a typo or a
+    paraphrase borrows its nearest terms, which the interface shows. tau is
+    chosen by leave-one-out on the vocabulary: every term's standardised
+    contrast predicted from its neighbours, scored by the cosine centred on the
+    average term (so regressing to generic concepts scores 0); no steering
+    phrase is seen. "more" ranks by kappa / sigma and "less" by kappa, as the
+    words path does (docs/equations.md §11.3)."""
+
+    terms: List[str]
+    term_embeddings: np.ndarray  # centred on query_mean, unit rows
+    contrasts: np.ndarray  # terms x concepts: kappa_w
+    query_mean: np.ndarray
+    concept_std: np.ndarray
+    tau: float
+    k: int = 50
+    cluster_ids: List[str] = field(default_factory=list)
+    loo: Dict[float, float] = field(default_factory=dict)  # tau -> leave-one-out score
+
+    @classmethod
+    def fit(
+        cls,
+        terms: Sequence[str],
+        term_embeddings: np.ndarray,
+        contrasts: np.ndarray,
+        concept_std: np.ndarray,
+        query_mean: np.ndarray,
+        k: int = 50,
+        taus: Sequence[float] = WORD_MAP_TAUS,
+        cluster_ids: Sequence[str] = (),
+        sample: int = 4000,
+        seed: int = 0,
+    ) -> "WordConceptMap":
+        q0 = np.asarray(query_mean, dtype=np.float32)
+        T = _unit_rows(np.asarray(term_embeddings, dtype=np.float32) - q0)
+        K = np.asarray(contrasts, dtype=np.float32)
+        sigma = np.maximum(np.asarray(concept_std, dtype=np.float32), 1e-9)
+        k = max(1, min(int(k), len(T) - 1))
+        loo: Dict[float, float] = {}
+        if len(T) > 2:
+            pick = np.random.default_rng(seed).choice(len(T), min(sample, len(T)), replace=False)
+            idx, sim = _nearest(T, T[pick], k, exclude=pick)
+            Z = K / sigma
+            centre = Z.mean(axis=0)
+            target = _unit_rows(Z[pick] - centre)
+            for tau in taus:
+                pred = _unit_rows(_kernel_mean(idx, sim, float(tau), Z) - centre)
+                loo[float(tau)] = float((pred * target).sum(axis=1).mean())
+        return cls(
+            terms=[str(t) for t in terms],
+            term_embeddings=T,
+            contrasts=K,
+            query_mean=q0,
+            concept_std=sigma,
+            tau=max(loo, key=loo.get) if loo else 0.05,
+            k=k,
+            cluster_ids=[str(c) for c in cluster_ids],
+            loo=loo,
+        )
+
+    def posterior(self, query_embedding: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """The phrase's nearest terms, most probable first, and p(w | q)."""
+        v = np.asarray(query_embedding, dtype=np.float32) - self.query_mean
+        v = v / max(float(np.linalg.norm(v)), 1e-12)
+        idx, sim = _nearest(self.term_embeddings, v[None, :], min(self.k, len(self.terms)))
+        order = np.argsort(-sim[0])
+        idx, sim = idx[0][order], sim[0][order]
+        p = np.exp((sim - sim[0]) / self.tau)
+        return idx, p / p.sum()
+
+    def contrast(self, query_embedding: np.ndarray) -> np.ndarray:
+        idx, p = self.posterior(query_embedding)
+        return p @ self.contrasts[idx]
+
+    def lift(self, query_embedding: np.ndarray) -> np.ndarray:
+        return self.contrast(query_embedding) / self.concept_std
+
+    def score(self, query_embedding: np.ndarray, sign: int) -> np.ndarray:
+        """Concept scores for "more" (sign > 0: the lift) and "less" (the contrast mass)."""
+        kappa = self.contrast(query_embedding)
+        return kappa / self.concept_std if sign > 0 else kappa
+
+    def read_words(
+        self, query_embedding: np.ndarray, k: int = 3, min_p: float = 0.05
+    ) -> List[Tuple[str, float]]:
+        """The terms the phrase was read as, with their posterior probability."""
+        idx, p = self.posterior(query_embedding)
+        return [(self.terms[i], float(w)) for i, w in zip(idx[:k], p[:k]) if w >= min_p]
+
+    def evidence(self, query_embedding: np.ndarray, k: int = 3) -> List[int]:
+        return []  # words, not movies: see read_words
+
+    def save(self, path: str) -> None:
+        np.savez(
+            path,
+            kind="words",
+            terms=np.array(self.terms),
+            term_embeddings=self.term_embeddings,
+            contrasts=self.contrasts,
+            query_mean=self.query_mean,
+            concept_std=self.concept_std,
+            tau=self.tau,
+            k=self.k,
+            cluster_ids=np.array(self.cluster_ids),
+            loo_taus=np.array(list(self.loo), dtype=np.float64),
+            loo_scores=np.array(list(self.loo.values()), dtype=np.float64),
+        )
+
+    @classmethod
+    def load(cls, path: str) -> "WordConceptMap":
+        d = np.load(path)
+        if str(d["kind"]) != "words":
+            raise ValueError(f"{path} holds a {d['kind']} map")
+        return cls(
+            terms=[str(t) for t in d["terms"]],
+            term_embeddings=d["term_embeddings"],
+            contrasts=d["contrasts"],
+            query_mean=d["query_mean"],
+            concept_std=d["concept_std"],
+            tau=float(d["tau"]),
+            k=int(d["k"]),
+            cluster_ids=[str(c) for c in d["cluster_ids"]],
+            loo=dict(zip(d["loo_taus"].tolist(), d["loo_scores"].tolist())),
+        )
+
+
+@dataclass
+class FusionConceptMap:
+    """Documents and words together: the sum of a document map's and the word
+    map's concept scores, each standardised over the concepts. The documents
+    carry phrase-level meaning (paraphrases); the words carry names, exact
+    terms and typos. On the research lever (E5b: 110 profiles, 127 phrases,
+    held-out tags) it was the best grounding for "more" and "less" alike.
+    Its evidence: the documents' movies and the words' terms."""
+
+    documents: "PrototypeConceptMap | TextConceptMap"
+    words: WordConceptMap
+
+    @property
+    def cluster_ids(self) -> List[str]:
+        return self.documents.cluster_ids
+
+    def score(self, query_embedding: np.ndarray, sign: int) -> np.ndarray:
+        return _standardise(self.documents.score(query_embedding, sign)) + _standardise(
+            self.words.score(query_embedding, sign)
+        )
+
+    def lift(self, query_embedding: np.ndarray) -> np.ndarray:
+        return self.score(query_embedding, 1)
+
+    def evidence(self, query_embedding: np.ndarray, k: int = 3) -> List[int]:
+        return self.documents.evidence(query_embedding, k)
+
+    def read_words(self, query_embedding: np.ndarray, k: int = 3) -> List[Tuple[str, float]]:
+        return self.words.read_words(query_embedding, k)
 
 
 # Instruction prefixes (query side, document side) that some encoders expect.
@@ -727,6 +950,38 @@ class TextGrounder:
             profile = s.astype(self.concepts.dtype) @ self.concepts / total
         return profile - self.concept_mean
 
+    def text_score(self, phrase: Phrase, sign: int) -> np.ndarray:
+        """Concept scores of a dense phrase for "more" (sign > 0) or "less"."""
+        return self.text_map.score(self._embed(phrase.terms[0]), sign)
+
+    def read_words(self, phrase: Phrase, k: int = 3) -> List[Tuple[str, float]]:
+        """The vocabulary terms a dense phrase was read as (word and fusion maps)."""
+        if phrase.kind != "text" or not hasattr(self.text_map, "read_words"):
+            return []
+        return self.text_map.read_words(self._embed(phrase.terms[0]), k)
+
+    def word_contrasts(self, chunk: int = 20000) -> Tuple[List[str], np.ndarray]:
+        """Every matchable term w and kappa_w, the concept contrast of the
+        one-word phrase w (``concept_contrast`` of its words phrase; the term's
+        idf cancels in the weighted mean). Accumulated over chunks of index
+        entries, which are sorted by term."""
+        lo, hi = self._ptr[:-1], self._ptr[1:]
+        ids = np.flatnonzero(hi > lo)  # terms with entries, i.e. the matchable ones
+        starts, ends = lo[ids], hi[ids]
+        C = np.asarray(self.concepts, dtype=np.float64)
+        out = np.empty((len(ids), C.shape[1]))
+        g = 0
+        while g < len(ids):
+            h = max(g + 1, int(np.searchsorted(ends, starts[g] + chunk, side="right")))
+            a, b = starts[g], ends[h - 1]
+            seg = starts[g:h] - a
+            w = self._weights[a:b].astype(np.float64)
+            out[g:h] = np.add.reduceat(w[:, None] * C[self._rows[a:b]], seg, axis=0)
+            out[g:h] /= np.add.reduceat(w, seg)[:, None]
+            g = h
+        name = {j: t for t, j in self.term_id.items()}
+        return [name[int(j)] for j in ids], (out - self.concept_mean).astype(np.float32)
+
     def _embed(self, text: str) -> np.ndarray:
         if text not in self._embedded:
             if len(self._embedded) > 256:
@@ -757,23 +1012,22 @@ def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
     Each phrase is one slider step in total, split over its concepts in
     proportion to their score: "more X" over the TEXT_RAISE_CONCEPTS
     concepts with the largest standardised contrast (lift), "less X" over the
-    TEXT_LOWER_CONCEPTS concepts with the largest contrast mass (with a text
-    map, the largest lift)."""
+    TEXT_LOWER_CONCEPTS concepts with the largest contrast mass. A dense phrase
+    is scored by its text map (``score``): the prototype and ridge maps rank
+    both by lift, the word and fusion maps rank "less" by mass as words do."""
     results = []
     for clause, sign in parse_request(text, grounder.is_title):
         phrase = grounder.resolve(clause, sign)
         if phrase.kind == "label":
             clusters = {phrase.cluster_id: 1.0}
         else:
-            contrast = grounder.concept_contrast(phrase)
             top = TEXT_RAISE_CONCEPTS if sign > 0 else TEXT_LOWER_CONCEPTS
-            # A text map predicts standardised concepts, whose errors are alike
-            # across concepts; scaling back by sigma would rank broad concepts
-            # by their noise, so its "less" also ranks by lift.
-            if sign > 0 or phrase.kind == "text":
-                score = contrast / grounder.concept_std
+            if phrase.kind == "text":
+                score = grounder.text_score(phrase, sign)
+            elif sign > 0:
+                score = grounder.concept_contrast(phrase) / grounder.concept_std
             else:
-                score = contrast
+                score = grounder.concept_contrast(phrase)
             best = [j for j in np.argsort(-score)[:top] if score[j] > 0]
             total = float(sum(score[j] for j in best))
             clusters = {grounder.cluster_ids[j]: float(score[j] / total) for j in best}
@@ -785,6 +1039,7 @@ def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
                 "matched_terms": phrase.terms,
                 "clusters": {c: sign * w for c, w in clusters.items()},
                 "evidence": grounder.evidence(phrase),
+                "words": grounder.read_words(phrase),
             }
         )
     return results
