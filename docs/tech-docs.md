@@ -847,6 +847,25 @@ and starts gunicorn.
 | `STUDY_AUTHOR_CONTACT`    | —                                               | Contact e-mail shown in footer and admin hero.                                                             |
 | `GUNICORN_WORKERS`        | `1`                                             | Number of gunicorn worker processes.                                                                       |
 | `PROLIFIC_BASE_URL`       | `https://app.prolific.com/submissions/complete` | Completion redirect base URL.                                                                              |
+| `STEERING_TEXT_ENCODER`   | — (unset)                                       | Sentence encoder for text steering, e.g. `BAAI/bge-small-en-v1.5`. Unset: phrases are grounded only by TF-IDF over user tags and genres (no encoder). |
+| `STEERING_TEXT_MAP`       | `fusion`                                        | How a phrase is mapped onto the concepts when an encoder is set. See below.                               |
+| `HF_HUB_DISABLE_XET`      | `1` (in `run-dev.sh`)                           | Download the encoder over plain HTTPS instead of Hugging Face's Xet CDN.                                   |
+
+**`STEERING_TEXT_MAP`: the four text maps** (math in `docs/equations.md` §11.3). Each takes a phrase such
+as "films about falling in love" and gives every concept (slider) a score; the best concepts get the slider
+step.
+
+| Value | What it does | When it is good |
+|---|---|---|
+| `fusion` (default) | Adds the scores of `prototype` and `words`, each standardised over the concepts. | Best on the thesis benchmark for "more" and "less" (decision D7). |
+| `prototype` | Reads the phrase as a whole. It compares the phrase's embedding with each concept's prototype, the mean embedding of the documents (title, genres, plot, top tags) of the movies that carry the concept. | Paraphrases ("oppressive future societies"). |
+| `words` | Reads the phrase through tag terms. The encoder finds the tag terms closest to the phrase (`p(w\|q)`), and the phrase gets their tag contrast, i.e. how the concepts of the movies tagged with them differ from the catalogue. | Exact terms, names, typos and inflections ("tom cruise", "comedies"). |
+| `ridge` | Uses one ridge regression from document embeddings onto the concepts (the earlier map). | Kept for comparison; leans towards franchise concepts. |
+
+The map is chosen when the server starts: restart it to switch. Each part is cached in
+`server/plugins/steering/data/text_map_<model>_<dataset>_<encoder>_<part>.npz`; the fusion uses the
+`prototype` and `words` parts. The UI shows, under the concept badges, the terms and the movies each phrase
+was read as.
 
 
 ### 9.6 Production checklist
