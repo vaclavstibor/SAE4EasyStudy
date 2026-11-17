@@ -50,3 +50,4 @@ qa/screenshots/
 exports/
 study_*_raw_export*.zip
 *_raw.zip
+qa/*.log
