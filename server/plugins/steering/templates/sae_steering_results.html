@@ -182,6 +182,28 @@
             <div class="stat-item"><div class="stat-value" id="stat-with-prolific">-</div><div class="stat-label">With Prolific PID</div></div>
         </div>
 
+        <div class="section" id="recording-panel">
+            <div class="section-header">
+                <h2>Data recording</h2>
+                <div>
+                    <a href="{{ url_for('eventlog.admin_export', guid=guid) }}" class="btn" title="Versioned ZIP: event log + derived tables, participant ids replaced by random codes, free text withheld.">Export anonymised (ZIP)</a>
+                    <a href="{{ url_for('eventlog.admin_export', guid=guid, raw=1) }}" class="btn" title="Administrators only. Contains participant identifiers: keep outside git.">Export raw (admin)</a>
+                    <button id="recheck-btn" class="btn" title="Recompute the completeness verdicts now.">Recheck completeness</button>
+                </div>
+            </div>
+            <div class="stats-row" id="recording-stats">
+                <div class="stat-item"><div class="stat-value" id="rec-epm">-</div><div class="stat-label">Events / min</div></div>
+                <div class="stat-item"><div class="stat-value" id="rec-errors">-</div><div class="stat-label">Write errors (1 h)</div></div>
+                <div class="stat-item"><div class="stat-value" id="rec-outbox">-</div><div class="stat-label">Outbox backlog</div></div>
+                <div class="stat-item"><div class="stat-value" id="rec-incomplete">-</div><div class="stat-label">Incomplete participations</div></div>
+                <div class="stat-item"><div class="stat-value" id="rec-abandoned">-</div><div class="stat-label">Abandoned (&gt;3 h)</div></div>
+            </div>
+            <table class="data-table" id="completeness-table" style="margin-top:12px;display:none;">
+                <thead><tr><th>Participation</th><th>Finished</th><th>Complete</th><th>Events</th><th>Missing</th></tr></thead>
+                <tbody id="completeness-tbody"></tbody>
+            </table>
+        </div>
+
         <div class="tabs">
             <button class="tab active" data-tab="overview">Overview</button>
             <button class="tab" data-tab="modalities">Modalities</button>
@@ -942,6 +964,39 @@
             a.click();
             URL.revokeObjectURL(a.href);
         });
+
+        // ---- data recording panel: live counters + completeness (polled) ----
+        const RECORDING_URL = "{{ url_for('eventlog.admin_status', guid=guid) }}";
+        async function loadRecording(recheck) {
+            try {
+                const res = await fetch(RECORDING_URL + (recheck ? "?recheck=1" : ""), { credentials: "same-origin" });
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                const d = await res.json();
+                const set = (id, v) => { document.getElementById(id).textContent = v; };
+                set("rec-epm", d.events_per_minute_5min);
+                set("rec-errors", d.write_errors_last_hour);
+                set("rec-outbox", d.outbox_backlog);
+                set("rec-incomplete", d.incomplete_participations);
+                set("rec-abandoned", d.abandoned);
+                document.getElementById("rec-errors").style.color = d.write_errors_last_hour ? "#c23c3c" : "";
+                document.getElementById("rec-outbox").style.color = d.outbox_backlog ? "#c23c3c" : "";
+                document.getElementById("rec-incomplete").style.color = d.incomplete_participations ? "#c23c3c" : "";
+                const rows = d.participants || [];
+                document.getElementById("completeness-table").style.display = rows.length ? "" : "none";
+                document.getElementById("completeness-tbody").innerHTML = rows.map(r => `<tr>
+                    <td>${escapeHtml(String(r.participation_id))}</td>
+                    <td>${r.finished ? "yes" : "no"}</td>
+                    <td>${r.complete ? "yes" : "<b style='color:#c23c3c'>NO</b>"}</td>
+                    <td>${escapeHtml(String(r.events))}</td>
+                    <td>${escapeHtml((r.missing || []).join("; "))}</td></tr>`).join("");
+            } catch (err) {
+                document.getElementById("rec-errors").textContent = "?";
+                console.error("recording status failed", err);
+            }
+        }
+        document.getElementById("recheck-btn").addEventListener("click", () => loadRecording(true));
+        loadRecording(false);
+        setInterval(() => loadRecording(false), 15000);
 
         loadResults();
     </script>

@@ -47,8 +47,16 @@ _REPLAY_LOCK = threading.Lock()
 _last_replay = [0.0]
 
 
+# plugin name -> fn(guid, recheck) -> list of dicts (participation_id, complete, missing, ...)
+_COMPLETENESS_PROVIDERS: Dict[str, Callable] = {}
+
+
 def register_context_resolver(plugin_name: str, fn: Callable) -> None:
     _CONTEXT_RESOLVERS[plugin_name] = fn
+
+
+def register_completeness_provider(plugin_name: str, fn: Callable) -> None:
+    _COMPLETENESS_PROVIDERS[plugin_name] = fn
 
 
 def _context_for(participation: Participation) -> dict:
@@ -161,6 +169,38 @@ def ingest_events():
         ),
         status,
     )
+
+
+@bp.route("/admin/status/<guid>")
+@login_required
+def admin_status(guid):
+    """Live counters and the per-participation completeness verdicts of one study."""
+    from . import monitor
+
+    study = UserStudy.query.filter(UserStudy.guid == guid).first()
+    if study is None:
+        return jsonify({"error": "study not found"}), 404
+    provider = _COMPLETENESS_PROVIDERS.get(study.parent_plugin)
+    rows = []
+    if provider is not None:
+        try:
+            rows = provider(guid, request.args.get("recheck") == "1")
+        except Exception:
+            LOG.exception("completeness provider failed")
+            return jsonify({"error": "completeness check failed"}), 500
+    snap = monitor.snapshot(study.id)
+    snap["participants"] = [
+        {
+            "participation_id": r["participation_id"],
+            "complete": r["complete"],
+            "finished": r.get("finished"),
+            "missing": r["missing"],
+            "events": sum((r.get("counts") or {}).values()),
+        }
+        for r in rows
+    ]
+    snap["incomplete_participations"] = sum(1 for r in rows if not r["complete"] and r.get("finished"))
+    return jsonify(snap)
 
 
 @bp.route("/admin/export/<guid>")

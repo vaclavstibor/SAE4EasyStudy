@@ -122,6 +122,22 @@ def _recover_stale_work_files(p: Path, max_age_s: float = 600.0) -> None:
             LOG.warning("could not recover %s: %s", stale, exc)
 
 
+def pending_for(participation_id: int, path: Optional[Path] = None) -> int:
+    """Number of outbox envelopes waiting for one participation."""
+    p = Path(path or default_path())
+    if not p.exists():
+        return 0
+    n = 0
+    with p.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                if json.loads(line).get("participation_id") == participation_id:
+                    n += 1
+            except ValueError:
+                continue
+    return n
+
+
 def replay(ingest_one: Callable[[dict], str], path: Optional[Path] = None) -> Dict[str, int]:
     """Replay the outbox through ``ingest_one``.
 

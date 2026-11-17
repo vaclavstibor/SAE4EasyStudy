@@ -1197,8 +1197,7 @@ def record_autosave_snapshot(
 
 
 @transactional
-def complete_study_run(participation_id: int) -> None:
-    """Mark the study run and the participation finished, in one transaction with its event."""
+def _complete_study_run(participation_id: int) -> None:
     participation = _participation(participation_id)
     run = ensure_study_run(participation_id)
     now = utcnow()
@@ -1212,3 +1211,15 @@ def complete_study_run(participation_id: int) -> None:
         {"status": "completed", "finished_at": now.isoformat()},
         participation,
     )
+
+
+def complete_study_run(participation_id: int) -> None:
+    """Mark the study run and the participation finished, in one transaction with its event.
+
+    Afterwards the completeness check runs and its verdict is stored and logged; a failing
+    check never blocks the participant.
+    """
+    _complete_study_run(participation_id)
+    from . import completeness
+
+    completeness.run_after_participation(participation_id)
