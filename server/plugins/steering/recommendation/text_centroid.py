@@ -79,7 +79,7 @@ def parse_phrases(text: str, stoplist: Sequence[str] = ()) -> List[dict]:
     """Request -> signed, strength-scaled phrases to embed (the grounded text's parser, no titles).
 
     Each item: ``phrase`` (the clause), ``query`` (what is embedded: the clause without cue,
-    intensity and stoplist words), ``sign`` (+1/-1), ``intensity`` (0.5 / 1 / 1.5) and
+    intensity and stoplist words), ``sign`` (+1/-1), ``intensity`` (0.5 / 1) and
     ``negated`` ("no ... at all"). A clause with no content word left is dropped."""
     stop = {str(w).lower() for w in stoplist}
     out = []

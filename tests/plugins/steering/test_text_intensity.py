@@ -29,11 +29,14 @@ def test_read_intensity_lexicon():
     assert ls.read_intensity("slightly less romance") == ("less romance", 0.5, False)
     assert ls.read_intensity("a little more comedy") == ("more comedy", 0.5, False)
     assert ls.read_intensity("somewhat more comedy") == ("more comedy", 0.5, False)
+    # strengthening words are ignored (D-night-5): removed, no error, multiplier stays 1
     for word in ("much", "very", "a lot", "really", "way"):
-        assert ls.read_intensity("%s more space" % word)[1:] == (1.5, False)
+        assert ls.read_intensity("%s more space" % word) == ("more space", 1.0, False)
+        assert word not in ls.INTENSITY_LEXICON.get("up", {}).get("words", ())
+    assert "up" not in ls.INTENSITY_LEXICON
     assert ls.read_intensity("more space") == ("more space", 1.0, False)
-    # both kinds in one phrase cancel; an unrelated word is not a booster
-    assert ls.read_intensity("a bit too much space")[1] == 1.0
+    # a weakener wins over an ignored word; an unrelated word is not a booster
+    assert ls.read_intensity("a bit too much space")[1] == 0.5
     assert ls.read_intensity("more waybill stories")[1] == 1.0
 
 
@@ -84,7 +87,7 @@ def test_intensity_scales_the_step_and_is_monotone():
             sum(abs(v) for v in ls.ground_request("%s%s x" % (pre, sign_word), gr)[0]["clusters"].values())
             for pre in ("a bit ", "", "much ")
         ]
-        assert totals == pytest.approx([0.5, 1.0, 1.5])
+        assert totals == pytest.approx([0.5, 1.0, 1.0])  # "much" is ignored: never above 1
         got = ls.ground_request("much %s x" % sign_word, gr)[0]["clusters"]
         assert all(v * sign > 0 for v in got.values() if v)
 
@@ -94,17 +97,17 @@ def test_intensity_is_monotone_and_clipped(tmp_path):
     low = _total("a bit more space", gr)
     plain = _total("more space", gr)
     high = _total("much more space", gr)
-    assert 0 < low < plain <= high  # one concept here, so x1.5 is clipped to the plain step
+    assert 0 < low < plain == high  # "much" changes nothing
     assert low == pytest.approx(0.5 * plain, rel=1e-6)
-    # an exact concept label is one full step on one concept: x1.5 is clipped to 1.0
+    # an exact concept label is one full step on one concept; "really" is ignored
     label_high = ls.ground_request("really more romantic stories", gr)[0]
     assert label_high["kind"] == "label"
     assert list(label_high["clusters"].values()) == [1.0]
     assert all(abs(v) <= 1.0 for p in ls.ground_request("a lot less space", gr)
                for v in p["clusters"].values())
-    # the same for lowering: down < plain < up in magnitude, sign kept
+    # the same for lowering: weakened < plain == "way", sign kept
     neg = [_total(t, gr) for t in ("a bit less space", "less space", "way less space")]
-    assert neg[0] > neg[1] >= neg[2] and neg[2] < 0
+    assert neg[0] > neg[1] == neg[2] and neg[2] < 0
 
 
 def test_negation_is_a_full_step_away(tmp_path):
@@ -115,10 +118,21 @@ def test_negation_is_a_full_step_away(tmp_path):
     # "none of ..." has no cue word of its own; the negation forces the sign
     assert ls.ground_request("none of the romantic stories", gr)[0]["clusters"] == {"romance": -1.0}
     assert ls.ground_request("without any romantic stories", gr)[0]["clusters"] == {"romance": -1.0}
-    # a booster does not push a negation past -1
+    # an ignored booster does not change a negation
     assert ls.ground_request("really no romantic stories at all", gr)[0]["clusters"] == {
         "romance": -1.0
     }
+
+
+def test_negation_is_minus_one_on_every_concept_ignoring_weights():
+    gr = _SpreadGrounder()
+    plain = ls.ground_request("less x", gr)[0]["clusters"]
+    assert len(plain) > 1 and len(set(plain.values())) > 1  # unequal weights
+    for text in ("no x at all", "without any x", "none of the x", "much no x at all"):
+        got = ls.ground_request(text, gr)[0]
+        assert got["negated"] is True
+        assert set(got["clusters"]) == set(plain)
+        assert all(v == -1.0 for v in got["clusters"].values()), text
 
 
 def test_titles_keep_their_words(tmp_path):

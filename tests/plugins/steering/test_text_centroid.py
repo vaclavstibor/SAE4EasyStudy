@@ -114,7 +114,8 @@ def test_request_vector_signs_and_scales_each_phrase():
     assert np.allclose(one["vector"], d_space)
     assert np.allclose(vec("less space")["vector"], -d_space)  # sign from the cue word
     assert np.allclose(vec("a bit of space")["vector"], 0.5 * d_space)  # intensity
-    assert np.allclose(vec("very space")["vector"], 1.5 * d_space)
+    assert np.allclose(vec("very space")["vector"], d_space)  # strengthening words are ignored (<= 1)
+    assert tc.parse_phrases("really much more space", ())[0]["intensity"] == 1.0
     assert np.allclose(vec("no space at all")["vector"], -d_space)  # negation: a full step away
     both = vec("space but less romance")
     d_rom = tc.phrase_vector(table["romance"], art, rows, ss.items, CFG)[0]

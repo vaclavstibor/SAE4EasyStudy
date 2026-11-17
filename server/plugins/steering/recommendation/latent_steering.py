@@ -496,13 +496,14 @@ def parse_request(
 
 # Intensity words (item 6 of the interface study). Rules, no model.
 # candidate source: a published booster-word lexicon, to verify before citing.
-# A phrase is one slider step in total; its words scale that step before it acts.
+# A phrase is one slider step in total; its words may only weaken that step (D-night-5).
 INTENSITY_LEXICON = {
     "down": {"multiplier": 0.5, "words": ("a bit", "a little", "slightly", "somewhat")},
-    "up": {"multiplier": 1.5, "words": ("a lot", "much", "very", "really", "way")},
     # "no ... at all", "without any", "none": a full step away (value -1 for the phrase).
     "negation": {"multiplier": 1.0, "words": ("at all", "without any", "none of the", "none of", "none")},
 }
+# Strengthening words are not an error and not content: they are dropped and change nothing.
+IGNORED_INTENSITY_WORDS = ("a lot", "much", "very", "really", "way")
 _SLIDER_STEP = 0.05
 
 
@@ -516,7 +517,7 @@ def _words_re(words) -> "re.Pattern":
 
 
 _DOWN_RE = _words_re(INTENSITY_LEXICON["down"]["words"])
-_UP_RE = _words_re(INTENSITY_LEXICON["up"]["words"])
+_UP_RE = _words_re(IGNORED_INTENSITY_WORDS)  # stripped, multiplier stays 1
 _NEGATION_RE = re.compile(
     r"\bno\b.*\bat all\b|\bwithout any\b|\bnone\b", re.IGNORECASE
 )
@@ -524,8 +525,8 @@ _NEGATION_WORDS_RE = _words_re(INTENSITY_LEXICON["negation"]["words"])
 # Intensity words are not content: "much less romance" is one phrase, not "much" + "less romance".
 _INTENSITY_TOKENS = frozenset(
     t
-    for kind in ("down", "up", "negation")
-    for w in INTENSITY_LEXICON[kind]["words"]
+    for words in (*(INTENSITY_LEXICON[k]["words"] for k in ("down", "negation")), IGNORED_INTENSITY_WORDS)
+    for w in words
     for t in w.split()
 )
 
@@ -533,18 +534,16 @@ _INTENSITY_TOKENS = frozenset(
 def read_intensity(phrase: str) -> Tuple[str, float, bool]:
     """``(phrase without its intensity words, multiplier, negated)``.
 
-    Down words scale the phrase's step by 0.5, up words by 1.5 (both kinds in one
-    phrase cancel). A negation ("no ... at all", "without any", "none") makes the
+    Down words scale the phrase's step by 0.5; strengthening words ("much", "very",
+    "a lot", "really", "way") are removed and ignored (the multiplier never exceeds 1).
+    A negation ("no ... at all", "without any", "none") makes the
     phrase a full step away: ``negated`` is True and the multiplier 1.0.
     The caller clips the scaled values to the slider range."""
     if _NEGATION_RE.search(phrase):
         clean = _UP_RE.sub(" ", _DOWN_RE.sub(" ", _NEGATION_WORDS_RE.sub(" ", phrase)))
         return " ".join(clean.split()) or phrase, INTENSITY_LEXICON["negation"]["multiplier"], True
-    down, up = bool(_DOWN_RE.search(phrase)), bool(_UP_RE.search(phrase))
     clean = _UP_RE.sub(" ", _DOWN_RE.sub(" ", phrase))
-    mult = 1.0
-    if down != up:
-        mult = INTENSITY_LEXICON["down" if down else "up"]["multiplier"]
+    mult = INTENSITY_LEXICON["down"]["multiplier"] if _DOWN_RE.search(phrase) else 1.0
     return " ".join(clean.split()) or phrase, mult, False
 
 
@@ -1325,6 +1324,20 @@ class TextGrounder:
         return [int(i) for i in np.argsort(-score)[:k] if score[i] > 0]
 
 
+def _phrase_concepts(phrase, sign: int, grounder: "TextGrounder") -> List[str]:
+    """The concepts a phrase acts on (the same selection as a plain phrase, before weights)."""
+    if phrase.kind == "label":
+        return [phrase.cluster_id]
+    top = TEXT_RAISE_CONCEPTS if sign > 0 else TEXT_LOWER_CONCEPTS
+    if phrase.kind == "text":
+        score = grounder.text_score(phrase, sign)
+    elif sign > 0:
+        score = grounder.concept_contrast(phrase) / grounder.concept_std
+    else:
+        score = grounder.concept_contrast(phrase)
+    return [grounder.cluster_ids[j] for j in np.argsort(-score)[:top] if score[j] > 0]
+
+
 def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
     """Request -> per-phrase cluster values (the slider scale).
 
@@ -1344,7 +1357,9 @@ def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
                 sign = -1
             if clean != clause or negated:
                 phrase = grounder.resolve(clean, sign)
-        if phrase.kind == "label":
+        if negated:  # "no ... at all": -1 on every concept of the phrase, weights ignored
+            clusters = {c: 1.0 for c in _phrase_concepts(phrase, sign, grounder)}
+        elif phrase.kind == "label":
             clusters = {phrase.cluster_id: 1.0}
         else:
             top = TEXT_RAISE_CONCEPTS if sign > 0 else TEXT_LOWER_CONCEPTS
