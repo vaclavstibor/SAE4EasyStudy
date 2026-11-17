@@ -9,6 +9,7 @@ from server.platform.shared.common import load_user_study_config
 
 from ...approach_state import set_approach_movie_set
 from ...constants import (
+    latent_beta,
     DEFAULT_STEERING_MODE,
     DEFAULT_TEXT_COMPOSITION_MODE,
     DEFAULT_TOPK_SAE_MODEL_ID,
@@ -194,7 +195,7 @@ def parse_text_steering():
 @bp.route("/steering-suggestions", methods=["POST"])
 def steering_suggestions():
     """Personalised steering suggestions for the text box (latent backend:
-    latent-share, latent-additive and latent-centroid).
+    latent-share, latent-additive, latent-centroid and latent-encoder).
 
     Built from the participant's current profile (elicitation + likes): concepts
     to explore (EASE over SAE concepts) and dominant concepts to trim, each kept
@@ -218,13 +219,7 @@ def steering_suggestions():
         exclude = [int(m) for m in session.get("elicitation_selected_movies", [])]
         exclude += [int(m) for m in data.get("liked_movies", []) if m is not None]
         # latent-share keeps its original call; the other operators preview with their own edit.
-        operator = (
-            {"operator": strategy, "beta": params["latent_additive_beta"]}
-            if strategy == "latent-additive"
-            else {"operator": strategy, "beta": params["latent_centroid_beta"]}
-            if strategy == "latent-centroid"
-            else {}
-        )
+        operator = {} if strategy == "latent-share" else {"operator": strategy, "beta": latent_beta(strategy, params)}
         rows = runtime.suggest(
             seed, params["latent_share_alpha_max"], exclude_movie_ids=exclude, **operator
         )

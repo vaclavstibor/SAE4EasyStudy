@@ -23,14 +23,15 @@ try:
     )
     from ..constants import (
         DEFAULT_CONSTRAINED_SUBSET_TAU,
-        DEFAULT_LATENT_ADDITIVE_BETA,
-        DEFAULT_LATENT_CENTROID_BETA,
         LATENT_INFLUENCE_THRESHOLDS,
         DEFAULT_LATENT_PERTURBATION_ALPHA,
         DEFAULT_LATENT_SHARE_ALPHA_MAX,
         DEFAULT_RERANKING_STRATEGY,
+        LATENT_INFLUENCE_THRESHOLDS,
         LATENT_STRATEGIES,
         SUPPORTED_RERANKING_STRATEGIES,
+        default_latent_beta,
+        latent_beta,
     )
 except ImportError:
     from blending import build_blend_plan
@@ -41,12 +42,13 @@ except ImportError:
     )
     from server.plugins.steering.constants import (
         DEFAULT_CONSTRAINED_SUBSET_TAU,
-        DEFAULT_LATENT_ADDITIVE_BETA,
         DEFAULT_LATENT_PERTURBATION_ALPHA,
         DEFAULT_LATENT_SHARE_ALPHA_MAX,
         DEFAULT_RERANKING_STRATEGY,
         LATENT_STRATEGIES,
         SUPPORTED_RERANKING_STRATEGIES,
+        default_latent_beta,
+        latent_beta,
     )
 
 
@@ -426,6 +428,8 @@ class SAERecommender:
           (docs/equations.md §12).
         - ``latent-centroid``: the centroid step h' = h + β·Σ v·δ_c, expressed
           as the code edit that decodes to it (docs/equations.md §13).
+        - ``latent-encoder``: h' = h + β·σ_h·Σ v·d_c with d_c the centred encoder
+          direction of the concept (docs/equations.md §15).
         """
         self.load()
 
@@ -453,11 +457,7 @@ class SAERecommender:
                 ),
                 return_debug=bool(_kwargs.get("return_debug", False)),
                 operator=strategy,
-                beta=float(
-                    params.get("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA)
-                    if strategy == "latent-centroid"
-                    else params.get("latent_additive_beta", DEFAULT_LATENT_ADDITIVE_BETA)
-                ),
+                beta=latent_beta(strategy, params),
             )
         device = self.item_features.device
         n_items_total = self.item_features.shape[0]
@@ -728,16 +728,19 @@ class SAERecommender:
         alpha_max: float,
         return_debug: bool,
         operator: str = "latent-share",
-        beta: float = DEFAULT_LATENT_ADDITIVE_BETA,
+        beta: Optional[float] = None,
     ) -> Union[List[Dict], Dict]:
         """The latent strategies: edit the user's SAE code with the operator,
         decode with the reconstruction error kept, rank by ELSA scores only.
         ``latent-share`` edits concept shares at alpha_max (docs/equations.md
         §11); ``latent-additive`` adds beta * v * p (docs/equations.md §12);
-        ``latent-centroid`` moves h by beta * v * delta_c (docs/equations.md §13)."""
+        ``latent-centroid`` moves h by beta * v * delta_c (docs/equations.md §13);
+        ``latent-encoder`` by beta * sigma_h * v * d_c (docs/equations.md §15)."""
         from .latent_runtime import get_latent_runtime
 
         runtime = get_latent_runtime(self, self.model_id or DEFAULT_TOPK_SAE_MODEL_ID)
+        if beta is None:
+            beta = default_latent_beta(operator)
         ranked = runtime.rank(
             seed_embedding, feature_adjustments, alpha_max, operator=operator, beta=beta
         )
@@ -778,8 +781,8 @@ class SAERecommender:
         # keeps exactly its historical keys.
         if operator == "latent-additive":
             prefix, knob_name, knob_value = "latent_additive", "beta", beta
-        elif operator == "latent-centroid":
-            prefix, knob_name, knob_value = "latent_centroid", "beta", beta
+        elif operator in ("latent-centroid", "latent-encoder"):
+            prefix, knob_name, knob_value = operator.replace("-", "_"), "beta", beta
         else:
             prefix, knob_name, knob_value = "latent_share", "alpha_max", alpha_max
         low, medium = LATENT_INFLUENCE_THRESHOLDS.get(operator, (0.05, 0.15))

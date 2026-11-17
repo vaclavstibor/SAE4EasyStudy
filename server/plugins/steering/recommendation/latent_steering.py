@@ -124,6 +124,7 @@ class ShareSteering:
         self.centroid_ids = list(self.cluster_map)
         self.centroids = (concepts.T @ self.items) / total[:, None] - self.items.mean(axis=0)
         self._decoder_pinv: Optional[np.ndarray] = None
+        self._encoder_dirs: Optional[np.ndarray] = None  # built once, on first use
 
     # -- encoding ----------------------------------------------------------
     def _standardise(self, h: np.ndarray) -> Tuple[np.ndarray, float]:
@@ -261,11 +262,64 @@ class ShareSteering:
         sigma * scale * u W_d = delta_h, i.e. u = delta_h @ pinv(W_d) / (sigma scale).
         W_d has full row rank (d_s > d), so the preimage exists for every delta_h
         and ``scores(state, z')`` ranks by <e_i, h + delta_h>."""
+        return self._edit_from_shift(state, self.centroid_shift(cluster_values, beta))
+
+    def _edit_from_shift(self, state: "UserState", shift: np.ndarray) -> np.ndarray:
+        """z' = z + u for a step ``shift`` in ELSA space (see above)."""
         if self._decoder_pinv is None:
             self._decoder_pinv = np.linalg.pinv(np.asarray(self.decoder_w, dtype=np.float64))
-        shift = self.centroid_shift(cluster_values, beta)
         denom = max(float(state.sigma) * float(state.scale), 1e-12)
         return np.asarray(state.z, dtype=np.float64) + (shift @ self._decoder_pinv) / denom
+
+    @property
+    def encoder_directions(self) -> np.ndarray:
+        """The encoder directions d_c (``latent-encoder``, docs/equations.md §15),
+        one row per concept in ``centroid_ids`` order, computed once per SAE:
+
+            d_c = pinv(W_{e,M} P) w_c,    P = I - 11'/d,
+
+        with W_{e,M} the encoder rows of the concept's units M (units x d) and w_c =
+        ``cluster_direction(c, 0)[M]`` the prototype (non-negative, sums to 1). Then
+        W_{e,M} d_c = w_c and d_c is centred, so the standardised input moved by
+        d_c raises the pre-activations of the units M by exactly w_c."""
+        if self._encoder_dirs is None:
+            enc = np.asarray(self.encoder_w, dtype=np.float64)  # d x d_s
+            zeros = np.zeros(enc.shape[1])
+            dirs = np.zeros((len(self.centroid_ids), enc.shape[0]))
+            for j, c in enumerate(self.centroid_ids):
+                units = self.cluster_map[c]
+                we = enc[:, units].T  # |M| x d
+                wp = we - we.mean(axis=1, keepdims=True)
+                w = self.cluster_direction(c, zeros)[units].astype(np.float64)
+                dirs[j] = np.linalg.pinv(wp) @ w
+            self._encoder_dirs = dirs
+        return self._encoder_dirs
+
+    def encoder_shift(self, cluster_values: Dict[str, float], beta: float, sigma: float) -> np.ndarray:
+        """The encoder step in ELSA space: delta_h = beta * sigma_h * sum_c v_c d_c,
+        v_c clipped to [-1, 1], sigma_h the user's standardisation std."""
+        shift = np.zeros(self.items.shape[1], dtype=np.float64)
+        for c, v in cluster_values.items():
+            if str(c) in self.cluster_map and abs(v) >= 1e-6:
+                shift += float(np.clip(v, -1.0, 1.0)) * self.encoder_directions[self.centroid_ids.index(str(c))]
+        return beta * float(sigma) * shift
+
+    def step_shift(
+        self, cluster_values: Dict[str, float], operator: str, beta: float, state: "UserState"
+    ) -> np.ndarray:
+        """delta_h of the step operators (``latent-centroid``, ``latent-encoder``)."""
+        if operator == "latent-centroid":
+            return self.centroid_shift(cluster_values, beta)
+        if operator == "latent-encoder":
+            return self.encoder_shift(cluster_values, beta, state.sigma)
+        raise ValueError(f"not a step operator: {operator!r}")
+
+    def edit_encoder_from_cluster_values(
+        self, state: "UserState", cluster_values: Dict[str, float], beta: float
+    ) -> np.ndarray:
+        """The encoder step as an edit of the code, decoded exactly like the
+        centroid step: ``scores(state, z')`` ranks by <e_i, h + delta_h>."""
+        return self._edit_from_shift(state, self.encoder_shift(cluster_values, beta, state.sigma))
 
     def edit_with_operator(
         self,
@@ -281,7 +335,8 @@ class ShareSteering:
         ``latent-share`` (``edit_from_cluster_values`` at alpha_max),
         ``latent-additive`` (``edit_additive_from_cluster_values`` at beta) or
         ``latent-centroid`` (``edit_centroid_from_cluster_values`` at beta, which
-        needs the user ``state`` for the decoder's scale)."""
+        needs the user ``state`` for the decoder's scale) or ``latent-encoder``
+        (``edit_encoder_from_cluster_values`` at beta, likewise)."""
         if operator == "latent-share":
             return self.edit_from_cluster_values(z, cluster_values, alpha_max)
         if operator == "latent-additive":
@@ -294,6 +349,12 @@ class ShareSteering:
             if state is None:
                 raise ValueError("the latent-centroid operator needs the user state")
             return self.edit_centroid_from_cluster_values(state, cluster_values, beta)
+        if operator == "latent-encoder":
+            if beta is None:
+                raise ValueError("the latent-encoder operator needs beta")
+            if state is None:
+                raise ValueError("the latent-encoder operator needs the user state")
+            return self.edit_encoder_from_cluster_values(state, cluster_values, beta)
         raise ValueError(f"unknown latent operator: {operator!r}")
 
     # -- decoding ----------------------------------------------------------
@@ -1463,9 +1524,9 @@ class SuggestionEngine:
         """Explore and trim chips, each previewed with the strategy's operator
         (``latent-share`` at alpha_max, ``latent-additive`` at beta), so the
         faithfulness filter tests the edit the participant will get."""
-        if operator not in ("latent-share", "latent-additive", "latent-centroid"):
+        if operator not in ("latent-share", "latent-additive", "latent-centroid", "latent-encoder"):
             raise ValueError(f"unknown latent operator: {operator!r}")
-        if operator in ("latent-additive", "latent-centroid") and beta is None:
+        if operator != "latent-share" and beta is None:
             raise ValueError(f"the {operator} operator needs beta")
         shares = self.steering.cluster_shares(state.z)
         vec = np.zeros(len(self.cluster_ids))

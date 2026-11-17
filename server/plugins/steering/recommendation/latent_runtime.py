@@ -1,5 +1,5 @@
 """Runtime wiring of latent share steering (``latent_steering.py``) into the app.
-The same runtime serves ``latent-additive`` and ``latent-centroid``: the operator
+The same runtime serves ``latent-additive``, ``latent-centroid`` and ``latent-encoder``: the operator
 is chosen per call.
 
 One ``LatentRuntime`` per SAE model is built lazily from artifacts the plugin
@@ -38,7 +38,7 @@ import numpy as np
 
 from ..constants import (
     DEFAULT_DATASET_VARIANT,
-    DEFAULT_LATENT_ADDITIVE_BETA,
+    default_latent_beta,
     DEFAULT_TOPK_SAE_MODEL_ID,
     LATENT_STRATEGIES,
     SLIDER_AMPLIFICATION,
@@ -373,14 +373,17 @@ class LatentRuntime:
         alpha_max: float,
         *,
         operator: str = "latent-share",
-        beta: float = DEFAULT_LATENT_ADDITIVE_BETA,
+        beta: Optional[float] = None,
     ) -> dict:
         """Base and steered ELSA scores. ``operator`` is the strategy's edit:
         ``latent-share`` (alpha_max, Section 11.2), ``latent-additive`` (beta,
-        Section 12) or ``latent-centroid`` (beta, Section 13); with no slider
+        Section 12), ``latent-centroid`` (beta, Section 13) or ``latent-encoder``
+        (beta, Section 15); beta defaults per operator; with no slider
         value all return the ELSA scores."""
         if operator not in LATENT_STRATEGIES:
             raise ValueError(f"unknown latent operator: {operator!r}")
+        if beta is None:
+            beta = default_latent_beta(operator)  # each operator's own default (A-23)
         state = self.steering.user_state(np.asarray(seed, dtype=np.float64))
         values = self.cluster_values(neuron_adjustments)
         z_new = (
@@ -390,11 +393,15 @@ class LatentRuntime:
             if values
             else state.z
         )
-        if operator == "latent-centroid":
+        if operator in ("latent-centroid", "latent-encoder"):
             # The step is defined in ELSA space, so its size is reported there:
             # |delta_h| / |h| (the minimum-norm code edit spreads over all units
             # and its L1 size says nothing about the list).
-            shift = self.steering.centroid_shift(values, beta) if values else np.zeros_like(state.h)
+            shift = (
+                self.steering.step_shift(values, operator, beta, state)
+                if values
+                else np.zeros_like(state.h)
+            )
             moved = float(np.linalg.norm(shift) / max(np.linalg.norm(state.h), 1e-12))
         else:
             # Half the L1 change relative to the profile mass: the share of the
@@ -429,8 +436,10 @@ class LatentRuntime:
         exclude_movie_ids: Iterable[int] = (),
         *,
         operator: str = "latent-share",
-        beta: float = DEFAULT_LATENT_ADDITIVE_BETA,
+        beta: Optional[float] = None,
     ) -> List[dict]:
+        if beta is None:
+            beta = default_latent_beta(operator)
         state = self.steering.user_state(np.asarray(seed, dtype=np.float64))
         exclude = [self.index_of[int(m)] for m in exclude_movie_ids if int(m) in self.index_of]
         rows = self.suggestions.suggest(

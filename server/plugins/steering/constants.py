@@ -90,6 +90,11 @@ SUPPORTED_RERANKING_STRATEGIES = {
     # SAE code that decodes to it, so the same decoding with the error kept applies.
     # Same grounded text and suggestions. See docs/equations.md §13.
     "latent-centroid",
+    # Latent encoder steering. Moves h by β · σ_h · Σ v_c d_c, with d_c the
+    # centred minimum-norm direction whose encoder pre-activations on the
+    # concept's units are exactly the concept's prototype w_c (W_{e,M} d_c = w_c).
+    # Same grounded text and suggestions. See docs/equations.md §15.
+    "latent-encoder",
 }
 
 #: Default α used by the ``latent-perturbation`` strategy. The seed
@@ -145,6 +150,12 @@ DEFAULT_LATENT_ADDITIVE_BETA = 3.7
 #: (bench-taste/calibrate_centroid.py, out/calibrate_centroid.txt).
 DEFAULT_LATENT_CENTROID_BETA = 2.15
 
+#: Default β used by the ``latent-encoder`` strategy: the step h' = h + β · σ_h ·
+#: Σ v_c d_c with σ_h the per-user standard deviation of the SAE input
+#: standardisation. 12.0123 gives the same list change as the ``latent-share``
+#: operator at alpha_max = 0.2 (bench-taste/out/spike_encoder_step.txt, M3).
+DEFAULT_LATENT_ENCODER_BETA = 12.0123
+
 #: Influence-label thresholds (Low below the first, Medium below the second) for
 #: the moved share each latent operator reports. latent-share and latent-additive
 #: report half the L1 change of the code over its mass, where a full step away is
@@ -155,12 +166,39 @@ LATENT_INFLUENCE_THRESHOLDS = {
     "latent-share": (0.05, 0.15),
     "latent-additive": (0.05, 0.15),
     "latent-centroid": (0.30, 0.90),
+    # latent-encoder reports |delta_h| / |h| like latent-centroid; the same bands
+    # are used until the encoder step's own size has been calibrated.
+    "latent-encoder": (0.30, 0.90),
 }
 
 #: Strategies served by the latent backend (``recommendation/latent_runtime.py``):
 #: they edit the user's SAE code, rank by ELSA only, ground text on the concept
 #: sliders and offer steering suggestions.
-LATENT_STRATEGIES = frozenset({"latent-share", "latent-additive", "latent-centroid"})
+LATENT_STRATEGIES = frozenset(
+    {"latent-share", "latent-additive", "latent-centroid", "latent-encoder"}
+)
+
+#: Operators with a β knob: (study/approach config key, default).
+LATENT_BETA_KNOBS = {
+    "latent-additive": ("latent_additive_beta", DEFAULT_LATENT_ADDITIVE_BETA),
+    "latent-centroid": ("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA),
+    "latent-encoder": ("latent_encoder_beta", DEFAULT_LATENT_ENCODER_BETA),
+}
+
+
+def default_latent_beta(operator):
+    """The default β of a latent operator (None for latent-share, which has none)."""
+    knob = LATENT_BETA_KNOBS.get(str(operator or "").strip().lower())
+    return knob[1] if knob else None
+
+
+def latent_beta(operator, params=None):
+    """β of a latent operator from the reranking params, else its default; the one
+    place that chooses it (None for latent-share)."""
+    knob = LATENT_BETA_KNOBS.get(str(operator or "").strip().lower())
+    if knob is None:
+        return None
+    return float((params or {}).get(knob[0], knob[1]))
 
 
 def is_latent_strategy(strategy) -> bool:

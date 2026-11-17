@@ -866,6 +866,108 @@ def test_suggestions_preview_with_the_centroid_operator():
         engine.suggest(state, 0.5, operator="latent-centroid")  # beta is required
 
 
+# -- the encoder step (latent-encoder, docs/equations.md §15) -----------------------
+
+
+def test_encoder_directions_solve_the_prototype_and_are_centred():
+    st = _steering()
+    D = st.encoder_directions
+    assert D.shape == (len(st.centroid_ids), st.items.shape[1])
+    for j, c in enumerate(st.centroid_ids):
+        units = st.cluster_map[c]
+        w = st.cluster_direction(c, np.zeros(st.encoder_w.shape[1]))[units]
+        assert w.min() >= 0 and w.sum() == pytest.approx(1.0)
+        np.testing.assert_allclose(st.encoder_w[:, units].T @ D[j], w, atol=1e-9)
+        assert abs(D[j].sum()) < 1e-9
+    assert st.encoder_directions is D  # built once
+
+
+def test_encoder_step_equals_the_spike_formula():
+    st = _steering()
+    state = st.user_state(st.items[[1, 4, 7]].mean(axis=0))
+    values, beta = {"c1": 0.6, "c4": -1.0, "c0": 5.0}, 12.0123  # c0 is clipped to 1
+    # spike_encoder_step.py: h' = h + beta * sigma * v * pinv(W_e,M P) w_c, summed over concepts
+    expected = np.zeros_like(state.h)
+    for c, v in (("c1", 0.6), ("c4", -1.0), ("c0", 1.0)):
+        units = list(st.cluster_map[c])
+        we = st.encoder_w[:, units].T
+        wp = we - we.mean(axis=1, keepdims=True)
+        w = st.cluster_direction(c, np.zeros(st.encoder_w.shape[1]))[units]
+        expected += v * (np.linalg.pinv(wp) @ w)
+    expected = state.h + beta * state.sigma * expected
+    shift = st.encoder_shift(values, beta, state.sigma)
+    np.testing.assert_allclose(state.h + shift, expected, atol=1e-9)
+    z_new = st.edit_with_operator(state.z, values, "latent-encoder", beta=beta, state=state)
+    np.testing.assert_allclose(st.scores(state, z_new), st.items @ expected, rtol=0, atol=1e-8)
+    assert st.step_shift(values, "latent-encoder", beta, state) is not None
+    with pytest.raises(ValueError):
+        st.edit_with_operator(state.z, values, "latent-encoder", beta=beta)
+    with pytest.raises(ValueError):
+        st.edit_with_operator(state.z, values, "latent-encoder", state=state)
+    np.testing.assert_array_equal(st.edit_encoder_from_cluster_values(state, {}, beta), state.z)
+
+
+def test_runtime_defaults_beta_per_operator():
+    from server.plugins.steering.constants import default_latent_beta
+    from server.plugins.steering.recommendation.latent_runtime import LatentRuntime
+
+    runtime = LatentRuntime.__new__(LatentRuntime)
+    runtime.slider_scale = 2.0
+    runtime.steering = st = _steering()
+    seed = st.items[[1, 4, 7]].mean(axis=0)
+    state = st.user_state(seed)
+    adjustments = {"2": 1.2, "3": 1.2, "4": 1.2, "7": -2.0}
+    for op in ("latent-additive", "latent-centroid", "latent-encoder"):
+        default = runtime.rank(seed, adjustments, 0.2, operator=op)
+        explicit = runtime.rank(seed, adjustments, 0.2, operator=op, beta=default_latent_beta(op))
+        np.testing.assert_array_equal(default["scores"], explicit["scores"])
+        assert default["moved_share"] == explicit["moved_share"]
+    ranked = runtime.rank(seed, adjustments, 0.2, operator="latent-encoder")
+    shift = st.encoder_shift(ranked["cluster_values"], 12.0123, state.sigma)
+    np.testing.assert_allclose(ranked["scores"], st.items @ (seed + shift), rtol=0, atol=1e-8)
+    assert ranked["moved_share"] == pytest.approx(np.linalg.norm(shift) / np.linalg.norm(seed))
+
+
+def test_suggestions_preview_with_the_encoder_operator():
+    st = _steering()
+    state = st.user_state(st.items[[0, 1, 2]].mean(axis=0))
+    ids = list(st.cluster_map)
+    concepts = ls.concept_matrix(st.item_codes, st.cluster_map)
+    engine = ls.SuggestionEngine(st, ids, ls.concept_ease(concepts.T @ concepts), {c: c for c in ids}, concepts)
+    assert engine.suggest(state, 0.5, top_n=5, operator="latent-encoder", beta=0.0) == []
+    engine.suggest(state, 0.5, top_n=5, operator="latent-encoder", beta=12.0123)
+    with pytest.raises(ValueError):
+        engine.suggest(state, 0.5, operator="latent-encoder")  # beta is required
+
+
+def test_latent_encoder_config_normalisation_and_beta_knob():
+    from server.plugins.steering.constants import DEFAULT_LATENT_ENCODER_BETA
+    from server.plugins.steering.study_config import get_reranking_settings, normalize_study_config
+
+    assert DEFAULT_LATENT_ENCODER_BETA == 12.0123
+    conf = normalize_study_config(
+        {"reranking_strategy": " Latent-Encoder ", "latent_encoder_beta": 7.5,
+         "models": [{"id": "a", "latent_encoder_beta": 9.0}, {"id": "b"}]}
+    )
+    assert conf["reranking_strategy"] == "latent-encoder"
+    assert get_reranking_settings(conf, conf["models"][0])[1]["latent_encoder_beta"] == 9.0
+    assert get_reranking_settings(conf, conf["models"][1])[1]["latent_encoder_beta"] == 7.5
+    plain = normalize_study_config({"reranking_strategy": "latent-encoder"})
+    assert get_reranking_settings(plain, plain["models"][0])[1]["latent_encoder_beta"] == 12.0123
+
+
+def test_default_beta_per_operator_and_single_choice_of_beta():
+    from server.plugins.steering.constants import default_latent_beta, latent_beta
+
+    assert default_latent_beta("latent-share") is None
+    assert default_latent_beta("latent-additive") == 3.7
+    assert default_latent_beta("latent-centroid") == 2.15
+    assert default_latent_beta("latent-encoder") == 12.0123
+    assert latent_beta("latent-share", {"latent_additive_beta": 1.0}) is None
+    assert latent_beta("latent-encoder", {"latent_encoder_beta": 4, "latent_centroid_beta": 1}) == 4.0
+    assert latent_beta("latent-centroid", None) == 2.15
+
+
 def test_encoder_prefixes():
     qwen = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
     assert ls.encoder_prefixes("Qwen/Qwen3-Embedding-0.6B") == (qwen, "")

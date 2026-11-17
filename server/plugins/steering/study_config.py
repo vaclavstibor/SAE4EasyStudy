@@ -9,6 +9,7 @@ from .constants import (
     DEFAULT_FEATURE_SELECTION_ALGORITHM,
     DEFAULT_LATENT_ADDITIVE_BETA,
     DEFAULT_LATENT_CENTROID_BETA,
+    DEFAULT_LATENT_ENCODER_BETA,
     DEFAULT_LATENT_PERTURBATION_ALPHA,
     DEFAULT_LATENT_SHARE_ALPHA_MAX,
     DEFAULT_RERANKING_STRATEGY,
@@ -150,6 +151,7 @@ def get_reranking_settings(conf: dict, model_cfg: dict):
         "latent_share_alpha_max": knob("latent_share_alpha_max", DEFAULT_LATENT_SHARE_ALPHA_MAX),
         "latent_additive_beta": knob("latent_additive_beta", DEFAULT_LATENT_ADDITIVE_BETA),
         "latent_centroid_beta": knob("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA),
+        "latent_encoder_beta": knob("latent_encoder_beta", DEFAULT_LATENT_ENCODER_BETA),
     }
     return strategy, params
 

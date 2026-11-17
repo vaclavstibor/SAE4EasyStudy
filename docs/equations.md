@@ -49,6 +49,7 @@ This page is the math reference for the SAE Steering plugin. Each modality follo
 13. [Latent centroid steering (`latent-centroid`)](#13-latent-centroid-steering-latent-centroid)  
     A step of the user's ELSA representation along each concept's centroid difference.
 14. [Text evidence T0–T2 (`text_evidence`)](#14-text-evidence-t0t2-text_evidence)  
+15. [Latent encoder steering (`latent-encoder`)](#15-latent-encoder-steering-latent-encoder)  
     What a phrase is matched against: concept names, + metadata, + reviews of the supporting movies.
 
 ### Reference
@@ -1139,6 +1140,24 @@ One file per encoder, `server/plugins/steering/data/text_map_<model>_<dataset>_<
 
 The kind is the config key `text_evidence` ∈ {`fusion`, `prototype`, `ridge`, `words`, `t0`, `t1`, `t2`}, per approach (`models[*].text_evidence`), else study level, else the server's `STEERING_TEXT_MAP`, else `fusion` (`normalize_text_evidence` in `study_config.py`). The runtime keeps one grounder per kind, so approaches of one study can use different kinds; they share the tag index and the encoder. The kind of every grounded prompt is logged in the `text-steering-parsed` event (`text_evidence`). `GET /sae_steering/text-evidence-stats?kind=t2` returns the artifact's stats with `kind`, `sources` and `available`; the create page shows them under the "Text evidence" select.
 
+## 15. Latent encoder steering (`latent-encoder`)
+
+`latent-encoder` is the second step operator next to `latent-centroid` ([Section 13](#13-latent-centroid-steering-latent-centroid)): sliders, user state, grounded text, suggestions and gating are the same, and so is the way the step is decoded (the minimum-norm code edit whose decoding with the error kept is the step). Only the direction differs. The interface study keeps `latent-centroid`; this operator completes the framework.
+
+Source: `ShareSteering.encoder_directions`, `encoder_shift` and `edit_encoder_from_cluster_values` in `recommendation/latent_steering.py`, selected by `operator="latent-encoder"`. Knob `latent_encoder_beta`, default `DEFAULT_LATENT_ENCODER_BETA = 12.0123`.
+
+For a concept $c$ with units $M$, let $W_{e,M}$ be the encoder rows of $M$ ($|M| \times d$), $P = I - \mathbf{1}\mathbf{1}^\top/d$ the centring projector of the input standardisation and $w_c$ the concept's prototype over $M$ (non-negative, sums to 1). The direction is
+
+$$d_c = (W_{e,M} P)^{+}\, w_c, \qquad W_{e,M}\, d_c = w_c, \qquad \mathbf{1}^\top d_c = 0,$$
+
+the minimum-norm centred input change that raises the pre-activations of the units of $c$ by their prototype weights. It is computed once per SAE. The step is
+
+$$h' = h + \beta\, \sigma_h \sum_c v_c\, d_c, \qquad v_c \in [-1, 1],$$
+
+with $\sigma_h$ the per-user standard deviation of the standardisation (`UserState.sigma`), so the change in the standardised input is $\beta\, v\, d_c$. The reported moved share is $\lVert \delta_h \rVert / \lVert h \rVert$, with the centroid operator's influence bands.
+
+**Default.** $\beta_{\mathrm{enc}} = 12.0123$ gives the same list change as `latent-share` at $\alpha_{\max} = 0.2$ (offline protocol M3, `bench-taste/out/spike_encoder_step.txt`).
+
 ---
 
 ## Appendix: What is configurable
@@ -1159,10 +1178,11 @@ Every numeric constant in the formulas above is either a **config key** (researc
 | $\lambda$ (like weight for seed) | `selection_signal_weight` | `0.5` (or `0.25` with sliders/toggles/hybrid) | per-approach (study-level fallback) | `active_model` → `conf` |
 | $K$ (`like_cap`) | — | `10` | **hardcoded** at the call site | `iteration_controller.py` |
 | SAE checkpoint | `sae` | `DEFAULT_TOPK_SAE_MODEL_ID` | per-approach | `active_model` |
-| Reranking strategy | `reranking_strategy` ∈ {`feature-conditioned`, `latent-perturbation`, `constrained-subset`, `latent-share`, `latent-additive`, `latent-centroid`} | `feature-conditioned` | study-level | `conf` |
+| Reranking strategy | `reranking_strategy` ∈ {`feature-conditioned`, `latent-perturbation`, `constrained-subset`, `latent-share`, `latent-additive`, `latent-centroid`, `latent-encoder`} | `feature-conditioned` | study-level | `conf` |
 | $\alpha_{\max}$ (latent share) | `latent_share_alpha_max` | `0.20` | study-level (or per-approach via `models[*].latent_share_alpha_max`) | `conf` |
 | $\beta_{\mathrm{add}}$ (latent additive) | `latent_additive_beta` | `3.7` | study-level (or per-approach via `models[*].latent_additive_beta`) | `active_model` → `conf` |
 | $\beta_{\mathrm{cent}}$ (latent centroid) | `latent_centroid_beta` | `2.15` | study-level (or per-approach via `models[*].latent_centroid_beta`) | `active_model` → `conf` |
+| $\beta_{\mathrm{enc}}$ (latent encoder) | `latent_encoder_beta` | `12.0123` | study-level (or per-approach via `models[*].latent_encoder_beta`) | `active_model` → `conf` |
 | Text map / text evidence (grounded text) | `text_evidence` ∈ {`fusion`, `prototype`, `ridge`, `words`, `t0`, `t1`, `t2`} | `STEERING_TEXT_MAP`, else `fusion` | per-approach (study-level fallback) | `active_model` → `conf` |
 | Step caps $0.95$ (towards) / $1.0$ (away), text concepts 3 ("more") / 10 ("less"), explore threshold $\pi_c < 0.02$, like threshold $4.0$, EASE $\lambda$ factor $0.5$, text `min_df` $3$ / title cutoff $0.75$, suggestions 4 explore + 2 trim, $\ge 2$ concept movies in the top-10 | `MAX_TOTAL_RAISE`, `MAX_TOTAL_LOWER`, `TEXT_RAISE_CONCEPTS`, `TEXT_LOWER_CONCEPTS`, `POSITIVE_RATING`, … | as shown | **hardcoded** | `recommendation/latent_steering.py` |
 | $\alpha$ (latent perturbation) | `latent_perturbation_alpha` | `0.30` | study-level (or per-approach via `models[*].latent_perturbation_alpha`) | `conf` |

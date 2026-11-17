@@ -216,6 +216,7 @@
                                 <option value="latent-share">Latent share (Knots-to-Knobs concept shares; grounded text + suggestions)</option>
                                 <option value="latent-additive">Latent additive (textbook z' = z + β·v·p edit of the SAE code; grounded text + suggestions)</option>
                                 <option value="latent-centroid">Latent centroid (step of the user's ELSA representation towards a concept's centroid; grounded text + suggestions)</option>
+                                <option value="latent-encoder">Latent encoder (step of the user's ELSA representation along the concept's centred encoder direction; grounded text + suggestions)</option>
                             </select>
                             <div class="form-text">
                                 How SAE feature steering is combined with the base recommender. See <code>docs/equations.md §10</code>.
@@ -225,6 +226,12 @@
                                 <strong>Latent share</strong> edits the user's SAE code as concept shares (a slider moves up to α<sub>max</sub> of the profile towards a concept or away from it), decodes the edit back through the SAE and ELSA and ranks by ELSA only — no genre bonus, gain or clamp. Text prompts are grounded in the movies they describe and personalised steering suggestions are shown (<code>docs/equations.md §11</code>).
                                 <strong>Latent additive</strong> is the textbook latent steering edit: a slider adds β·v of activation to the concept's units of the user's SAE code (β is the same for every user — no rescaling by the profile, no caps), decodes the edit like latent share and ranks by ELSA only, with the same grounded text and suggestions (<code>docs/equations.md §12</code>).
                                 <strong>Latent centroid</strong> moves the user's ELSA representation by β·v times the concept's centroid step (the activation-weighted mean of its movies minus the catalogue mean; β = 2.15 by default, the same for every user) and ranks by ELSA only, with the same grounded text and suggestions (<code>docs/equations.md §13</code>).
+                                <strong>Latent encoder</strong> moves the user's ELSA representation by β·σ<sub>h</sub>·v times the concept's centred encoder direction (the minimum-norm input change that raises the concept's units by their prototype weights; β = 12.0123 by default, the same list change as α<sub>max</sub> = 0.2), ranks by ELSA only, with the same grounded text and suggestions (<code>docs/equations.md §15</code>).
+                            </div>
+                            <div class="mt-2" id="latent-encoder-beta-group">
+                                <label for="latent-encoder-beta" class="form-label">β for Latent encoder (optional)</label>
+                                <input type="number" class="form-control" id="latent-encoder-beta" placeholder="12.0123" min="0" step="any">
+                                <div class="form-text">Used only with the latent-encoder strategy; empty keeps the default 12.0123 (<code>latent_encoder_beta</code>).</div>
                             </div>
                         </div>
                         <div class="col-md-6">
@@ -1009,6 +1016,9 @@
                 text_steering: { max_query_chars: 200 },
                 reranking_strategy: document.getElementById('reranking-strategy')?.value || 'feature-conditioned',
                 text_evidence: document.getElementById('text-evidence')?.value || undefined,
+                latent_encoder_beta: (document.getElementById('reranking-strategy')?.value === 'latent-encoder'
+                    && parseFloat(document.getElementById('latent-encoder-beta')?.value) > 0)
+                    ? parseFloat(document.getElementById('latent-encoder-beta').value) : undefined,
                 enabled_modalities: models[0]?.enabled_modalities || deriveEnabledModalities(models[0]?.steering_mode || 'sliders'),
                 selection_signal_weight: models[0]?.selection_signal_weight ?? defaultSelectionSignalWeight(models[0]?.steering_mode || 'sliders'),
                 show_general_features: false,

@@ -380,12 +380,34 @@ def test_both_latent_strategies_enable_grounded_text_and_suggestions():
     )
     from server.plugins.steering.modalities.text_grounded import is_grounded
 
-    assert LATENT_STRATEGIES == {"latent-share", "latent-additive", "latent-centroid"}
+    assert LATENT_STRATEGIES == {
+        "latent-share",
+        "latent-additive",
+        "latent-centroid",
+        "latent-encoder",
+    }
     assert LATENT_STRATEGIES <= SUPPORTED_RERANKING_STRATEGIES
-    for strategy in ("latent-share", "latent-additive", "latent-centroid", " Latent-Additive "):
+    for strategy in (
+        "latent-share",
+        "latent-additive",
+        "latent-centroid",
+        "latent-encoder",
+        " Latent-Additive ",
+    ):
         assert is_latent_strategy(strategy)
         assert is_grounded({"reranking_strategy": strategy})
     for strategy in ("feature-conditioned", "latent-perturbation", "constrained-subset", None, ""):
         assert not is_latent_strategy(strategy)
         assert not is_grounded({"reranking_strategy": strategy})
     assert not is_grounded(None)
+
+
+def test_latent_encoder_routes_to_the_runtime_with_its_beta(monkeypatch):
+    payload, calls = _latent_route(monkeypatch, "latent-encoder", None)
+    assert calls[0]["operator"] == "latent-encoder" and calls[0]["beta"] == 12.0123
+    assert payload["debug"]["latent_encoder_beta"] == 12.0123
+    assert "latent_encoder_moved_share" in payload["debug"]
+    payload, calls = _latent_route(monkeypatch, "latent-encoder", {"latent_encoder_beta": 5.0})
+    assert calls[0]["beta"] == 5.0
+    _, calls = _latent_route(monkeypatch, "latent-centroid", None)
+    assert calls[0]["beta"] == 2.15
