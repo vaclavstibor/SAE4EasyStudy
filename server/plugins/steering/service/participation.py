@@ -16,7 +16,7 @@ from server.platform.persistence.db import db
 from server.plugins.steering.persistence.models import SaeOrderSlot
 
 from ..study_config import normalize_study_config
-from .assignment import label_mapping, order_for_slot, pick_slot
+from .assignment import label_mapping, neutral_label, order_for_slot, pick_slot
 
 LOG = logging.getLogger(__name__)
 
@@ -286,6 +286,33 @@ def get_effective_models(conf):
 
     log_approach_order_once(raw_order, models)
     return [models[idx] for idx in raw_order]
+
+
+def get_approach_labels():
+    """The participant's neutral labels (``labels[approach_index]``): from the session,
+    else from ``Participation.extra_data`` (a cleared or replaced session cookie)."""
+    labels = session.get("approach_labels")
+    if isinstance(labels, list) and labels:
+        return labels
+    participation_id = session.get("participation_id")
+    if not participation_id:
+        return None
+    participation = Participation.query.filter(Participation.id == participation_id).first()
+    labels = _load_extra(participation).get("approach_labels") if participation else None
+    return labels if isinstance(labels, list) and labels else None
+
+
+def phase_display_name(conf, phase_idx, fallback=None):
+    """What the participant sees as the name of block ``phase_idx``: "Approach A/B" from the
+    per-participant label mapping, so a block is never named after its interface.
+    Falls back to ``fallback`` (the configured name) when there is no assignment."""
+    models = get_effective_models(conf)
+    if len(models) <= 1 or not normalize_study_config(conf).get("randomize_approach_order", True):
+        raw_order = list(range(len(models)))
+    else:
+        raw_order = session.get("approach_order")
+    label = neutral_label(raw_order, get_approach_labels(), phase_idx)
+    return label or fallback
 
 
 def ensure_participation_for_guid(guid: str, get_lang):

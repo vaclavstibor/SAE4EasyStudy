@@ -75,3 +75,17 @@ def pick_slot(records, now, timeout=DEFAULT_DROPOUT_TIMEOUT):
         return slot, list(droppable[slot])
     top = max(occupied | set(droppable), default=-1)
     return top + 1, []
+
+
+def neutral_label(raw_order, labels, phase_idx, prefix="Approach "):
+    """The neutral name the participant sees for the ``phase_idx``-th block.
+
+    ``raw_order[phase]`` is the index of the configured approach run in that block and
+    ``labels[approach_index]`` its neutral label (see ``label_mapping``). Returns None
+    when there is no valid mapping (the caller falls back to the configured name).
+    """
+    try:
+        raw = int(raw_order[int(phase_idx)])
+        return "%s%s" % (prefix, labels[raw])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None

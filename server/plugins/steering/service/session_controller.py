@@ -38,7 +38,7 @@ from ..study_config import (
     normalize_study_config,
 )
 from . import audit
-from .participation import get_effective_models
+from .participation import get_effective_models, phase_display_name
 
 
 def _default_config(interaction_mode="cumulative"):
@@ -132,7 +132,11 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         session["active_model_config"] = active_model
     next_phase_name = ""
     if is_sequential and current_phase + 1 < len(models):
-        next_phase_name = models[current_phase + 1].get("name", f"Model {chr(66 + current_phase)}")
+        next_phase_name = phase_display_name(
+            conf,
+            current_phase + 1,
+            fallback=models[current_phase + 1].get("name", f"Model {chr(66 + current_phase)}"),
+        )
     has_phase_questionnaire_for_current_phase = bool(
         is_sequential and phase_questionnaire_exists(conf, current_phase)
     )
@@ -327,7 +331,13 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
     previous_text_query = str(last_text_steering.get("query") or "").strip()
 
     return {
-        "title": active_model_cfg.get("name", tr("sae_steering_title")),
+        "title": (
+            phase_display_name(
+                conf, current_phase, fallback=active_model_cfg.get("name", tr("sae_steering_title"))
+            )
+            if is_sequential
+            else active_model_cfg.get("name", tr("sae_steering_title"))
+        ),
         "features": features,
         "iteration": session.get("iteration", 1),
         "max_iterations": max_iterations,

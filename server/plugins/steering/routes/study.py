@@ -17,6 +17,7 @@ from ..service import audit
 from ..service.participation import (
     ensure_participation_for_guid,
     get_effective_models,
+    phase_display_name,
     sync_prolific_session_from_request,
 )
 from ..study_config import (
@@ -309,8 +310,12 @@ def next_phase():
     models = get_effective_models(conf)
     current_phase = session.get("current_phase", 0)
     next_phase_idx = current_phase + 1
-    current_phase_model_name = get_active_model_config(conf, current_phase).get(
-        "name", approach_label(current_phase)
+    current_phase_model_name = phase_display_name(
+        conf,
+        current_phase,
+        fallback=get_active_model_config(conf, current_phase).get(
+            "name", approach_label(current_phase)
+        ),
     )
     phase_questionnaire_title = f"Questionnaire for {current_phase_model_name}"
 
