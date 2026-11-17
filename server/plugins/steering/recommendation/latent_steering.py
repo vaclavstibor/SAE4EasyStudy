@@ -10,7 +10,9 @@ distribution over concepts:
    step is exactly the Knots-to-Knobs convex combination; a negative step
    moves the same amount of mass away from the concept.  The edit is decoded
    with the reconstruction error kept, so an empty edit returns the ELSA
-   ranking exactly.
+   ranking exactly.  ``edit_additive_from_cluster_values`` is the plain
+   additive edit z' = z + beta * sum v p (``latent-additive``, Section 12),
+   decoded the same way.
 2. ``TextGrounder``: free text -> concept contrast, grounded in the movies
    the words describe (TF-IDF over user tags and genres): their mean concept
    activation minus the catalogue mean.  Optionally ``TextConceptMap`` does
@@ -18,10 +20,12 @@ distribution over concepts:
    ``PrototypeConceptMap`` (cosine to each concept's activation-weighted mean
    document), ``TextConceptMap`` (one ridge map), ``WordConceptMap`` (the
    encoder finds the tag terms a phrase means, their tag contrasts give the
-   meaning) or ``FusionConceptMap`` (documents and words together; the
-   default in the app).  Every phrase also names its evidence: the movies,
-   and with the word map the terms, it was read as.  "more X" steps
-   towards the concepts
+   meaning), ``FusionConceptMap`` (documents and words together; the
+   default in the app) or ``EvidenceConceptMap`` (the text evidence T0-T2 of
+   the thesis, Chapter 6: concept names, metadata and reviews of each
+   concept's supporting movies, read from a prebuilt artifact).  Every
+   phrase also names its evidence: the movies, and with the word map the
+   terms, it was read as.  "more X" steps towards the concepts
    most specific to X, "less X" away from the concepts X is made of.  Exact
    concept labels and "like <title>" references resolve directly.
 3. ``SuggestionEngine``: personalised steering suggestions from the
@@ -30,13 +34,14 @@ distribution over concepts:
    items) and dominant concepts to trim -- each kept only if movies carrying
    the concept visibly enter (or leave) the top-N.
 
-See docs/equations.md, Section 11.
+See docs/equations.md, Sections 11, 12 and 14.
 """
 
 from __future__ import annotations
 
 import csv
 import difflib
+import json
 import math
 import os
 import re
@@ -111,6 +116,14 @@ class ShareSteering:
             self.prototypes[c] = (
                 w / total if total > 0 else np.full(len(neurons), 1.0 / len(neurons))
             )
+        # The centroid step (docs/equations.md §13): for every concept the
+        # activation-weighted centroid of the movies' ELSA embeddings minus the
+        # catalogue mean, delta_c = sum_i C_ic e_i / sum_i C_ic - mean_i e_i.
+        concepts = concept_matrix(item_codes, cluster_map).astype(np.float64)
+        total = np.maximum(concepts.sum(axis=0), 1e-12)
+        self.centroid_ids = list(self.cluster_map)
+        self.centroids = (concepts.T @ self.items) / total[:, None] - self.items.mean(axis=0)
+        self._decoder_pinv: Optional[np.ndarray] = None
 
     # -- encoding ----------------------------------------------------------
     def _standardise(self, h: np.ndarray) -> Tuple[np.ndarray, float]:
@@ -209,6 +222,79 @@ class ShareSteering:
             if str(c) in self.cluster_map and abs(v) >= 1e-6
         ]
         return self.steer(z, steps)
+
+    def edit_additive_from_cluster_values(
+        self, z: np.ndarray, cluster_values: Dict[str, float], beta: float
+    ) -> np.ndarray:
+        """The plain additive edit (``latent-additive``, docs/equations.md §12):
+
+            z' = z + beta * sum_c v_c p_c,    v_c in [-1, 1],
+
+        with p_c = ``cluster_direction(c, z)`` taken from the unedited code. For
+        a single-unit concept p_c = e_j, so this is z' = z + alpha e_j with
+        alpha = beta * v (thesis Eq. 2.11); several concepts give Eq. 2.12.
+        beta is in raw activation units and the same for every user: no scaling
+        by the profile mass, no (1 - A) shrink, no caps, no clip and no TopK.
+        Unlike ``steer`` there is no early return for a zero code, which then
+        simply receives beta * v_c p_c."""
+        delta = np.zeros(np.shape(z), dtype=np.float64)
+        for c, v in cluster_values.items():
+            if str(c) in self.cluster_map and abs(v) >= 1e-6:
+                delta = delta + float(np.clip(v, -1.0, 1.0)) * self.cluster_direction(str(c), z)
+        return np.asarray(z, dtype=np.float64) + beta * delta
+
+    def centroid_shift(self, cluster_values: Dict[str, float], beta: float) -> np.ndarray:
+        """The centroid step in ELSA space: delta_h = beta * sum_c v_c delta_c,
+        v_c clipped to [-1, 1]; the same direction for every user."""
+        shift = np.zeros(self.items.shape[1], dtype=np.float64)
+        for c, v in cluster_values.items():
+            if str(c) in self.cluster_map and abs(v) >= 1e-6:
+                shift += float(np.clip(v, -1.0, 1.0)) * self.centroids[self.centroid_ids.index(str(c))]
+        return beta * shift
+
+    def edit_centroid_from_cluster_values(
+        self, state: "UserState", cluster_values: Dict[str, float], beta: float
+    ) -> np.ndarray:
+        """The centroid step (``latent-centroid``, docs/equations.md §13) as an
+        edit of the code: z' = z + u with u the minimum-norm code change whose
+        decoding with the error kept is exactly the step,
+        sigma * scale * u W_d = delta_h, i.e. u = delta_h @ pinv(W_d) / (sigma scale).
+        W_d has full row rank (d_s > d), so the preimage exists for every delta_h
+        and ``scores(state, z')`` ranks by <e_i, h + delta_h>."""
+        if self._decoder_pinv is None:
+            self._decoder_pinv = np.linalg.pinv(np.asarray(self.decoder_w, dtype=np.float64))
+        shift = self.centroid_shift(cluster_values, beta)
+        denom = max(float(state.sigma) * float(state.scale), 1e-12)
+        return np.asarray(state.z, dtype=np.float64) + (shift @ self._decoder_pinv) / denom
+
+    def edit_with_operator(
+        self,
+        z: np.ndarray,
+        cluster_values: Dict[str, float],
+        operator: str,
+        *,
+        alpha_max: Optional[float] = None,
+        beta: Optional[float] = None,
+        state: Optional["UserState"] = None,
+    ) -> np.ndarray:
+        """Slider values -> edited code with the strategy's operator:
+        ``latent-share`` (``edit_from_cluster_values`` at alpha_max),
+        ``latent-additive`` (``edit_additive_from_cluster_values`` at beta) or
+        ``latent-centroid`` (``edit_centroid_from_cluster_values`` at beta, which
+        needs the user ``state`` for the decoder's scale)."""
+        if operator == "latent-share":
+            return self.edit_from_cluster_values(z, cluster_values, alpha_max)
+        if operator == "latent-additive":
+            if beta is None:
+                raise ValueError("the latent-additive operator needs beta")
+            return self.edit_additive_from_cluster_values(z, cluster_values, beta)
+        if operator == "latent-centroid":
+            if beta is None:
+                raise ValueError("the latent-centroid operator needs beta")
+            if state is None:
+                raise ValueError("the latent-centroid operator needs the user state")
+            return self.edit_centroid_from_cluster_values(state, cluster_values, beta)
+        raise ValueError(f"unknown latent operator: {operator!r}")
 
     # -- decoding ----------------------------------------------------------
     def scores(self, state: UserState, z_new: Optional[np.ndarray] = None) -> np.ndarray:
@@ -776,8 +862,110 @@ class FusionConceptMap:
         return self.words.read_words(query_embedding, k)
 
 
+# The sources each text-evidence variant sums (thesis Chapter 6, eq. tx-score).
+EVIDENCE_VARIANTS = {
+    "t0": ("text",),
+    "t1": ("text", "genres", "plot", "tags"),
+    "t2": ("text", "genres", "plot", "tags", "reviews"),
+}
+
+
+@dataclass
+class EvidenceConceptMap:
+    """Text evidence T0-T2: a phrase is matched against each concept's
+    evidence, source by source (bench-taste/build_evidence_map.py builds the
+    artifact). Per source a the concept has a prototype p_{c,a}: for "text"
+    the centred embedding of "label: description"; for genres, plot, tags and
+    reviews the activation-weighted mean of the centred record embeddings of
+    its supporting movies (its 20 most active movies that have every source).
+    With q~ = unit(q - q0),
+
+        z_{c,a}(q) = standardised cos(q~, p_{c,a}) over the concepts that have a,
+        s_c(q)     = sum over the variant's sources of z_{c,a}(q)
+
+    (0 where a concept lacks the source). The score does not depend on the
+    phrase's sign. The evidence: the best concept's supporting movies of
+    largest weight."""
+
+    prototypes: np.ndarray  # variant's sources x concepts x dim, unit rows (0 rows where not has)
+    has: np.ndarray  # variant's sources x concepts
+    query_mean: np.ndarray
+    supporting: np.ndarray  # concepts x n catalogue rows, -1 padded
+    supporting_weight: np.ndarray  # concepts x n: C_ic, 0 padded
+    sources: List[str] = field(default_factory=list)
+    cluster_ids: List[str] = field(default_factory=list)
+    encoder: str = ""
+    stats: Dict = field(default_factory=dict)
+
+    @classmethod
+    def load(
+        cls,
+        path: str,
+        variant: str,
+        tags_even: bool = False,
+        item_ids: Optional[Sequence[int]] = None,
+    ) -> "EvidenceConceptMap":
+        """The variant's sources from the artifact. ``tags_even`` uses the
+        even users' tags (the benchmark's tag-truth check); ``item_ids``
+        translates the supporting rows into rows of that catalogue."""
+        if variant not in EVIDENCE_VARIANTS:
+            raise ValueError(f"unknown text evidence variant: {variant!r}")
+        d = np.load(path)
+        names = [str(s) for s in d["sources"]]
+        sources = [
+            "tags_even" if tags_even and s == "tags" else s for s in EVIDENCE_VARIANTS[variant]
+        ]
+        pick = [names.index(s) for s in sources]
+        supporting = d["supporting"].astype(np.int64)
+        if item_ids is not None:
+            row_of = {int(m): i for i, m in enumerate(item_ids)}
+            ids = [int(m) for m in d["item_ids"]]
+            supporting = np.array(
+                [[row_of.get(ids[r], -1) if r >= 0 else -1 for r in row] for row in supporting],
+                dtype=np.int64,
+            ).reshape(supporting.shape)
+        return cls(
+            prototypes=_unit_rows(d["prototypes"][pick].astype(np.float32)),
+            has=d["has"][pick].astype(bool),
+            query_mean=d["query_mean"].astype(np.float32),
+            supporting=supporting,
+            supporting_weight=d["supporting_weight"].astype(np.float32),
+            sources=sources,
+            cluster_ids=[str(c) for c in d["cluster_ids"]],
+            encoder=str(d["encoder"]),
+            stats=json.loads(str(d["stats_json"])),
+        )
+
+    def source_scores(self, query_embedding: np.ndarray) -> np.ndarray:
+        """z_{c,a}(q): sources x concepts."""
+        v = np.asarray(query_embedding, dtype=np.float32) - self.query_mean
+        cos = self.prototypes @ (v / max(float(np.linalg.norm(v)), 1e-12))
+        z = np.zeros(cos.shape, dtype=np.float64)
+        for a, h in enumerate(self.has):
+            if h.any():
+                c = cos[a, h].astype(np.float64)
+                z[a, h] = (c - c.mean()) / max(float(c.std()), 1e-12)
+        return z
+
+    def score(self, query_embedding: np.ndarray, sign: int) -> np.ndarray:
+        return self.source_scores(query_embedding).sum(axis=0)
+
+    def lift(self, query_embedding: np.ndarray) -> np.ndarray:
+        return self.score(query_embedding, 1)
+
+    def evidence(self, query_embedding: np.ndarray, k: int = 3) -> List[int]:
+        c = int(np.argmax(self.score(query_embedding, 1)))
+        order = np.argsort(-self.supporting_weight[c], kind="stable")
+        return [int(self.supporting[c, o]) for o in order if self.supporting[c, o] >= 0][:k]
+
+
 # Instruction prefixes (query side, document side) that some encoders expect.
 _ENCODER_PREFIXES = {
+    # The model's own prompts["query"] (config_sentence_transformers.json): no space after "Query:".
+    "qwen3-embedding": (
+        "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
+        "",
+    ),
     "bge": ("Represent this sentence for searching relevant passages: ", ""),
     "e5": ("query: ", "passage: "),
 }
@@ -1201,7 +1389,16 @@ class SuggestionEngine:
         top_n: int = 10,
         min_changed: int = 2,
         candidates: int = 40,
+        operator: str = "latent-share",
+        beta: Optional[float] = None,
     ) -> List[dict]:
+        """Explore and trim chips, each previewed with the strategy's operator
+        (``latent-share`` at alpha_max, ``latent-additive`` at beta), so the
+        faithfulness filter tests the edit the participant will get."""
+        if operator not in ("latent-share", "latent-additive", "latent-centroid"):
+            raise ValueError(f"unknown latent operator: {operator!r}")
+        if operator in ("latent-additive", "latent-centroid") and beta is None:
+            raise ValueError(f"the {operator} operator needs beta")
         shares = self.steering.cluster_shares(state.z)
         vec = np.zeros(len(self.cluster_ids))
         for c, s in shares.items():
@@ -1223,7 +1420,9 @@ class SuggestionEngine:
             """Movies the edit brings into the top-N (those carrying the concept
             first), and how many movies carrying the concept it moves in (raise)
             or out (trim): a suggestion must change the list *by that concept*."""
-            z_new = self.steering.edit_from_cluster_values(state.z, {cluster_id: value}, alpha_max)
+            z_new = self.steering.edit_with_operator(
+                state.z, {cluster_id: value}, operator, alpha_max=alpha_max, beta=beta, state=state
+            )
             new_top = [int(i) for i in top(self.steering.scores(state, z_new))]
             carries = self.concepts[:, self.position[cluster_id]] > 0
             entering = [i for i in new_top if i not in base_set]

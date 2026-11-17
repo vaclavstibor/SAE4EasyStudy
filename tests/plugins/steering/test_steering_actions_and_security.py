@@ -806,7 +806,7 @@ def test_parse_text_steering_grounds_text_on_concept_sliders_for_latent_share(
         descriptions = {}
         cluster_map = {"cluster_1": [4], "cluster_2": [7, 8]}
 
-        def ground(self, text):
+        def ground(self, text, kind=None):
             return [
                 {
                     "phrase": text,
@@ -839,3 +839,198 @@ def test_parse_text_steering_grounds_text_on_concept_sliders_for_latent_share(
         ("Space Opera", "suppress"),
         ("Robots", "suppress"),
     ]
+
+
+# Latent-additive steering: same grounded text and suggestions, its own edit
+# (docs/equations.md §12)
+
+
+def _use_latent_additive(db, study, *, study_beta=None, approach_beta=None):
+    settings = json.loads(study.settings)
+    settings["reranking_strategy"] = "latent-additive"
+    if study_beta is not None:
+        settings["latent_additive_beta"] = study_beta
+    if approach_beta is not None:
+        settings["models"][0]["latent_additive_beta"] = approach_beta
+    study.settings = json.dumps(settings)
+    db.session.commit()
+
+
+def _stub_suggest_runtime(monkeypatch):
+    calls = []
+
+    class _StubRuntime:
+        def suggest(self, seed, alpha_max, exclude_movie_ids=(), **kwargs):
+            calls.append(
+                {"seed": seed, "alpha_max": alpha_max, "exclude": sorted(exclude_movie_ids), **kwargs}
+            )
+            return [{"kind": "trim", "cluster_id": "cluster_2", "text": "less robots"}]
+
+    monkeypatch.setattr(
+        "server.plugins.steering.recommendation.latent_runtime.get_latent_runtime",
+        lambda *_args, **_kwargs: _StubRuntime(),
+    )
+    monkeypatch.setattr(
+        "server.plugins.steering.recommendation.sae_recommender.get_sae_recommender",
+        lambda **_kwargs: None,
+    )
+    return calls
+
+
+@pytest.mark.parametrize(
+    "study_beta, approach_beta, expected",
+    [(None, None, 3.7), (4.2, None, 4.2), (4.2, 5.0, 5.0)],
+)
+def test_steering_suggestions_preview_with_the_additive_edit(
+    app_ctx, monkeypatch, study_beta, approach_beta, expected
+):
+    app, db = app_ctx
+    app.config["WTF_CSRF_ENABLED"] = False
+    _, study, _ = _seed(db)
+    _use_latent_additive(db, study, study_beta=study_beta, approach_beta=approach_beta)
+    calls = _stub_suggest_runtime(monkeypatch)
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["user_study_id"] = study.id
+        sess["current_phase"] = 0
+        sess["elicitation_selected_movies"] = [5, 3]
+        sess["elsa_seed"] = [0.1, 0.2]
+    body = client.post(
+        "/sae_steering/steering-suggestions", json={"liked_movies": [7]}
+    ).get_json()
+    assert body["status"] == "ok" and body["suggestions"][0]["text"] == "less robots"
+    # Approach-level beta wins over study level, which wins over the constant.
+    assert calls == [
+        {
+            "seed": [0.1, 0.2],
+            "alpha_max": 0.2,
+            "exclude": [3, 5, 7],
+            "operator": "latent-additive",
+            "beta": expected,
+        }
+    ]
+
+
+def test_parse_text_steering_grounds_text_for_latent_additive(app_ctx, monkeypatch):
+    app, db = app_ctx
+    app.config["WTF_CSRF_ENABLED"] = False
+    _, study, _ = _seed(db)
+    _use_latent_additive(db, study)
+
+    class _StubRuntime:
+        labels = {"cluster_1": "Space Opera"}
+        descriptions = {}
+        cluster_map = {"cluster_1": [4]}
+
+        def ground(self, text, kind=None):
+            return [
+                {
+                    "phrase": text,
+                    "sign": 1,
+                    "kind": "words",
+                    "matched_terms": ["space"],
+                    "clusters": {"cluster_1": 0.8},
+                }
+            ]
+
+    monkeypatch.setattr(
+        "server.plugins.steering.modalities.text_grounded.get_latent_runtime",
+        lambda *_args, **_kwargs: _StubRuntime(),
+    )
+    monkeypatch.setattr(
+        "server.plugins.steering.modalities.text_grounded.get_sae_recommender",
+        lambda **_kwargs: None,
+    )
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["user_study_id"] = study.id
+        sess["user_study_guid"] = study.guid
+        sess["current_phase"] = 0
+    body = client.post(
+        "/sae_steering/parse-text-steering", json={"query": "more space"}
+    ).get_json()
+    assert body["status"] == "ok"
+    assert body["adjustments"] == {"cluster_1": 0.8}
+    assert [(f["label"], f["direction"]) for f in body["features"]] == [("Space Opera", "boost")]
+
+
+# Text evidence T0-T2: the approach's text_evidence and the create page's stats
+# (docs/equations.md §14)
+
+
+@pytest.mark.parametrize("phase, expected", [(0, "t2"), (1, "t1")])
+def test_parse_text_steering_grounds_with_the_approachs_text_evidence(
+    app_ctx, monkeypatch, phase, expected
+):
+    app, db = app_ctx
+    app.config["WTF_CSRF_ENABLED"] = False
+    _, study, _ = _seed(db)
+    settings = json.loads(study.settings)
+    settings["reranking_strategy"] = "latent-centroid"
+    settings["text_evidence"] = "t1"
+    settings["models"][0]["text_evidence"] = "t2"  # approach B keeps the study's t1
+    study.settings = json.dumps(settings)
+    db.session.commit()
+    kinds = []
+
+    class _StubRuntime:
+        labels = {"cluster_1": "Space Opera"}
+        descriptions = {}
+        cluster_map = {"cluster_1": [4]}
+
+        def ground(self, text, kind=None):
+            kinds.append(kind)
+            return [
+                {
+                    "phrase": text,
+                    "sign": 1,
+                    "kind": "text",
+                    "matched_terms": [text],
+                    "clusters": {"cluster_1": 1.0},
+                }
+            ]
+
+    monkeypatch.setattr(
+        "server.plugins.steering.modalities.text_grounded.get_latent_runtime",
+        lambda *_args, **_kwargs: _StubRuntime(),
+    )
+    monkeypatch.setattr(
+        "server.plugins.steering.modalities.text_grounded.get_sae_recommender",
+        lambda **_kwargs: None,
+    )
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["user_study_id"] = study.id
+        sess["user_study_guid"] = study.guid
+        sess["current_phase"] = phase
+    body = client.post(
+        "/sae_steering/parse-text-steering", json={"query": "more space"}
+    ).get_json()
+    assert body["status"] == "ok" and body["adjustments"] == {"cluster_1": 1.0}
+    assert kinds == [expected]
+
+
+def test_text_evidence_stats_endpoint(app_ctx, monkeypatch, tmp_path):
+    from server.plugins.steering.constants import DEFAULT_DATASET_VARIANT, DEFAULT_TOPK_SAE_MODEL_ID
+    from server.plugins.steering.recommendation import latent_runtime as lr
+    from tests.plugins.steering.test_text_evidence import _random_artifact
+
+    app, _ = app_ctx
+    monkeypatch.setenv("STEERING_TEXT_ENCODER", "org/enc")
+    monkeypatch.setattr(lr, "DATA_DIR", str(tmp_path))
+    client = app.test_client()
+    url = "/sae_steering/text-evidence-stats"
+    missing = client.get(f"{url}?kind=t2").get_json()
+    assert missing["available"] is False and "build_evidence_map.py" in missing["message"]
+    assert missing["sources"] == ["text", "genres", "plot", "tags", "reviews"]
+
+    prefix = lr.text_map_cache_prefix(
+        str(tmp_path), DEFAULT_TOPK_SAE_MODEL_ID, DEFAULT_DATASET_VARIANT, "org/enc"
+    )
+    _random_artifact(tmp_path, path=f"{prefix}_evidence.npz", encoder="org/enc")
+    body = client.get(f"{url}?kind=t2").get_json()
+    assert body["available"] is True and body["kind"] == "t2"
+    assert body["n_reviews_used"] == 25 and body["n_reviews_corpus"] == 2624608
+    assert client.get(f"{url}?kind=t1").get_json()["sources"] == ["text", "genres", "plot", "tags"]
+    assert client.get(f"{url}?kind=t9").status_code == 400
+    assert client.get(f"{url}?kind=t2&model_id=../../x").status_code == 400

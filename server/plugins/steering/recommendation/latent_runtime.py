@@ -1,4 +1,6 @@
 """Runtime wiring of latent share steering (``latent_steering.py``) into the app.
+The same runtime serves ``latent-additive`` and ``latent-centroid``: the operator
+is chosen per call.
 
 One ``LatentRuntime`` per SAE model is built lazily from artifacts the plugin
 already ships -- item embeddings, the SAE checkpoint, item SAE features and
@@ -13,13 +15,20 @@ from the encoder's space onto the concepts, chosen by ``STEERING_TEXT_MAP``:
 ``fusion`` (the default: documents and words together), ``prototype`` (cosine
 to each concept's prototype over the movies' documents: title, genres, plot,
 tags), ``ridge`` (one ridge map over the documents) or ``words`` (the encoder
-finds the tag terms a phrase means; their tag contrasts give the meaning).
+finds the tag terms a phrase means; their tag contrasts give the meaning),
+or one of the text evidence variants ``t0`` / ``t1`` / ``t2`` (names; +
+genres, plot, tags; + reviews of each concept's supporting movies).
 Each part is cached as ``data/text_map_<model>_<dataset>_<encoder>_<part>.npz``
-(the fusion reuses the prototype and words parts).
+(the fusion reuses the prototype and words parts); the evidence variants read
+the prebuilt ``..._evidence.npz`` (bench-taste/build_evidence_map.py). A study
+can pick the kind per approach (``text_evidence``), so one grounder is kept
+per kind; they share the tag index and the encoder.
 """
 
 from __future__ import annotations
 
+import copy
+import json
 import os
 import threading
 from collections import defaultdict
@@ -27,8 +36,19 @@ from typing import Dict, Iterable, List, Optional
 
 import numpy as np
 
-from ..constants import DEFAULT_DATASET_VARIANT, SLIDER_AMPLIFICATION
+from ..constants import (
+    DEFAULT_DATASET_VARIANT,
+    DEFAULT_LATENT_ADDITIVE_BETA,
+    DEFAULT_TOPK_SAE_MODEL_ID,
+    LATENT_STRATEGIES,
+    SLIDER_AMPLIFICATION,
+    TEXT_EVIDENCE_KINDS,
+    TEXT_MAP_KINDS,
+    default_text_map,
+)
 from .latent_steering import (
+    EVIDENCE_VARIANTS,
+    EvidenceConceptMap,
     ShareSteering,
     SuggestionEngine,
     FusionConceptMap,
@@ -50,7 +70,60 @@ from .semantic_registry import load_semantic_clusters
 
 _RUNTIMES: Dict[str, "LatentRuntime"] = {}
 _LOCK = threading.Lock()
-TEXT_MAP_KINDS = ("fusion", "prototype", "ridge", "words")
+EVIDENCE_BUILDER = "bench-taste/build_evidence_map.py"
+DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+
+
+def text_map_cache_prefix(data_dir: str, model_id: str, dataset_variant: str, encoder) -> str:
+    """Every part of a text map is cached as <prefix>_<part>.npz."""
+    return os.path.join(
+        data_dir, f"text_map_{model_id}_{dataset_variant}_{(encoder or '').split('/')[-1]}"
+    )
+
+
+def text_evidence_info(
+    kind: Optional[str] = None,
+    model_id: str = DEFAULT_TOPK_SAE_MODEL_ID,
+    dataset_variant: str = DEFAULT_DATASET_VARIANT,
+    data_dir: Optional[str] = None,
+    encoder: Optional[str] = None,
+) -> dict:
+    """What the create page shows for a text map kind: its sources and, for
+    T0-T2, whether the artifact exists plus its stats (no encoder is loaded).
+    The defaults are the plugin's data directory and STEERING_TEXT_ENCODER."""
+    kind = str(kind or "").strip().lower() or default_text_map()
+    data_dir = data_dir or DATA_DIR
+    if kind not in TEXT_MAP_KINDS:
+        raise ValueError(f"unknown text map kind: {kind!r}")
+    if encoder is None:
+        encoder = os.environ.get("STEERING_TEXT_ENCODER", "").strip()
+    info = {"kind": kind, "encoder": encoder or None}
+    if kind not in TEXT_EVIDENCE_KINDS:
+        info.update(sources=[], available=bool(encoder))
+        if not encoder:
+            info["message"] = "STEERING_TEXT_ENCODER is not set: phrases are matched by TF-IDF."
+        return info
+    info["sources"] = list(EVIDENCE_VARIANTS[kind])
+    path = f"{text_map_cache_prefix(data_dir, model_id, dataset_variant, encoder)}_evidence.npz"
+    info["artifact"] = os.path.basename(path)
+    if not encoder or not os.path.exists(path):
+        info["available"] = False
+        info["message"] = (
+            "STEERING_TEXT_ENCODER is not set (T0-T2 need the artifact's encoder)."
+            if not encoder
+            else f"Missing {info['artifact']}: build it with {EVIDENCE_BUILDER}."
+        )
+        return info
+    with np.load(path) as d:
+        stats = json.loads(str(d["stats_json"]))
+        info["n_concepts"] = int(d["has"].shape[1])
+        artifact_encoder = str(d["encoder"])
+    info.update(stats, encoder=artifact_encoder, available=artifact_encoder == encoder)
+    if not info["available"]:
+        info["message"] = (
+            f"The artifact was built with {artifact_encoder}; the server encodes with {encoder}."
+        )
+    return info
 
 
 class LatentRuntime:
@@ -85,19 +158,17 @@ class LatentRuntime:
         self.ratings_csv = os.path.join(dataset_dir, "ratings.csv")
         self.plots_csv = os.path.join(dataset_dir, "plots.csv")
         self.text_encoder = os.environ.get("STEERING_TEXT_ENCODER", "").strip() or None
-        self.text_map_kind = os.environ.get("STEERING_TEXT_MAP", "fusion").strip().lower()
-        if self.text_map_kind not in TEXT_MAP_KINDS:
-            self.text_map_kind = "fusion"
-        # A prefix: every part of a map is cached as <prefix>_<part>.npz.
-        self.text_map_cache = os.path.join(
-            recommender.data_dir,
-            f"text_map_{model_id}_{dataset_variant}_{(self.text_encoder or '').split('/')[-1]}",
+        self.text_map_kind = default_text_map()
+        self.text_map_cache = text_map_cache_prefix(
+            recommender.data_dir, model_id, dataset_variant, self.text_encoder
         )
         self.index_cache = os.path.join(recommender.data_dir, f"text_index_{dataset_variant}.npz")
         self.gram_cache = os.path.join(
             recommender.data_dir, f"concept_gram_{model_id}_{dataset_variant}.npz"
         )
-        self._grounder: Optional[TextGrounder] = None
+        self._index_grounder: Optional[TextGrounder] = None  # TF-IDF only, shared by every kind
+        self._grounders: Dict[str, TextGrounder] = {}
+        self._embed_fn = None
         self._suggestions: Optional[SuggestionEngine] = None
         self._titles: Optional[Dict[int, str]] = None
         self._lock = threading.Lock()
@@ -111,41 +182,94 @@ class LatentRuntime:
 
     @property
     def grounder(self) -> TextGrounder:
+        return self.grounder_for()
+
+    def text_kind(self, kind: Optional[str] = None) -> str:
+        kind = str(kind or "").strip().lower() or self.text_map_kind
+        if kind not in TEXT_MAP_KINDS:
+            raise ValueError(f"unknown text map kind: {kind!r} ({', '.join(TEXT_MAP_KINDS)})")
+        return kind
+
+    def grounder_for(self, kind: Optional[str] = None) -> TextGrounder:
+        """The grounder of a text map kind (default STEERING_TEXT_MAP), built
+        once. Kinds share the TF-IDF index: each is a shallow copy with its
+        own map. Without an encoder every non-evidence kind is the TF-IDF one."""
+        kind = self.text_kind(kind)
         with self._lock:
-            if self._grounder is None:
-                if os.path.exists(self.index_cache):
-                    index = TermIndex.load(self.index_cache)
-                else:
-                    index = build_term_index(self.tags_csv, self.movies_csv)
-                    index.save(self.index_cache)
-                grounder = TextGrounder(
-                    self.item_ids,
-                    index,
-                    self.titles,
-                    self.item_codes,
-                    self.cluster_map,
-                    self.labels,
-                    concepts=self.concepts,
-                )
+            if kind not in self._grounders:
+                if self._index_grounder is None:
+                    if os.path.exists(self.index_cache):
+                        index = TermIndex.load(self.index_cache)
+                    else:
+                        index = build_term_index(self.tags_csv, self.movies_csv)
+                        index.save(self.index_cache)
+                    self._index_grounder = TextGrounder(
+                        self.item_ids,
+                        index,
+                        self.titles,
+                        self.item_codes,
+                        self.cluster_map,
+                        self.labels,
+                        concepts=self.concepts,
+                    )
+                base = self._index_grounder
                 if self.text_encoder:
+                    grounder = copy.copy(base)
+                    grounder._embedded = {}
                     # The word map is fitted on the grounder's own term weights.
-                    grounder.text_map, grounder.encode = self._text_map(grounder)
-                self._grounder = grounder
-            return self._grounder
+                    grounder.text_map, grounder.encode = self._text_map(base, kind)
+                elif kind in TEXT_EVIDENCE_KINDS:
+                    raise ValueError(
+                        f"text evidence {kind} needs STEERING_TEXT_ENCODER (the artifact's encoder)"
+                    )
+                else:
+                    grounder = base
+                self._grounders[kind] = grounder
+            return self._grounders[kind]
 
-    def _text_map(self, grounder: Optional[TextGrounder] = None):
-        """The sentence encoder and its map onto the concepts (built once, cached).
-        The words and fusion maps need ``grounder`` for the term contrasts."""
-        from sentence_transformers import SentenceTransformer
+    def _evidence_map(self, kind: str) -> EvidenceConceptMap:
+        path = f"{self.text_map_cache}_evidence.npz"
+        if not os.path.exists(path):
+            raise FileNotFoundError(
+                f"text evidence {kind} needs {path}; build it with {EVIDENCE_BUILDER} "
+                f"(for the encoder {self.text_encoder})"
+            )
+        m = EvidenceConceptMap.load(path, kind, item_ids=self.item_ids)
+        if m.encoder != self.text_encoder:
+            raise ValueError(
+                f"{path} was built with {m.encoder}, "
+                f"but STEERING_TEXT_ENCODER is {self.text_encoder}"
+            )
+        if m.cluster_ids != [str(c) for c in self.cluster_map]:
+            raise ValueError(
+                f"{path} was built for other concepts; rebuild it with {EVIDENCE_BUILDER}"
+            )
+        return m
 
-        model = SentenceTransformer(self.text_encoder, device="cpu")
+    def _text_map(self, grounder: Optional[TextGrounder] = None, kind: Optional[str] = None):
+        """The sentence encoder and the kind's map onto the concepts (built once,
+        cached). The words and fusion maps need ``grounder`` for the term contrasts."""
+        kind = self.text_kind(kind)
         query_prefix, doc_prefix = encoder_prefixes(self.text_encoder)
         cluster_ids = [str(c) for c in self.cluster_map]
+        if self._embed_fn is None:  # one encoder serves every kind
+            from sentence_transformers import SentenceTransformer
 
-        def embed(texts, prefix):
-            return model.encode(
-                [prefix + t for t in texts], batch_size=64, normalize_embeddings=True
-            )
+            model = SentenceTransformer(self.text_encoder, device="cpu")
+
+            def _embed(texts, prefix):
+                return model.encode(
+                    [prefix + t for t in texts], batch_size=64, normalize_embeddings=True
+                )
+
+            self._embed_fn = _embed
+        embed = self._embed_fn
+
+        def encode(text):
+            return embed([text], query_prefix)[0]
+
+        if kind in TEXT_EVIDENCE_KINDS:
+            return self._evidence_map(kind), encode
 
         def query_mean():  # the query side's centre: the mean concept label
             return embed([self.labels[c] for c in self.cluster_map], query_prefix).mean(axis=0)
@@ -187,15 +311,13 @@ class LatentRuntime:
                 m.save(path)
             return m
 
-        if self.text_map_kind == "words":
+        if kind == "words":
             text_map = words_map()
-        elif self.text_map_kind == "fusion":
+        elif kind == "fusion":
             text_map = FusionConceptMap(documents_map(PrototypeConceptMap), words_map())
         else:
-            text_map = documents_map(
-                PrototypeConceptMap if self.text_map_kind == "prototype" else TextConceptMap
-            )
-        return text_map, lambda text: embed([text], query_prefix)[0]
+            text_map = documents_map(PrototypeConceptMap if kind == "prototype" else TextConceptMap)
+        return text_map, encode
 
     @property
     def suggestions(self) -> SuggestionEngine:
@@ -244,25 +366,52 @@ class LatentRuntime:
         }
 
     # -- the three entry points ----------------------------------------------
-    def rank(self, seed, neuron_adjustments: Dict, alpha_max: float) -> dict:
+    def rank(
+        self,
+        seed,
+        neuron_adjustments: Dict,
+        alpha_max: float,
+        *,
+        operator: str = "latent-share",
+        beta: float = DEFAULT_LATENT_ADDITIVE_BETA,
+    ) -> dict:
+        """Base and steered ELSA scores. ``operator`` is the strategy's edit:
+        ``latent-share`` (alpha_max, Section 11.2), ``latent-additive`` (beta,
+        Section 12) or ``latent-centroid`` (beta, Section 13); with no slider
+        value all return the ELSA scores."""
+        if operator not in LATENT_STRATEGIES:
+            raise ValueError(f"unknown latent operator: {operator!r}")
         state = self.steering.user_state(np.asarray(seed, dtype=np.float64))
         values = self.cluster_values(neuron_adjustments)
         z_new = (
-            self.steering.edit_from_cluster_values(state.z, values, alpha_max)
+            self.steering.edit_with_operator(
+                state.z, values, operator, alpha_max=alpha_max, beta=beta, state=state
+            )
             if values
             else state.z
         )
+        if operator == "latent-centroid":
+            # The step is defined in ELSA space, so its size is reported there:
+            # |delta_h| / |h| (the minimum-norm code edit spreads over all units
+            # and its L1 size says nothing about the list).
+            shift = self.steering.centroid_shift(values, beta) if values else np.zeros_like(state.h)
+            moved = float(np.linalg.norm(shift) / max(np.linalg.norm(state.h), 1e-12))
+        else:
+            # Half the L1 change relative to the profile mass: the share of the
+            # profile moved (latent-share: total-variation distance when only
+            # raising; latent-additive: 0.5 * beta * sum |v_c| / m).
+            moved = float(0.5 * np.abs(z_new - state.z).sum() / max(state.z.sum(), 1e-12))
         return {
             "base_scores": self.steering.scores(state),
             "scores": self.steering.scores(state, z_new),
             "cluster_values": values,
-            # Half the L1 change relative to the profile mass: the share of the
-            # profile moved (total-variation distance when only raising).
-            "moved_share": float(0.5 * np.abs(z_new - state.z).sum() / max(state.z.sum(), 1e-12)),
+            "moved_share": moved,
         }
 
-    def ground(self, text: str) -> List[dict]:
-        phrases = ground_request(text, self.grounder)
+    def ground(self, text: str, kind: Optional[str] = None) -> List[dict]:
+        """Request -> grounded phrases, with the text map ``kind`` (an
+        approach's ``text_evidence``; default STEERING_TEXT_MAP)."""
+        phrases = ground_request(text, self.grounder_for(kind))
         for phrase in phrases:
             movie_ids = [self.item_ids[i] for i in phrase.pop("evidence", [])]
             phrase["evidence"] = [
@@ -273,10 +422,20 @@ class LatentRuntime:
             ]
         return phrases
 
-    def suggest(self, seed, alpha_max: float, exclude_movie_ids: Iterable[int] = ()) -> List[dict]:
+    def suggest(
+        self,
+        seed,
+        alpha_max: float,
+        exclude_movie_ids: Iterable[int] = (),
+        *,
+        operator: str = "latent-share",
+        beta: float = DEFAULT_LATENT_ADDITIVE_BETA,
+    ) -> List[dict]:
         state = self.steering.user_state(np.asarray(seed, dtype=np.float64))
         exclude = [self.index_of[int(m)] for m in exclude_movie_ids if int(m) in self.index_of]
-        rows = self.suggestions.suggest(state, alpha_max, exclude_items=exclude)
+        rows = self.suggestions.suggest(
+            state, alpha_max, exclude_items=exclude, operator=operator, beta=beta
+        )
         for row in rows:
             movie_ids = [self.item_ids[i] for i in row.pop("entering_item_indices")]
             row["description"] = self.descriptions.get(row["cluster_id"], "")

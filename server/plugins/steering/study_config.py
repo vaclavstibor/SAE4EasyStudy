@@ -7,6 +7,8 @@ from .constants import (
     DEFAULT_CONSTRAINED_SUBSET_TAU,
     DEFAULT_DATASET_VARIANT,
     DEFAULT_FEATURE_SELECTION_ALGORITHM,
+    DEFAULT_LATENT_ADDITIVE_BETA,
+    DEFAULT_LATENT_CENTROID_BETA,
     DEFAULT_LATENT_PERTURBATION_ALPHA,
     DEFAULT_LATENT_SHARE_ALPHA_MAX,
     DEFAULT_RERANKING_STRATEGY,
@@ -20,7 +22,9 @@ from .constants import (
     SUPPORTED_RERANKING_STRATEGIES,
     SUPPORTED_STEERING_MODES,
     SUPPORTED_TEXT_COMPOSITION_MODES,
+    TEXT_MAP_KINDS,
     Modalities,
+    default_text_map,
     get_default_models,
 )
 from .modalities.examples import DEFAULT_EXAMPLE_TOP_K, DEFAULT_EXAMPLE_WEIGHT
@@ -110,6 +114,17 @@ def normalize_text_composition_mode(mode) -> str:
     return DEFAULT_TEXT_COMPOSITION_MODE
 
 
+def normalize_text_evidence(kind, default=None) -> str:
+    """How grounded text maps a phrase onto the concepts (``text_evidence``):
+    fusion, prototype, ridge, words or the text evidence t0 / t1 / t2. Unknown
+    or empty -> ``default`` (the study's value for an approach), else the
+    server's STEERING_TEXT_MAP, else fusion."""
+    kind = str(kind or "").strip().lower()
+    if kind in TEXT_MAP_KINDS:
+        return kind
+    return default if default in TEXT_MAP_KINDS else default_text_map()
+
+
 def normalize_reranking_strategy(strategy) -> str:
     strategy = str(strategy or DEFAULT_RERANKING_STRATEGY).strip().lower()
     if strategy in SUPPORTED_RERANKING_STRATEGIES:
@@ -133,6 +148,8 @@ def get_reranking_settings(conf: dict, model_cfg: dict):
         ),
         "constrained_subset_tau": knob("constrained_subset_tau", DEFAULT_CONSTRAINED_SUBSET_TAU),
         "latent_share_alpha_max": knob("latent_share_alpha_max", DEFAULT_LATENT_SHARE_ALPHA_MAX),
+        "latent_additive_beta": knob("latent_additive_beta", DEFAULT_LATENT_ADDITIVE_BETA),
+        "latent_centroid_beta": knob("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA),
     }
     return strategy, params
 
@@ -191,6 +208,7 @@ def normalize_study_config(conf):
         "max_query_chars": int((raw_text_cfg or {}).get("max_query_chars") or 200),
     }
     conf["reranking_strategy"] = normalize_reranking_strategy(conf.get("reranking_strategy"))
+    conf["text_evidence"] = normalize_text_evidence(conf.get("text_evidence"))
 
     legacy_mode = normalize_steering_mode(conf.get("steering_mode", DEFAULT_STEERING_MODE))
     conf["enabled_modalities"] = derive_enabled_modalities(
@@ -249,6 +267,9 @@ def normalize_study_config(conf):
         )
         model["text_composition_mode"] = normalize_text_composition_mode(
             model.get("text_composition_mode", conf["text_steering"]["composition_mode"])
+        )
+        model["text_evidence"] = normalize_text_evidence(
+            model.get("text_evidence"), conf["text_evidence"]
         )
         models.append(model)
 

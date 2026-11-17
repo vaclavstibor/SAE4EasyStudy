@@ -1,5 +1,6 @@
 """Study setup and administration endpoints."""
 
+import re
 import traceback
 
 from flask import jsonify, redirect, render_template, request
@@ -133,6 +134,29 @@ def available_neurons():
         print(f"[available_neurons] Error: {exc}")
         traceback.print_exc()
         return jsonify([])
+
+
+@bp.route("/text-evidence-stats")
+def text_evidence_stats():
+    """What a text map kind (``text_evidence``) grounds phrases on, for the
+    create page: the sources and, for t0 / t1 / t2, the artifact's stats."""
+    from ..recommendation.latent_runtime import text_evidence_info
+    from ..study_config import normalize_dataset_variant
+
+    model_id = request.args.get("model_id") or DEFAULT_TOPK_SAE_MODEL_ID
+    if str(model_id).strip().lower() == "none":
+        model_id = DEFAULT_TOPK_SAE_MODEL_ID
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", model_id):  # it names a file
+        return jsonify({"available": False, "message": "invalid model_id"}), 400
+    try:
+        info = text_evidence_info(
+            request.args.get("kind"),
+            model_id=model_id,
+            dataset_variant=normalize_dataset_variant(request.args.get("dataset")),
+        )
+    except ValueError as exc:
+        return jsonify({"available": False, "message": str(exc)}), 400
+    return jsonify(info)
 
 
 @bp.route("/initialize", methods=["GET"])

@@ -1,5 +1,7 @@
 """Constants and defaults for the SAE steering plugin."""
 
+import os
+
 try:
     from .recommendation.model_store import DEFAULT_TOPK_SAE_MODEL_ID
 except ImportError:
@@ -75,6 +77,19 @@ SUPPORTED_RERANKING_STRATEGIES = {
     # bonus, gain or clamp. Also switches text steering to grounded concepts and
     # enables steering suggestions. See docs/equations.md §11.
     "latent-share",
+    # Latent additive steering (the textbook edit, thesis Eq. 2.11/2.12). Edits
+    # the user's SAE code as z' = z + β · Σ v_c p_c, with β in raw activation
+    # units and the same for every user: no (1 - A) shrink, no caps, no clip and
+    # no re-applied TopK. Decoded like latent-share (reconstruction error kept,
+    # so no edit = pure ELSA), with the same grounded text and suggestions.
+    # See docs/equations.md §12.
+    "latent-additive",
+    # Latent centroid steering (the centroid step). Moves the user's ELSA
+    # representation towards the centroid of the movies that activate a concept,
+    # h' = h + β · Σ v_c δ_c, and expresses the move as the minimum-norm edit of the
+    # SAE code that decodes to it, so the same decoding with the error kept applies.
+    # Same grounded text and suggestions. See docs/equations.md §13.
+    "latent-centroid",
 }
 
 #: Default α used by the ``latent-perturbation`` strategy. The seed
@@ -115,3 +130,54 @@ def get_default_models():
 #: maximum moves this fraction of the user's concept mass into the concept
 #: (Knots to Knobs' α; their qualitative example uses 0.15).
 DEFAULT_LATENT_SHARE_ALPHA_MAX = 0.20
+
+#: Default β used by the ``latent-additive`` strategy: raw activation units
+#: added at a full slider; 3.7 = 0.2 x 18.5, the median SAE-code mass of seeds
+#: built from 5 liked movies of dataset users (2000 users with >= 20 likes), so
+#: a full slider moves about as much as latent-share's alpha_max = 0.2 for a
+#: typical user; unlike latent-share it is not rescaled per user.
+DEFAULT_LATENT_ADDITIVE_BETA = 3.7
+
+#: Default β used by the ``latent-centroid`` strategy, in units of the ELSA
+#: representation (unit item embeddings): h' = h + β · Σ v_c δ_c. Calibrated so
+#: that one full slider replaces on average the same share of the top-20 page
+#: as ``latent-share`` at alpha_max = 0.2 on the slider chapter's offline protocol
+#: (bench-taste/calibrate_centroid.py, out/calibrate_centroid.txt).
+DEFAULT_LATENT_CENTROID_BETA = 2.15
+
+#: Influence-label thresholds (Low below the first, Medium below the second) for
+#: the moved share each latent operator reports. latent-share and latent-additive
+#: report half the L1 change of the code over its mass, where a full step away is
+#: 0.10 (Medium). latent-centroid reports |delta_h| / |h|, where one full slider on
+#: the median concept is 0.57 for a typical 5-movie seed (|h| = 0.47) and a quarter
+#: slider 0.14, so its bands are set to read the same way: Low / Medium / High.
+LATENT_INFLUENCE_THRESHOLDS = {
+    "latent-share": (0.05, 0.15),
+    "latent-additive": (0.05, 0.15),
+    "latent-centroid": (0.30, 0.90),
+}
+
+#: Strategies served by the latent backend (``recommendation/latent_runtime.py``):
+#: they edit the user's SAE code, rank by ELSA only, ground text on the concept
+#: sliders and offer steering suggestions.
+LATENT_STRATEGIES = frozenset({"latent-share", "latent-additive", "latent-centroid"})
+
+
+def is_latent_strategy(strategy) -> bool:
+    """True for a reranking strategy served by the latent backend."""
+    return str(strategy or "").strip().lower() in LATENT_STRATEGIES
+
+
+#: How grounded text maps a phrase onto the concepts when a sentence encoder
+#: is set (STEERING_TEXT_ENCODER): the four maps of equations.md §11.3 and the
+#: text evidence variants T0-T2 of §14 (read from a prebuilt artifact). A study
+#: picks one per approach (``text_evidence``); STEERING_TEXT_MAP is the default.
+TEXT_MAP_KINDS = ("fusion", "prototype", "ridge", "words", "t0", "t1", "t2")
+TEXT_EVIDENCE_KINDS = ("t0", "t1", "t2")
+DEFAULT_TEXT_MAP = "fusion"
+
+
+def default_text_map() -> str:
+    """STEERING_TEXT_MAP if it names a kind, else fusion."""
+    kind = os.environ.get("STEERING_TEXT_MAP", "").strip().lower()
+    return kind if kind in TEXT_MAP_KINDS else DEFAULT_TEXT_MAP

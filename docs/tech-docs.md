@@ -798,6 +798,7 @@ blueprint can serve recommendations:
 | `server/static/datasets/ml-32m-filtered/` | `ratings.csv`, `movies.csv`, `tags.csv`, `links.csv`, `plots.csv`; optional `img/*.jpg`                                            |
 | `server/plugins/steering/models/`         | `TopKSAE-1024.ckpt` (or `.pt`)                                                                                                     |
 | `server/plugins/steering/data/`           | `item_embeddings.pt`, `item_sae_features_TopKSAE-1024.pt`, `llm_labels_TopKSAE-1024_llm.json`, `semantic_merged_TopKSAE-1024.json` |
+| `server/plugins/steering/data/` (optional) | `text_map_TopKSAE-1024_ml-32m-filtered_<encoder>_evidence.npz`: the text evidence T0–T2, needed only by approaches with `text_evidence` = `t0` / `t1` / `t2` |
 
 
 Both the dataset and the SAE plugin assets support two flows:
@@ -848,10 +849,10 @@ and starts gunicorn.
 | `GUNICORN_WORKERS`        | `1`                                             | Number of gunicorn worker processes.                                                                       |
 | `PROLIFIC_BASE_URL`       | `https://app.prolific.com/submissions/complete` | Completion redirect base URL.                                                                              |
 | `STEERING_TEXT_ENCODER`   | — (unset)                                       | Sentence encoder for text steering, e.g. `BAAI/bge-small-en-v1.5`. Unset: phrases are grounded only by TF-IDF over user tags and genres (no encoder). |
-| `STEERING_TEXT_MAP`       | `fusion`                                        | How a phrase is mapped onto the concepts when an encoder is set. See below.                               |
+| `STEERING_TEXT_MAP`       | `fusion`                                        | Default of `text_evidence`: how a phrase is mapped onto the concepts when an encoder is set. See below.    |
 | `HF_HUB_DISABLE_XET`      | `1` (in `run-dev.sh`)                           | Download the encoder over plain HTTPS instead of Hugging Face's Xet CDN.                                   |
 
-**`STEERING_TEXT_MAP`: the four text maps** (math in `docs/equations.md` §11.3). Each takes a phrase such
+**`STEERING_TEXT_MAP` and `text_evidence`: the text maps** (math in `docs/equations.md` §11.3 and §14). Each takes a phrase such
 as "films about falling in love" and gives every concept (slider) a score; the best concepts get the slider
 step.
 
@@ -861,11 +862,30 @@ step.
 | `prototype` | Reads the phrase as a whole. It compares the phrase's embedding with each concept's prototype, the mean embedding of the documents (title, genres, plot, top tags) of the movies that carry the concept. | Paraphrases ("oppressive future societies"). |
 | `words` | Reads the phrase through tag terms. The encoder finds the tag terms closest to the phrase (`p(w\|q)`), and the phrase gets their tag contrast, i.e. how the concepts of the movies tagged with them differ from the catalogue. | Exact terms, names, typos and inflections ("tom cruise", "comedies"). |
 | `ridge` | Uses one ridge regression from document embeddings onto the concepts (the earlier map). | Kept for comparison; leans towards franchise concepts. |
+| `t0` / `t1` / `t2` | The text evidence of the thesis (Chapter 6, `docs/equations.md` §14). Each concept is matched by its name and description (`t0`), + the genres, plot and tags of its 20 supporting movies (`t1`), + their reviews from Tag Genome 2021 (`t2`); per source, the cosines are standardised over the concepts and summed. | The thesis comparison: does each source add to the grounding? |
 
-The map is chosen when the server starts: restart it to switch. Each part is cached in
+`STEERING_TEXT_MAP` is only the default. A study sets the kind with the config key `text_evidence`, per
+approach (`models[*].text_evidence`) or at study level (the "Text evidence" selects on the create page);
+`normalize_text_evidence` in `study_config.py` resolves approach, then study, then `STEERING_TEXT_MAP`, then
+`fusion`. The runtime builds one grounder per kind on its first prompt and keeps it; all kinds share the tag
+index and the encoder. Each part of the four maps is cached in
 `server/plugins/steering/data/text_map_<model>_<dataset>_<encoder>_<part>.npz`; the fusion uses the
 `prototype` and `words` parts. The UI shows, under the concept badges, the terms and the movies each phrase
 was read as.
+
+**The evidence artifact (`t0`–`t2`).** The runtime reads
+`text_map_<model>_<dataset>_<encoder>_evidence.npz` (e.g.
+`text_map_TopKSAE-1024_ml-32m-filtered_bge-small-en-v1.5_evidence.npz`); it is not built by the app but in
+the thesis repo, by `bench-taste/build_text_evidence.py` (records), `embed_text_evidence.py` (embeddings) and
+`build_evidence_map.py` (this file). It holds per source (`text`, `genres`, `plot`, `tags`, `tags_even`,
+`reviews`) the concept prototypes and `has` masks, the query-side centre `query_mean`, the 20 supporting
+movies and their weights per concept, `item_ids`, `cluster_ids`, `encoder` and `stats_json`. A grounded
+prompt with a `t*` kind fails with a clear error if the file is missing (it names `build_evidence_map.py`),
+if its `encoder` is not `STEERING_TEXT_ENCODER`, or if its `cluster_ids` differ from the semantic clusters.
+`GET /sae_steering/text-evidence-stats?kind=t2[&model_id=…&dataset=…]` returns `stats_json` plus `kind`,
+`sources`, `available` (and `message` when it is not), without loading the encoder; the create page uses it
+for the line under the "Text evidence" selects. The kind of each grounded prompt is stored in the
+`text-steering-parsed` event's payload as `text_evidence`.
 
 
 ### 9.6 Production checklist

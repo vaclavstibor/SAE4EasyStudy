@@ -541,6 +541,7 @@ def _runtime(tmp_path, monkeypatch, kind):
     runtime.concepts = _grounder(tmp_path).concepts
     runtime.text_map_kind = kind
     runtime.text_map_cache = str(tmp_path / "text_map")
+    runtime._embed_fn = None
     return runtime
 
 
@@ -579,8 +580,298 @@ def test_runtime_ground_reports_words_and_movies(tmp_path, monkeypatch):
     runtime = _runtime(tmp_path, monkeypatch, "fusion")
     gr = _grounder(tmp_path)
     gr.text_map, gr.encode = runtime._text_map(gr)
-    runtime._grounder, runtime._lock = gr, threading.Lock()
+    runtime._grounders, runtime._lock = {"fusion": gr}, threading.Lock()
     runtime._titles = ls.load_titles(runtime.movies_csv)
     phrase = runtime.ground("more space")[0]
     assert phrase["words"] and set(phrase["words"][0]) == {"term", "p"}
     assert {m["title"] for m in phrase["evidence"]} <= {"Star Voyage (1999)", "Space Station (2001)"}
+
+
+# Latent additive steering: z' = z + beta * sum_c v_c p_c (docs/equations.md §12)
+
+
+def _unit(j, d_s=12):
+    e = np.zeros(d_s)
+    e[j] = 1.0
+    return e
+
+
+def test_additive_single_unit_concept_is_the_textbook_edit():
+    st = _steering()
+    z = st.user_state(st.items[[0, 1, 2]].mean(axis=0)).z
+    beta = 3.7
+    # c3 = neuron 6 is owned, c2 = neuron 5 is not: either way p = e_j, so
+    # z' = z + alpha e_j with alpha = beta * v (thesis Eq. 2.11), bit for bit.
+    for cluster, j, v in (("c3", 6, 0.6), ("c3", 6, -0.25), ("c2", 5, -0.4), ("c2", 5, 1.0)):
+        z_new = st.edit_additive_from_cluster_values(z, {cluster: v}, beta)
+        assert np.array_equal(z_new, z + beta * v * _unit(j))
+        np.testing.assert_allclose(z_new - z, beta * v * _unit(j), rtol=0, atol=1e-12)
+    # No clip and no TopK: a full step away with beta above the user's own
+    # activation goes past it, and a step towards adds a (k+1)-th active unit.
+    big = 2.0 * float(z[6])
+    z_new = st.edit_additive_from_cluster_values(z, {"c3": -1.0}, big)
+    assert z_new[6] == z[6] - big < 0
+    assert np.count_nonzero(z) == 4
+    assert np.count_nonzero(st.edit_additive_from_cluster_values(z, {"c2": 1.0}, beta)) == 5
+
+
+def test_additive_concepts_superpose_in_the_code_and_in_the_scores():
+    st = _steering()
+    state = st.user_state(st.items[[1, 4, 7]].mean(axis=0))
+    z, beta = state.z, 3.7
+    values = {"c1": 0.7, "c0": -0.4, "c4": 1.0, "c6": -1.0}
+    # The user's own pattern inside each concept they have; e_j for single units.
+    p_c1 = np.zeros_like(z)
+    p_c1[[2, 3, 4]] = z[[2, 3, 4]] / z[[2, 3, 4]].sum()
+    p_c0 = np.zeros_like(z)
+    p_c0[[0, 1]] = z[[0, 1]] / z[[0, 1]].sum()
+    expected = beta * (0.7 * p_c1 - 0.4 * p_c0 + 1.0 * _unit(7) - 1.0 * _unit(9))
+    z_new = st.edit_additive_from_cluster_values(z, values, beta)
+    np.testing.assert_allclose(z_new - z, expected, rtol=0, atol=1e-12)
+    # Independent of the order of the concepts.
+    reordered = dict(reversed(list(values.items())))
+    np.testing.assert_allclose(
+        st.edit_additive_from_cluster_values(z, reordered, beta), z_new, rtol=0, atol=1e-12
+    )
+    # Score changes add up (the decoder is linear and every p_c comes from z).
+    base = st.scores(state)
+    joint = st.scores(state, z_new) - base
+    parts = sum(
+        st.scores(state, st.edit_additive_from_cluster_values(z, {c: v}, beta)) - base
+        for c, v in values.items()
+    )
+    np.testing.assert_allclose(joint, parts, rtol=0, atol=1e-10)
+    # Values are clipped to [-1, 1]; unknown concepts and tiny values are ignored.
+    noisy = {**values, "c4": 1.7, "nope": 1.0, "c8": 1e-9}
+    np.testing.assert_allclose(
+        st.edit_additive_from_cluster_values(z, noisy, beta), z_new, rtol=0, atol=1e-12
+    )
+
+
+def test_additive_no_edit_returns_exact_elsa_scores():
+    st = _steering()
+    state = st.user_state(st.items[[1, 4, 7]].mean(axis=0))
+    for values in ({}, {"c3": 1e-9, "unknown": 1.0}):
+        z_same = st.edit_additive_from_cluster_values(state.z, values, 3.7)
+        assert np.array_equal(z_same, state.z)
+        assert np.array_equal(st.scores(state, z_same), st.items @ state.h)
+
+
+def test_additive_step_away_lowers_owned_concepts_and_acts_on_absent_ones():
+    st = _steering()
+    beta = 3.7
+    # Owned multi-unit concept c1 (neurons 2, 3 active, 4 not): lowered along
+    # the user's own pattern, the inactive neuron stays at 0.
+    z = st.user_state(st.items[[1, 4, 7]].mean(axis=0)).z
+    z_new = st.edit_additive_from_cluster_values(z, {"c1": -0.5}, beta)
+    own = z[[2, 3, 4]] / z[[2, 3, 4]].sum()
+    np.testing.assert_allclose(z_new[[2, 3, 4]], z[[2, 3, 4]] - 0.5 * beta * own)
+    assert z_new[4] == 0.0 and np.all(z_new[[2, 3]] < z[[2, 3]])
+    assert z_new.sum() == pytest.approx(z.sum() - 0.5 * beta)
+    others = np.setdiff1d(np.arange(z.size), [2, 3, 4])
+    assert np.array_equal(z_new[others], z[others])
+    # Absent concept c1 for this user: the edit goes along the catalogue
+    # prototype, so the code turns negative there.
+    z = st.user_state(st.items[[0, 1, 2]].mean(axis=0)).z
+    assert z[[2, 3, 4]].sum() == 0
+    z_new = st.edit_additive_from_cluster_values(z, {"c1": -0.5}, beta)
+    np.testing.assert_allclose(z_new[[2, 3, 4]], -0.5 * beta * st.prototypes["c1"])
+    assert np.all(z_new[[2, 3, 4]] < 0)
+
+
+def test_additive_beta_is_the_same_for_every_user_unlike_latent_share():
+    st = _steering()
+    users = [st.user_state(st.items[rows].mean(axis=0)).z for rows in ([0, 1, 2], [1, 4, 7])]
+    masses = [float(z.sum()) for z in users]
+    assert abs(masses[0] - masses[1]) > 1.0
+    beta, alpha_max = 3.7, 0.2
+    for z in users:  # c2 = neuron 5, a single unit neither user has
+        z_new = st.edit_additive_from_cluster_values(z, {"c2": -1.0}, beta)
+        assert np.array_equal(z_new, z + beta * -1.0 * _unit(5))
+    share = [st.edit_from_cluster_values(z, {"c2": -1.0}, alpha_max) - z for z in users]
+    # latent-share's step is a fraction of each user's own mass.
+    for delta, m in zip(share, masses):
+        np.testing.assert_allclose(delta, -alpha_max * m * _unit(5), rtol=0, atol=1e-12)
+    assert share[1][5] / share[0][5] == pytest.approx(masses[1] / masses[0])
+
+
+def test_additive_with_beta_alpha_max_times_mass_matches_latent_share_steps_away():
+    st = _steering()
+    z = st.user_state(st.items[[1, 4, 7]].mean(axis=0)).z
+    m, alpha_max = float(z.sum()), 0.2
+
+    def both(values, a=alpha_max):
+        share = st.edit_from_cluster_values(z, values, a)
+        return share, st.edit_additive_from_cluster_values(z, values, a * m)
+
+    # Steps away (owned and absent concept; total 0.26 below the cap of 1): equal.
+    share, additive = both({"c1": -0.8, "c4": -0.5})
+    np.testing.assert_allclose(share, additive, rtol=0, atol=1e-12)
+    # A step towards: latent-share also shrinks the profile by (1 - A).
+    share, additive = both({"c4": 1.0})
+    np.testing.assert_allclose(share, additive - 0.2 * z, rtol=0, atol=1e-12)
+    share, additive = both({"c4": 0.5, "c1": -0.8})
+    np.testing.assert_allclose(share, additive - 0.1 * z, rtol=0, atol=1e-12)
+    # Past latent-share's cap on the steps away (total 1.4 > 1), they part.
+    away = {c: -1.0 for c in ("c0", "c1", "c2", "c3", "c4", "c5", "c6")}
+    share, additive = both(away)
+    assert not np.allclose(share, additive)
+
+
+def test_runtime_rank_with_the_additive_operator():
+    from server.plugins.steering.recommendation.latent_runtime import LatentRuntime
+
+    runtime = LatentRuntime.__new__(LatentRuntime)
+    runtime.slider_scale = 2.0
+    runtime.steering = st = _steering()
+    seed = st.items[[1, 4, 7]].mean(axis=0)
+    state = st.user_state(seed)
+    beta = 3.7
+    # No slider value: exactly the ELSA scores, nothing moved.
+    ranked = runtime.rank(seed, {}, 0.2, operator="latent-additive", beta=beta)
+    assert np.array_equal(ranked["scores"], ranked["base_scores"])
+    assert np.array_equal(ranked["base_scores"], st.items @ seed)
+    assert ranked["moved_share"] == 0.0 and ranked["cluster_values"] == {}
+    # c1 at +0.6 and c4 at -1 (the controller stores v * 2 on every neuron).
+    adjustments = {"2": 1.2, "3": 1.2, "4": 1.2, "7": -2.0}
+    ranked = runtime.rank(seed, adjustments, 0.2, operator="latent-additive", beta=beta)
+    values = ranked["cluster_values"]
+    assert values == {"c1": pytest.approx(0.6), "c4": pytest.approx(-1.0)}
+    z_new = st.edit_additive_from_cluster_values(state.z, values, beta)
+    assert np.array_equal(ranked["scores"], st.scores(state, z_new))
+    # Disjoint concepts and p_c summing to 1: |z' - z|_1 = beta * sum |v_c|.
+    assert ranked["moved_share"] == pytest.approx(0.5 * beta * 1.6 / state.z.sum())
+    # The default operator is still latent-share, unchanged.
+    share = runtime.rank(seed, adjustments, 0.2)
+    z_share = st.edit_from_cluster_values(state.z, share["cluster_values"], 0.2)
+    assert np.array_equal(share["scores"], st.scores(state, z_share))
+    with pytest.raises(ValueError):
+        runtime.rank(seed, adjustments, 0.2, operator="feature-conditioned")
+
+
+def test_suggestions_preview_with_the_additive_operator():
+    st = _steering()
+    state = st.user_state(st.items[[0, 1, 2]].mean(axis=0))
+    ids = list(st.cluster_map)
+    concepts = ls.concept_matrix(st.item_codes, st.cluster_map)
+    engine = ls.SuggestionEngine(st, ids, ls.concept_ease(concepts.T @ concepts), {c: c for c in ids}, concepts)
+    share = engine.suggest(state, alpha_max=0.5, top_n=5)
+    # The default call is latent-share; beta does not touch it.
+    assert engine.suggest(state, 0.5, top_n=5, operator="latent-share", beta=123.0) == share
+    # beta = 0 is no edit: no movie enters or leaves, so nothing is suggested.
+    assert engine.suggest(state, 0.5, top_n=5, operator="latent-additive", beta=0.0) == []
+    # With beta = alpha_max * m a step away is latent-share's step away, so the
+    # trim chips agree; explore chips still need concept movies to enter.
+    rows = engine.suggest(
+        state, 0.5, top_n=5, operator="latent-additive", beta=0.5 * float(state.z.sum())
+    )
+    trims = [r for r in rows if r["kind"] == "trim"]
+    assert trims and trims == [r for r in share if r["kind"] == "trim"]
+    for row in rows:
+        carriers = concepts[row["entering_item_indices"], ids.index(row["cluster_id"])] > 0
+        if row["kind"] == "explore":
+            assert carriers.sum() >= 2 and carriers[0]
+    with pytest.raises(ValueError):
+        engine.suggest(state, 0.5, operator="latent-additive")  # beta is required
+    with pytest.raises(ValueError):
+        engine.suggest(state, 0.5, operator="latent-perturbation", beta=1.0)
+
+
+# -- the centroid step (latent-centroid, docs/equations.md §13) ---------------------
+
+
+def test_centroids_are_activation_weighted_means_minus_the_catalogue_mean():
+    st = _steering()
+    concepts = ls.concept_matrix(st.item_codes, st.cluster_map)
+    for j, c in enumerate(st.centroid_ids):
+        w = concepts[:, j]
+        if w.sum() <= 0:
+            continue
+        expected = (w @ st.items) / w.sum() - st.items.mean(axis=0)
+        np.testing.assert_allclose(st.centroids[j], expected, rtol=0, atol=1e-12)
+    assert st.centroid_ids == list(st.cluster_map)
+
+
+def test_centroid_edit_decodes_exactly_to_the_step_in_elsa_space():
+    st = _steering()
+    state = st.user_state(st.items[[1, 4, 7]].mean(axis=0))
+    values, beta = {"c1": 0.6, "c4": -1.0}, 2.15
+    z_new = st.edit_centroid_from_cluster_values(state, values, beta)
+    shift = st.centroid_shift(values, beta)
+    j1, j4 = st.centroid_ids.index("c1"), st.centroid_ids.index("c4")
+    np.testing.assert_allclose(shift, beta * (0.6 * st.centroids[j1] - st.centroids[j4]), atol=1e-12)
+    # scores(state, z') = <e_i, h + delta_h>: the preimage through pinv(W_d) is exact (full row rank)
+    np.testing.assert_allclose(st.scores(state, z_new), st.items @ (state.h + shift), rtol=0, atol=1e-10)
+    # the same through the generic dispatch, which needs the state
+    same = st.edit_with_operator(state.z, values, "latent-centroid", beta=beta, state=state)
+    np.testing.assert_allclose(same, z_new, rtol=0, atol=1e-12)
+    with pytest.raises(ValueError):
+        st.edit_with_operator(state.z, values, "latent-centroid", beta=beta)
+    with pytest.raises(ValueError):
+        st.edit_with_operator(state.z, values, "latent-centroid", state=state)
+    # no values, or values below the threshold: no edit
+    np.testing.assert_array_equal(st.edit_centroid_from_cluster_values(state, {}, beta), state.z)
+    np.testing.assert_array_equal(st.edit_centroid_from_cluster_values(state, {"c1": 1e-9}, beta), state.z)
+    # values are clipped to [-1, 1]
+    big = st.edit_centroid_from_cluster_values(state, {"c1": 5.0}, beta)
+    one = st.edit_centroid_from_cluster_values(state, {"c1": 1.0}, beta)
+    np.testing.assert_allclose(big, one, rtol=0, atol=1e-12)
+
+
+def test_centroid_step_is_linear_in_the_values():
+    st = _steering()
+    state = st.user_state(st.items[[0, 2]].mean(axis=0))
+    a = st.centroid_shift({"c1": 0.5}, 1.0)
+    b = st.centroid_shift({"c3": -0.25}, 1.0)
+    both = st.centroid_shift({"c1": 0.5, "c3": -0.25}, 1.0)
+    np.testing.assert_allclose(both, a + b, atol=1e-12)
+    np.testing.assert_allclose(st.centroid_shift({"c1": 0.5}, 3.0), 3.0 * a, atol=1e-12)
+    assert state is not None
+
+
+def test_runtime_rank_with_the_centroid_operator():
+    from server.plugins.steering.recommendation.latent_runtime import LatentRuntime
+
+    runtime = LatentRuntime.__new__(LatentRuntime)
+    runtime.slider_scale = 2.0
+    runtime.steering = st = _steering()
+    seed = st.items[[1, 4, 7]].mean(axis=0)
+    state = st.user_state(seed)
+    beta = 2.15
+    ranked = runtime.rank(seed, {}, 0.2, operator="latent-centroid", beta=beta)
+    assert np.array_equal(ranked["scores"], ranked["base_scores"])
+    assert ranked["moved_share"] == 0.0 and ranked["cluster_values"] == {}
+    adjustments = {"2": 1.2, "3": 1.2, "4": 1.2, "7": -2.0}
+    ranked = runtime.rank(seed, adjustments, 0.2, operator="latent-centroid", beta=beta)
+    values = ranked["cluster_values"]
+    assert values == {"c1": pytest.approx(0.6), "c4": pytest.approx(-1.0)}
+    shift = st.centroid_shift(values, beta)
+    np.testing.assert_allclose(ranked["scores"], st.items @ (seed + shift), rtol=0, atol=1e-10)
+    assert ranked["moved_share"] == pytest.approx(np.linalg.norm(shift) / np.linalg.norm(seed))
+
+
+def test_suggestions_preview_with_the_centroid_operator():
+    st = _steering()
+    state = st.user_state(st.items[[0, 1, 2]].mean(axis=0))
+    ids = list(st.cluster_map)
+    concepts = ls.concept_matrix(st.item_codes, st.cluster_map)
+    engine = ls.SuggestionEngine(st, ids, ls.concept_ease(concepts.T @ concepts), {c: c for c in ids}, concepts)
+    assert engine.suggest(state, 0.5, top_n=5, operator="latent-centroid", beta=0.0) == []
+    rows = engine.suggest(state, 0.5, top_n=5, operator="latent-centroid", beta=2.0)
+    for row in rows:
+        carriers = concepts[row["entering_item_indices"], ids.index(row["cluster_id"])] > 0
+        if row["kind"] == "explore":
+            assert carriers.sum() >= 2 and carriers[0]
+    with pytest.raises(ValueError):
+        engine.suggest(state, 0.5, operator="latent-centroid")  # beta is required
+
+
+def test_encoder_prefixes():
+    qwen = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+    assert ls.encoder_prefixes("Qwen/Qwen3-Embedding-0.6B") == (qwen, "")
+    assert ls.encoder_prefixes("BAAI/bge-small-en-v1.5") == (
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    )
+    assert ls.encoder_prefixes("intfloat/e5-small-v2") == ("query: ", "passage: ")
+    assert ls.encoder_prefixes("sentence-transformers/all-MiniLM-L6-v2") == ("", "")

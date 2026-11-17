@@ -430,6 +430,8 @@ def record_text_steering(
             "segments": resolved.metadata.get("segments", []),
             "cluster_adjustments": resolved.adjustments,
             "composition_mode": composition_mode,
+            # The text map that grounded it (grounded text only).
+            "text_evidence": resolved.metadata.get("text_evidence"),
         },
     )
     query_row = SaeTextSteeringQuery(

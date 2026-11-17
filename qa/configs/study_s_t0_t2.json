@@ -1,0 +1,62 @@
+{
+  "dataset": "ml-32m-filtered",
+  "enable_comparison": true,
+  "comparison_mode": "sequential",
+  "randomize_approach_order": true,
+  "approach_count": 3,
+  "models": [
+    {
+      "id": "s",
+      "name": "Approach A",
+      "base": "elsa",
+      "sae": "TopKSAE-1024",
+      "steering_mode": "sliders",
+      "enabled_modalities": ["sliders", "reset"],
+      "feature_selection_algorithm": "personalized_grouped_topk",
+      "selection_signal_weight": 0.25,
+      "phase_questionnaire_file": "sae_explicit_feedback_approach_questionnaire.html"
+    },
+    {
+      "id": "t0",
+      "name": "Approach B",
+      "base": "elsa",
+      "sae": "TopKSAE-1024",
+      "steering_mode": "both",
+      "enabled_modalities": ["sliders", "text", "reset"],
+      "feature_selection_algorithm": "personalized_grouped_topk",
+      "text_steering_top_k": 6,
+      "text_composition_mode": "replace",
+      "text_evidence": "t0",
+      "selection_signal_weight": 0.25,
+      "phase_questionnaire_file": "sae_explicit_feedback_approach_questionnaire.html"
+    },
+    {
+      "id": "t2",
+      "name": "Approach C",
+      "base": "elsa",
+      "sae": "TopKSAE-1024",
+      "steering_mode": "both",
+      "enabled_modalities": ["sliders", "text", "reset"],
+      "feature_selection_algorithm": "personalized_grouped_topk",
+      "text_steering_top_k": 6,
+      "text_composition_mode": "replace",
+      "text_evidence": "t2",
+      "selection_signal_weight": 0.25,
+      "phase_questionnaire_file": "sae_explicit_feedback_approach_questionnaire.html"
+    }
+  ],
+  "steering_mode": "sliders",
+  "enabled_modalities": ["sliders", "reset"],
+  "feature_selection_algorithm": "personalized_grouped_topk",
+  "selection_signal_weight": 0.25,
+  "interaction_mode": "cumulative",
+  "num_recommendations": 20,
+  "num_iterations": 3,
+  "text_steering": {"composition_mode": "replace", "max_query_chars": 200},
+  "reranking_strategy": "latent-centroid",
+  "show_general_features": false,
+  "skip_participation_details": true,
+  "disable_demographics": true,
+  "time_estimate": "15-20 minutes",
+  "questionnaire_file": "sae_final_questionnaire.html"
+}

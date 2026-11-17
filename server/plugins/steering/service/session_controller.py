@@ -19,6 +19,7 @@ from ..constants import (
     DEFAULT_TOPK_SAE_MODEL_ID,
     TEXT_STEERING_MAX_QUERY_CHARS,
     get_default_models,
+    is_latent_strategy,
 )
 from ..plugin import get_lang, languages
 from ..recommendation.features import select_slider_features
@@ -56,7 +57,7 @@ def _default_config(interaction_mode="cumulative"):
 def _reranking_kwargs(conf, model_cfg):
     """Initial (unsteered) lists must come from the same strategy as the
     steered ones, so the participant's starting point is that strategy's
-    baseline (for latent-share: pure ELSA, no genre bonus)."""
+    baseline (for latent-share and latent-additive: pure ELSA, no genre bonus)."""
     strategy, params = get_reranking_settings(conf, model_cfg)
     return {"reranking_strategy": strategy, "reranking_params": params}
 
@@ -371,7 +372,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
             text_cfg.get("max_query_chars") or TEXT_STEERING_MAX_QUERY_CHARS
         ),
         "previous_text_query": previous_text_query,
-        # Grounded text + steering suggestions belong to the latent-share backend.
-        "text_suggestions_enabled": conf.get("reranking_strategy") == "latent-share",
+        # Grounded text + steering suggestions belong to the latent backend
+        # (latent-share and latent-additive).
+        "text_suggestions_enabled": is_latent_strategy(conf.get("reranking_strategy")),
         "reranking_strategy": conf.get("reranking_strategy", "feature-conditioned"),
     }

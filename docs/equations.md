@@ -44,6 +44,12 @@ This page is the math reference for the SAE Steering plugin. Each modality follo
     `feature-conditioned`, `latent-perturbation`, `constrained-subset`.
 11. [Latent share steering (`latent-share`)](#11-latent-share-steering-latent-share)  
     Concept-share edits of the user's SAE code, grounded text, and steering suggestions.
+12. [Latent additive steering (`latent-additive`)](#12-latent-additive-steering-latent-additive)  
+    The textbook additive edit $z' = z + \beta \sum_c v_c p_c$ of the user's SAE code, decoded like Section 11.
+13. [Latent centroid steering (`latent-centroid`)](#13-latent-centroid-steering-latent-centroid)  
+    A step of the user's ELSA representation along each concept's centroid difference.
+14. [Text evidence T0–T2 (`text_evidence`)](#14-text-evidence-t0t2-text_evidence)  
+    What a phrase is matched against: concept names, + metadata, + reviews of the supporting movies.
 
 ### Reference
 
@@ -657,16 +663,20 @@ The full math for each strategy is in [Section 10](#10-reranking-strategies-rera
 
 ## 10. Reranking strategies (`reranking_strategy` config key)
 
-The study-level config key `reranking_strategy` controls how the three building blocks (CF, genre, SAE) are combined into the final per-item score. Three legal values are enumerated in `constants.py`:
+The study-level config key `reranking_strategy` controls how the three building blocks (CF, genre, SAE) are combined into the final per-item score. Five legal values are enumerated in `constants.py` (comments omitted); this section covers the first three, the two latent strategies are in [Section 11](#11-latent-share-steering-latent-share) and [Section 12](#12-latent-additive-steering-latent-additive):
 
-```52:57:server/plugins/steering/constants.py
+```56:85:server/plugins/steering/constants.py
 DEFAULT_RERANKING_STRATEGY = "feature-conditioned"
 SUPPORTED_RERANKING_STRATEGIES = {
     "feature-conditioned",
     "latent-perturbation",
     "constrained-subset",
+    "latent-share",
+    "latent-additive",
 }
 ```
+
+A value outside this set silently becomes `feature-conditioned` (`normalize_reranking_strategy` in `study_config.py`).
 
 The strategy is captured at approach-run creation (`SaeApproachRun.reranking_strategy`) and threaded through the recommender call:
 
@@ -789,7 +799,7 @@ Source: `recommendation/sae_recommender.py`, the `constrained-subset` branch.
 
 The production system stays on `feature-conditioned` because that is what has been piloted. The other two are available as research toggles and are persisted on every `SaeApproachRun` row so retrospective analysis can match strategy to outcome.
 
-A fourth value, `latent-share`, does not combine the three building blocks at all: it edits the user's SAE code and ranks by ELSA alone. It is described separately in [Section 11](#11-latent-share-steering-latent-share).
+A fourth value, `latent-share`, does not combine the three building blocks at all: it edits the user's SAE code and ranks by ELSA alone. It is described separately in [Section 11](#11-latent-share-steering-latent-share). A fifth value, `latent-additive`, does the same with the plain additive edit of the code ([Section 12](#12-latent-additive-steering-latent-additive)). Both latent strategies need the participant's seed; without one (no elicited movie resolves to an embedding) they fall through to the generic path, which has no branch for them, so the controls have no effect.
 
 ## 11. Latent share steering (`latent-share`)
 
@@ -866,7 +876,7 @@ Grounding does not depend on the participant, so the same phrase always yields t
 
 The term index is built once from `tags.csv` / `movies.csv` and cached as `data/text_index_<dataset>.npz`.
 
-**Dense grounding (optional, `STEERING_TEXT_ENCODER`).** Word phrases can instead go through a sentence encoder (recommended: `BAAI/bge-small-en-v1.5`). Each movie gets a document: "<Title> (<year>). Genres: …. <plot> Tags: <its 20 most frequent tags>." Let $e_i$ be the document's embedding, $\tilde e_i = e_i - \bar e$ its centred version and $q_0$ the mean embedding of the concept labels, the centre of the query side. Four maps from the encoder's space onto the concepts are available (`STEERING_TEXT_MAP`): the fusion (the default) of a document map and a word map, each of which can also be used alone, and the ridge map.
+**Dense grounding (optional, `STEERING_TEXT_ENCODER`).** Word phrases can instead go through a sentence encoder (recommended: `BAAI/bge-small-en-v1.5`). Each movie gets a document: "<Title> (<year>). Genres: …. <plot> Tags: <its 20 most frequent tags>." Let $e_i$ be the document's embedding, $\tilde e_i = e_i - \bar e$ its centred version and $q_0$ the mean embedding of the concept labels, the centre of the query side. Four maps from the encoder's space onto the concepts are available (`STEERING_TEXT_MAP`): the fusion (the default) of a document map and a word map, each of which can also be used alone, and the ridge map. The text evidence variants T0–T2 of the thesis are a fifth option ([Section 14](#14-text-evidence-t0t2-text_evidence)); a study picks one per approach (`text_evidence`).
 
 *Prototype map (`prototype`).* Each concept gets a prototype, the activation-weighted mean of the centred documents, and a phrase scores every concept by cosine:
 
@@ -945,7 +955,7 @@ $$
 
 so $B_{cc} = 0$. This is collaborative filtering over concepts instead of items. The explore score of concept $c$ is $(\pi^{\top} B)_c$, computed over concepts with $\pi_c < 0.02$. $G$ needs one pass over `ratings.csv`; for `ml-32m-filtered` that is $\approx 31$k users and $2.95$M likes in about 3 s. It is cached as `data/concept_gram_<model>_<dataset>.npz` and rebuilt when the cluster ids change.
 
-**Faithfulness filter.** Each candidate is previewed with the operator of [Section 11.2](#112-the-operator-and-the-decoder) at the study's $\alpha_{\max}$: $v_c = +1$ (a full step towards) for explore and $v_c = -1$ (a full step away) for trim. The top-10 before and after are compared, excluding elicited and liked movies. A candidate is shown only if at least two movies **carrying the concept** ($C_{i,c} > 0$) enter the top-10 (explore) or leave it (trim). Without this check, a concept can pass "the list changed" while the movies that enter have nothing to do with its label. At most 4 explore and 2 trim chips are shown. The chip's tooltip previews up to 3 entering movies, those carrying the concept first.
+**Faithfulness filter.** Each candidate is previewed with the operator of [Section 11.2](#112-the-operator-and-the-decoder) at the study's $\alpha_{\max}$: $v_c = +1$ (a full step towards) for explore and $v_c = -1$ (a full step away) for trim. Under `latent-additive` the preview uses the additive edit of [Section 12](#12-latent-additive-steering-latent-additive) at the study's $\beta_{\mathrm{add}}$ instead, so the filter tests the edit the participant will get. The top-10 before and after are compared, excluding elicited and liked movies. A candidate is shown only if at least two movies **carrying the concept** ($C_{i,c} > 0$) enter the top-10 (explore) or leave it (trim). Without this check, a concept can pass "the list changed" while the movies that enter have nothing to do with its label. At most 4 explore and 2 trim chips are shown. The chip's tooltip previews up to 3 entering movies, those carrying the concept first.
 
 Shown chips and clicks are logged as `ui-event`s with `source = "steering-suggestions"`.
 
@@ -977,6 +987,158 @@ Removing is much harder than adding even for the best linear direction in ELSA s
 - Raising with the dense contrast: $+0.05$ to $+0.07$ instead of $+0.40$.
 - Decoding without the reconstruction error: stronger lowering, but with no edit, a *Spider-Man* profile's next page fell from $0.60$ to $0.35$ superhero movies, so the "no edit = ELSA" guarantee would be lost.
 
+## 12. Latent additive steering (`latent-additive`)
+
+`latent-additive` is the textbook latent steering edit (thesis, Eq. 2.11 and 2.12) on the same concept sliders as `latent-share`. Only the edit differs. The user state ([Section 11.1](#111-the-user-as-concept-shares)), the slider values $v_c$, the decoder ([Section 11.2](#112-the-operator-and-the-decoder)), grounded text ([Section 11.3](#113-grounded-text)) and the suggestions ([Section 11.4](#114-steering-suggestions)) are the same, and so are the initial list (pure ELSA) and the gating of grounded text and suggestions (`is_latent_strategy` in `constants.py`).
+
+Source: `ShareSteering.edit_additive_from_cluster_values` in `recommendation/latent_steering.py`, selected by `operator="latent-additive"` in `LatentRuntime.rank` / `LatentRuntime.suggest` (`recommendation/latent_runtime.py`).
+
+### 12.1 The edit
+
+$$
+z' = z + \beta_{\mathrm{add}} \sum_c v_c\, p_c, \qquad v_c \in [-1, 1].
+$$
+
+$p_c$ is the target of [Section 11.2](#112-the-operator-and-the-decoder): the user's own pattern inside the cluster, or the cluster's catalogue-mean pattern if the user has no mass there. It is always taken from the unedited code $z$, is non-negative and sums to $1$ over the cluster's neurons. $\beta_{\mathrm{add}}$ (`latent_additive_beta`) is measured in raw SAE activation units and is the same for every user.
+
+- **Single unit.** For a single-unit concept, $p_c = e_j$, so the edit is exactly $z' = z + \alpha\, e_j$ with $\alpha = \beta_{\mathrm{add}} v_c$ (Eq. 2.11). For `TopKSAE-1024`, 556 of the 668 concepts are single units. Several concepts give Eq. 2.12; the units of a multi-unit concept are weighted by $p_c$.
+- **No normalisation.** The edit has no scaling by the profile mass $m$, no $(1 - A)$ shrink, no caps, no clip and no re-applied TopK. A step towards a concept the user lacks adds active units beyond the $k$ of the code. A step away can push the code below zero: on a concept the user owns once $\beta_{\mathrm{add}} \lvert v_c \rvert$ exceeds the user's activation there, $\sum_{n \in M[c]} z_n$, and on a concept the user lacks immediately, along its prototype. The linear decoder handles both, as for the steps away of `latent-share`.
+- **Superposition.** Clusters are disjoint, so the edit for several concepts, and its score change, is the sum of the single-concept ones, in any order.
+- **Zero code.** Unlike the `latent-share` operator, there is no early return when $m = 0$: the edit still adds $\beta_{\mathrm{add}} v_c p_c$. The reported influence below then divides by $\max(m, 10^{-12})$ and reads *High*. This was not observed: the smallest mass in the sample of [Section 12.5](#125-the-default-value) is $9.8$.
+
+### 12.2 Decoding
+
+Decoding is the same as in [Section 11.2](#112-the-operator-and-the-decoder), with the reconstruction error kept: $h' = h + \sigma\, s\, (z' - z)\, W_{\mathrm{dec}}$. With no edit the list is therefore exactly the ELSA list.
+
+Eq. 2.11 instead decodes the whole edited code, $(D_c \circ D_s)(z')$. The score change $\hat{e}_i^{\top} \sigma s\, (z' - z) W_{\mathrm{dec}}$ is the change a full decode gives under the same rescaling. Only the base differs: ELSA's own $h$ instead of the SAE reconstruction of it. So `latent-additive` applies the textbook *edit*, but not the literal textbook pipeline; [Section 11.5](#115-offline-check) shows that full decoding loses "no edit = ELSA".
+
+### 12.3 Reported influence
+
+`latent_additive_moved_share` is $\tfrac{1}{2}\lVert z' - z \rVert_1 / m$, the same formula as `latent_share_moved_share`, with the same labels: *Low* below $0.05$, *Medium* below $0.15$ and *High* otherwise. It is also reported as `steering_ratio`. Because the clusters are disjoint and each $p_c$ sums to $1$, it has a closed form (up to the float32 rounding of the catalogue prototypes):
+
+$$
+\tfrac{1}{2}\lVert z' - z \rVert_1 / m \;=\; \frac{\beta_{\mathrm{add}} \sum_c \lvert v_c \rvert}{2m}.
+$$
+
+One full slider, in either direction, at the default $\beta_{\mathrm{add}} = 3.7$ therefore reads *Low* only for $m > 37$ and *High* for $m < 12.3$: the label depends on the user's mass. Under `latent-share` a full step away always reports $\alpha_{\max}/2 = 0.10$, whatever the user, and a full step towards reports $\alpha_{\max}(1 - \pi_c)$.
+
+The debug payload carries `latent_additive_beta`, `latent_additive_moved_share` and `latent_additive_cluster_values` in place of the three `latent_share_*` keys. All other keys, including `influence_level`, are the same.
+
+### 12.4 Relation to `latent-share`
+
+With $s_c = \alpha_{\max} v_c$ and $A = \sum_c \max(s_c, 0)$, the operator of [Section 11.2](#112-the-operator-and-the-decoder) is
+
+$$
+z'_{\mathrm{share}} \;=\; (1 - A)\, z + m\, \alpha_{\max} \sum_c v_c\, p_c \;=\; z'_{\mathrm{add}}\big|_{\beta_{\mathrm{add}} = \alpha_{\max} m} - A\, z,
+$$
+
+as long as neither cap binds, i.e. $A \le 0.95$ and $\alpha_{\max} \sum_{v_c < 0} \lvert v_c \rvert \le 1$. Therefore:
+
+- **Steps away only** ($A = 0$): the two edits coincide when $\beta_{\mathrm{add}} = \alpha_{\max} m$. `latent-share` removes a fixed *fraction* of the user's mass, `latent-additive` a fixed *amount* of activation.
+- **Steps towards:** `latent-share` also shrinks the whole profile by $(1 - A)$. It keeps the mass $m$, and a lone step raises the concept's share to $(1 - s_c)\pi_c + s_c$. `latent-additive` adds $\beta_{\mathrm{add}} v_c$ of mass and leaves the rest of the profile in place, so a lone step raises the share to $(\pi_c m + \beta_{\mathrm{add}} v_c) / (m + \beta_{\mathrm{add}} v_c)$.
+- **Caps:** `latent-share` scales the positive steps to $A = 0.95$ and the negative steps to a total of $1$. `latent-additive` has no caps. At $\alpha_{\max} = 0.2$ the negative cap of `latent-share` binds once $\sum_{v_c < 0} \lvert v_c \rvert > 1 / \alpha_{\max} = 5$, for example with six sliders fully down. A "less X" phrase adds $-1$ in total, spread over up to 10 concepts. Beyond that point, the two edits differ even for steps away only.
+
+The runtime clips each concept's accumulated slider value to $[-1, 1]$ ("Slider values" in [Section 11.2](#112-the-operator-and-the-decoder)). In cumulative mode, repeated presses on one concept therefore saturate at $\beta_{\mathrm{add}}$ of activation, just as they saturate at $\alpha_{\max}$ of the mass under `latent-share`.
+
+### 12.5 The default value
+
+`DEFAULT_LATENT_ADDITIVE_BETA = 3.7` $= 0.2 \times 18.5$. The value $18.5$ is the median code mass $m$ of seeds built the way a participant's seed is built. The sample is 2000 dataset users with at least 20 likes (rating $\ge 4$), and each seed is the mean embedding of 5 random liked movies. The spread of $m$ in that sample is $p_{10} = 14.5$, $p_{90} = 26.9$, minimum $9.8$.
+
+For a typical user, a full slider therefore adds or removes as much activation at the concept as `latent-share` does at $\alpha_{\max} = 0.2$ ($\alpha_{\max} m = 3.7$ at the median); a full step away is then the same edit ([Section 12.4](#124-relation-to-latent-share)). The moved share of one full slider is $0.100$ at the median, $0.128$ at $p_{10}$ and $0.069$ at $p_{90}$, all *Medium*. Unlike $\alpha_{\max}$, $\beta_{\mathrm{add}}$ is not rescaled per user. Like $\alpha_{\max}$, it is not on the create-study form: it is set in the study's settings JSON, either at study level or per approach (`models[*].latent_additive_beta`).
+
+**Comparing the operators.** `reranking_strategy` is study-level, so `latent-share` and `latent-additive` cannot be the two approaches of one study; a comparison needs separate studies. In side-by-side mode, the iterations use the active approach's knobs for both columns (`iteration_controller.py`), so a $\beta_{\mathrm{add}}$ set only on the second approach has no effect after the initial list.
+
+---
+
+## 13. Latent centroid steering (`latent-centroid`)
+
+`latent-centroid` keeps everything of `latent-share` ([Section 11](#11-latent-share-steering-latent-share)): the concept sliders and their values $v_c \in [-1, 1]$, the user state, grounded text, the suggestions and the gating (`is_latent_strategy`). Only the step differs. It does not move mass between the SAE units of a concept; it moves the user's ELSA representation towards the movies that *activate* the concept.
+
+Source: `ShareSteering.centroids`, `ShareSteering.centroid_shift` and `ShareSteering.edit_centroid_from_cluster_values` in `recommendation/latent_steering.py`, selected by `operator="latent-centroid"` in `LatentRuntime.rank` / `LatentRuntime.suggest`. The knob is `latent_centroid_beta` (study level or `models[*].latent_centroid_beta`), default `DEFAULT_LATENT_CENTROID_BETA = 2.15`.
+
+### 13.1 The step
+
+For every concept $c$, with $C_{ic}$ the concept activation of movie $i$ ([Section 1.1](#11-cluster-to-neuron-expansion)) and $\hat e_i$ its unit-norm ELSA embedding,
+
+$$
+\delta_c \;=\; \frac{\sum_i C_{ic}\, \hat e_i}{\sum_i C_{ic}} \;-\; \frac{1}{n}\sum_i \hat e_i ,
+\qquad
+h' \;=\; h + \beta_{\mathrm{cent}} \sum_c v_c\, \delta_c .
+$$
+
+$\delta_c$ is the activation-weighted centroid of the movies that activate the concept, minus the catalogue mean: a difference in means, computed once for all 668 concepts (`ShareSteering.centroids`, concepts × $d$). The step is the same direction for every user and linear in the values, so several sliders add up exactly, and $v = 0$ leaves $h$ unchanged.
+
+**Why.** The concept labels were written from the movies that activate a unit ([`llm_labels`]). A step through the decoder raises other movies: over the 668 concepts, the 20 movies a decoder step raises most share a median of 0.10 of the 20 most activating movies, and they are markedly more popular; the centroid step shares 0.60 (thesis repo, `bench-taste/out/concept_effects.txt`). At equal disruption of the page the centroid step also moves the list further towards or away from held-out tagged movies than the operator, with the same slider values from the concepts' texts (`bench-taste/out/e8_bge-small-en-v1.5_fresh.txt`, decision D10). The step is the recommender form of difference-in-means steering (CAA, persona vectors) and of concept-activation-vector critiquing, with the examples chosen by the SAE instead of by hand.
+
+### 13.2 As an edit of the code, and the decoding
+
+The decoder $W_{\mathrm{dec}}$ ($d_s \times d$, $d_s = 1024 > d = 512$) has full row rank, so every $\delta_h$ is the decoding of some code change. The runtime uses the minimum-norm one,
+
+$$
+u \;=\; \frac{\delta_h\, W_{\mathrm{dec}}^{+}}{\sigma\, s}, \qquad z' = z + u, \qquad h' = h + \sigma\, s\, (z' - z)\, W_{\mathrm{dec}} = h + \delta_h ,
+$$
+
+with $W_{\mathrm{dec}}^{+}$ the pseudo-inverse (computed once) and $\sigma, s$ the user's standardisation and decoder scale of [Section 11.2](#112-the-operator-and-the-decoder). The decoding with the reconstruction error kept is therefore unchanged, `scores(state, z')` ranks by $\langle \hat e_i, h + \delta_h \rangle$, and no edit gives exactly the ELSA list. The check `max |u W_dec - delta| = 5e-16` is in `bench-taste/out/calibrate_centroid.txt`.
+
+### 13.3 Reported influence
+
+`latent_centroid_moved_share` is $\lVert \delta_h \rVert / \lVert h \rVert$, the relative size of the step in ELSA space; it is also `steering_ratio`. The L1 size of $u$ is not reported: the minimum-norm code edit spreads over all 1,024 units, and its L1 norm (about $2.4\, m$ for one full slider) says nothing about the list. The labels *Low* / *Medium* / *High* use thresholds of their own for this operator, $0.30$ and $0.90$ (`LATENT_INFLUENCE_THRESHOLDS`): for a typical seed of 5 movies ($\lVert h \rVert = 0.47$) one full slider on the median concept gives $0.57$ and a quarter slider $0.14$, so a quarter slider reads *Low*, one full slider *Medium* and two full sliders *High*, as under `latent-share`, where a full step away reports $0.10$.
+
+### 13.4 The default value
+
+$\beta_{\mathrm{cent}} = 2.15$ makes one full slider replace on average the same share of the top-20 page as `latent-share` at $\alpha_{\max} = 0.2$: $0.49$ against $0.50$ on the slider chapter's offline protocol (300 dataset users, seeds of 5 random likes, the 16 shown concepts moved one at a time; `bench-taste/calibrate_centroid.py`). At that value the page stays about as close to the user's taste ($0.735$ against $0.745$ of the unedited page's mean cosine), the replaced share no longer grows with the profile mass (correlation $+0.08$ against $+0.44$), a full step away replaces more ($0.59$ against $0.44$), and a quarter step replaces $0.21$ against $0.15$ with $9\,\%$ dead moves against $6\,\%$. The spread of the replaced share over moves is somewhat larger (CV $0.45$ against $0.38$), because $\lVert \delta_c \rVert$ differs between concepts (median $0.12$, from $0.09$ to $0.38$ between the 10th and 90th percentile).
+
+**What is given up.** The reading of a slider as a *share* of the profile (Knots to Knobs) and the user's own within-concept pattern $p_c$: the step is a catalogue-wide direction. The concepts, their names and the sliders are the same.
+
+## 14. Text evidence T0–T2 (`text_evidence`)
+
+The thesis (Chapter 6, sections tx-request and tx-evidence) compares *what* a phrase is matched against. Each concept $c$ gets evidence from up to five sources $a$, and the variants add them up:
+
+| Variant | Sources |
+| --- | --- |
+| `t0` | text: the concept's own "label: description" |
+| `t1` | text, genres, plot, tags |
+| `t2` | text, genres, plot, tags, reviews |
+
+Source: `EvidenceConceptMap` in `recommendation/latent_steering.py`, loaded by `LatentRuntime` (`recommendation/latent_runtime.py`). The artifact is built offline in the thesis repo (`bench-taste/build_text_evidence.py` → `embed_text_evidence.py` → `build_evidence_map.py`); the app only reads it.
+
+### 14.1 Supporting movies and records
+
+The **supporting movies** $I_c$ of concept $c$ are the 20 movies with the largest positive activation $C_{ic}$ among the movies that have every source: genres (not "(no genres listed)"), a plot (`plots.csv`), at least one user tag (`tags.csv`) and at least 5 reviews in MovieLens Tag Genome 2021. A concept gets fewer than 20 if fewer qualify. The same movies serve T1 and T2, so T2 differs from T1 only by the reviews. Each supporting movie has one record per source:
+
+- genres: "Genres: " + its genres;
+- plot: the plot;
+- tags: "Tags: " + its 20 most frequent tags (all users; `tags_even` uses only even-numbered users, for the benchmark's held-out tag check);
+- reviews: at most 10 distinct reviews, ranked by `sha1("<movieId>:<line>")` (reproducible), each cut to 2,000 characters. The record's embedding is the mean of the reviews' unit embeddings.
+
+Records and the concept texts are embedded on the encoder's document side; phrases and concept labels on the query side (`encoder_prefixes`).
+
+### 14.2 Prototypes and the score
+
+For a source $a \ne$ text, with $e_{i,a}$ movie $i$'s record embedding and $\tilde e_{i,a}$ the same centred on its mean over all supporting movies that have the record,
+
+$$
+p_{c,a} = \frac{\sum_{i \in I_c} C_{ic}\, \tilde e_{i,a}}{\sum_{i \in I_c} C_{ic}} ,
+$$
+
+over the supporting movies that have the record ($\mathrm{has}_{c,a}$ is true if there is any). For the text, $p_{c,\mathrm{text}}$ is the concept text's embedding centred on its mean over the 668 concepts. A phrase $q$ is centred on $q_0$, the mean query-side embedding of the concept labels, and compared with every prototype:
+
+$$
+\tilde q = \frac{\mathrm{enc}(q) - q_0}{\lVert \mathrm{enc}(q) - q_0 \rVert}, \qquad
+z_{c,a}(q) = \frac{\cos(\tilde q, p_{c,a}) - m_a}{s_a}, \qquad
+s_c(q) = \sum_{a \in \text{variant}} z_{c,a}(q),
+$$
+
+where $m_a, s_a$ are the mean and standard deviation of the cosines over the concepts with $\mathrm{has}_{c,a}$, and $z_{c,a} = 0$ for the others. Standardising per source puts the sources on one scale, so none wins by the spread of its cosines. The score does not depend on the phrase's sign: "more X" and "less X" rank the concepts the same way. As for every dense map, a phrase's slider step is then split over the 3 ("more") or 10 ("less") best concepts in proportion to $s_c$ ([Section 11.3](#113-grounded-text)).
+
+**Evidence.** The participant sees the 3 supporting movies with the largest $C_{ic}$ of the best-scoring concept: the movies whose records the concept's prototype averages.
+
+### 14.3 The artifact and the configuration
+
+One file per encoder, `server/plugins/steering/data/text_map_<model>_<dataset>_<encoder>_evidence.npz` (the text map cache prefix + `_evidence`): `prototypes` (6 sources × 668 × $d$, rows not normalised), `has`, `query_mean` ($q_0$), `supporting` / `supporting_weight` (668 × 20 catalogue rows and $C_{ic}$, padded with −1 / 0), `item_ids`, `cluster_ids`, `encoder` and `stats_json`. The runtime refuses an artifact whose `encoder` differs from `STEERING_TEXT_ENCODER` or whose `cluster_ids` differ from the semantic clusters, and names `bench-taste/build_evidence_map.py` when the file is missing. For `BAAI/bge-small-en-v1.5` it holds 50,687 reviews of 5,098 supporting movies (Tag Genome 2021 has 2,624,608); 661 of the 668 concepts have 20 supporting movies, the smallest has 6.
+
+The kind is the config key `text_evidence` ∈ {`fusion`, `prototype`, `ridge`, `words`, `t0`, `t1`, `t2`}, per approach (`models[*].text_evidence`), else study level, else the server's `STEERING_TEXT_MAP`, else `fusion` (`normalize_text_evidence` in `study_config.py`). The runtime keeps one grounder per kind, so approaches of one study can use different kinds; they share the tag index and the encoder. The kind of every grounded prompt is logged in the `text-steering-parsed` event (`text_evidence`). `GET /sae_steering/text-evidence-stats?kind=t2` returns the artifact's stats with `kind`, `sources` and `available`; the create page shows them under the "Text evidence" select.
+
 ---
 
 ## Appendix: What is configurable
@@ -997,8 +1159,11 @@ Every numeric constant in the formulas above is either a **config key** (researc
 | $\lambda$ (like weight for seed) | `selection_signal_weight` | `0.5` (or `0.25` with sliders/toggles/hybrid) | per-approach (study-level fallback) | `active_model` → `conf` |
 | $K$ (`like_cap`) | — | `10` | **hardcoded** at the call site | `iteration_controller.py` |
 | SAE checkpoint | `sae` | `DEFAULT_TOPK_SAE_MODEL_ID` | per-approach | `active_model` |
-| Reranking strategy | `reranking_strategy` ∈ {`feature-conditioned`, `latent-perturbation`, `constrained-subset`, `latent-share`} | `feature-conditioned` | study-level | `conf` |
+| Reranking strategy | `reranking_strategy` ∈ {`feature-conditioned`, `latent-perturbation`, `constrained-subset`, `latent-share`, `latent-additive`, `latent-centroid`} | `feature-conditioned` | study-level | `conf` |
 | $\alpha_{\max}$ (latent share) | `latent_share_alpha_max` | `0.20` | study-level (or per-approach via `models[*].latent_share_alpha_max`) | `conf` |
+| $\beta_{\mathrm{add}}$ (latent additive) | `latent_additive_beta` | `3.7` | study-level (or per-approach via `models[*].latent_additive_beta`) | `active_model` → `conf` |
+| $\beta_{\mathrm{cent}}$ (latent centroid) | `latent_centroid_beta` | `2.15` | study-level (or per-approach via `models[*].latent_centroid_beta`) | `active_model` → `conf` |
+| Text map / text evidence (grounded text) | `text_evidence` ∈ {`fusion`, `prototype`, `ridge`, `words`, `t0`, `t1`, `t2`} | `STEERING_TEXT_MAP`, else `fusion` | per-approach (study-level fallback) | `active_model` → `conf` |
 | Step caps $0.95$ (towards) / $1.0$ (away), text concepts 3 ("more") / 10 ("less"), explore threshold $\pi_c < 0.02$, like threshold $4.0$, EASE $\lambda$ factor $0.5$, text `min_df` $3$ / title cutoff $0.75$, suggestions 4 explore + 2 trim, $\ge 2$ concept movies in the top-10 | `MAX_TOTAL_RAISE`, `MAX_TOTAL_LOWER`, `TEXT_RAISE_CONCEPTS`, `TEXT_LOWER_CONCEPTS`, `POSITIVE_RATING`, … | as shown | **hardcoded** | `recommendation/latent_steering.py` |
 | $\alpha$ (latent perturbation) | `latent_perturbation_alpha` | `0.30` | study-level (or per-approach via `models[*].latent_perturbation_alpha`) | `conf` |
 | $\tau$ (constrained subset) | `constrained_subset_tau` | `0.25` | study-level (or per-approach via `models[*].constrained_subset_tau`) | `conf` |

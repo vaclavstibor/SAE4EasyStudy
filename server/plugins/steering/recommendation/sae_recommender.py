@@ -23,9 +23,13 @@ try:
     )
     from ..constants import (
         DEFAULT_CONSTRAINED_SUBSET_TAU,
+        DEFAULT_LATENT_ADDITIVE_BETA,
+        DEFAULT_LATENT_CENTROID_BETA,
+        LATENT_INFLUENCE_THRESHOLDS,
         DEFAULT_LATENT_PERTURBATION_ALPHA,
         DEFAULT_LATENT_SHARE_ALPHA_MAX,
         DEFAULT_RERANKING_STRATEGY,
+        LATENT_STRATEGIES,
         SUPPORTED_RERANKING_STRATEGIES,
     )
 except ImportError:
@@ -37,9 +41,11 @@ except ImportError:
     )
     from server.plugins.steering.constants import (
         DEFAULT_CONSTRAINED_SUBSET_TAU,
+        DEFAULT_LATENT_ADDITIVE_BETA,
         DEFAULT_LATENT_PERTURBATION_ALPHA,
         DEFAULT_LATENT_SHARE_ALPHA_MAX,
         DEFAULT_RERANKING_STRATEGY,
+        LATENT_STRATEGIES,
         SUPPORTED_RERANKING_STRATEGIES,
     )
 
@@ -380,7 +386,7 @@ class SAERecommender:
         reranking_params: Optional[Dict[str, float]] = None,
         **_kwargs,
     ) -> Union[List[Dict], Dict]:
-        """Rank items using one of three reranking strategies.
+        """Rank items using one of the reranking strategies.
 
         All strategies start from the same three building blocks:
 
@@ -408,6 +414,18 @@ class SAERecommender:
           surviving subset by base CF + genre. Hard guarantee: every
           item in the output **satisfies** the user's positive cluster
           intent (subject to the threshold τ).
+
+        The two latent strategies do not combine the building blocks: with a
+        seed they edit the user's SAE code and rank by ELSA alone
+        (``_latent_recommendations``; without a seed they fall through to
+        the generic path below):
+
+        - ``latent-share``: concept-share steps scaled by the profile mass
+          (docs/equations.md §11).
+        - ``latent-additive``: the plain additive edit z' = z + β·Σ v·p
+          (docs/equations.md §12).
+        - ``latent-centroid``: the centroid step h' = h + β·Σ v·δ_c, expressed
+          as the code edit that decodes to it (docs/equations.md §13).
         """
         self.load()
 
@@ -423,8 +441,8 @@ class SAERecommender:
 
         exclude_set = set(exclude_items or [])
         allowed_set = set(allowed_ids) if allowed_ids is not None else set(self.item_ids)
-        if strategy == "latent-share" and seed_embedding is not None:
-            return self._latent_share_recommendations(
+        if strategy in LATENT_STRATEGIES and seed_embedding is not None:
+            return self._latent_recommendations(
                 feature_adjustments,
                 n_items=n_items,
                 exclude_set=exclude_set,
@@ -434,6 +452,12 @@ class SAERecommender:
                     params.get("latent_share_alpha_max", DEFAULT_LATENT_SHARE_ALPHA_MAX)
                 ),
                 return_debug=bool(_kwargs.get("return_debug", False)),
+                operator=strategy,
+                beta=float(
+                    params.get("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA)
+                    if strategy == "latent-centroid"
+                    else params.get("latent_additive_beta", DEFAULT_LATENT_ADDITIVE_BETA)
+                ),
             )
         device = self.item_features.device
         n_items_total = self.item_features.shape[0]
@@ -693,7 +717,7 @@ class SAERecommender:
             },
         }
 
-    def _latent_share_recommendations(
+    def _latent_recommendations(
         self,
         feature_adjustments: Dict[int, float],
         *,
@@ -703,14 +727,20 @@ class SAERecommender:
         seed_embedding: np.ndarray,
         alpha_max: float,
         return_debug: bool,
+        operator: str = "latent-share",
+        beta: float = DEFAULT_LATENT_ADDITIVE_BETA,
     ) -> Union[List[Dict], Dict]:
-        """``latent-share`` strategy: edit concept shares of the user's SAE code,
-        decode with the reconstruction error kept, rank by ELSA scores only
-        (docs/equations.md §11)."""
+        """The latent strategies: edit the user's SAE code with the operator,
+        decode with the reconstruction error kept, rank by ELSA scores only.
+        ``latent-share`` edits concept shares at alpha_max (docs/equations.md
+        §11); ``latent-additive`` adds beta * v * p (docs/equations.md §12);
+        ``latent-centroid`` moves h by beta * v * delta_c (docs/equations.md §13)."""
         from .latent_runtime import get_latent_runtime
 
         runtime = get_latent_runtime(self, self.model_id or DEFAULT_TOPK_SAE_MODEL_ID)
-        ranked = runtime.rank(seed_embedding, feature_adjustments, alpha_max)
+        ranked = runtime.rank(
+            seed_embedding, feature_adjustments, alpha_max, operator=operator, beta=beta
+        )
         base = torch.tensor(ranked["base_scores"], dtype=torch.float32)
         scores = torch.tensor(ranked["scores"], dtype=torch.float32)
         valid = torch.tensor(
@@ -744,17 +774,26 @@ class SAERecommender:
             top_k=5,
         )
         moved = ranked["moved_share"]
-        if moved < 0.05:
+        # Debug keys name the operator's own knob, so a latent-share payload
+        # keeps exactly its historical keys.
+        if operator == "latent-additive":
+            prefix, knob_name, knob_value = "latent_additive", "beta", beta
+        elif operator == "latent-centroid":
+            prefix, knob_name, knob_value = "latent_centroid", "beta", beta
+        else:
+            prefix, knob_name, knob_value = "latent_share", "alpha_max", alpha_max
+        low, medium = LATENT_INFLUENCE_THRESHOLDS.get(operator, (0.05, 0.15))
+        if moved < low:
             influence = "Low impact"
-        elif moved < 0.15:
+        elif moved < medium:
             influence = "Medium impact"
         else:
             influence = "High impact"
         return {
             "results": results,
             "debug": {
-                "blend_strategy": "latent-share",
-                "reranking_strategy": "latent-share",
+                "blend_strategy": operator,
+                "reranking_strategy": operator,
                 "cf_weight": 1.0,
                 "genre_weight": 0.0,
                 "prior_tiebreak_weight": 0.0,
@@ -762,9 +801,9 @@ class SAERecommender:
                 "steering_clamp": 0.0,
                 "steering_ratio": round(moved, 4),
                 "influence_level": influence,
-                "latent_share_alpha_max": round(alpha_max, 4),
-                "latent_share_moved_share": round(moved, 4),
-                "latent_share_cluster_values": {
+                f"{prefix}_{knob_name}": round(knob_value, 4),
+                f"{prefix}_moved_share": round(moved, 4),
+                f"{prefix}_cluster_values": {
                     c: round(v, 4) for c, v in ranked["cluster_values"].items()
                 },
                 "latent_perturbation_alpha": None,

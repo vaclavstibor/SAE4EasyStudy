@@ -217,3 +217,175 @@ def test_constrained_subset_strategy_falls_back_when_no_survivors():
 
     assert len(results["results"]) == 3  # nothing was filtered out
     assert results["debug"]["reranking_strategy"] == "constrained-subset"
+
+
+# Latent strategies: routing to the latent runtime (equations.md §11 and §12).
+
+
+class _StubLatentRuntime:
+    """Records the rank call; scores move item 103 to the top."""
+
+    def __init__(self):
+        self.calls = []
+
+    def rank(self, seed, neuron_adjustments, alpha_max, *, operator="latent-share", beta=None):
+        self.calls.append(
+            {"adjustments": dict(neuron_adjustments), "alpha_max": alpha_max, "operator": operator, "beta": beta}
+        )
+        return {
+            "base_scores": np.array([0.9, 0.5, 0.1]),
+            "scores": np.array([0.9, 0.5, 1.2]),
+            "cluster_values": {"cluster_7": 1.0},
+            "moved_share": 0.1,
+        }
+
+
+def _latent_route(monkeypatch, strategy, params):
+    stub = _StubLatentRuntime()
+    monkeypatch.setattr(
+        "server.plugins.steering.recommendation.latent_runtime.get_latent_runtime",
+        lambda *_args, **_kwargs: stub,
+    )
+    recommender = _recommender_with_decoder()
+    payload = recommender.get_recommendations(
+        feature_adjustments={0: 2.0},
+        n_items=3,
+        exclude_items=[],
+        allowed_ids={101, 102, 103},
+        seed_embedding=np.array([1.0, 0.0], dtype=np.float32),
+        reranking_strategy=strategy,
+        reranking_params=params,
+        return_debug=True,
+    )
+    return payload, stub.calls
+
+
+def test_latent_additive_routes_to_the_latent_runtime_with_its_beta(monkeypatch):
+    payload, calls = _latent_route(
+        monkeypatch,
+        " LATENT-ADDITIVE ",
+        {"latent_share_alpha_max": 0.2, "latent_additive_beta": 5.5},
+    )
+    assert calls == [
+        {"adjustments": {0: 2.0}, "alpha_max": 0.2, "operator": "latent-additive", "beta": 5.5}
+    ]
+    assert [r["movie_id"] for r in payload["results"]] == [103, 101, 102]
+    debug = payload["debug"]
+    assert debug["reranking_strategy"] == "latent-additive"
+    assert debug["blend_strategy"] == "latent-additive"
+    assert debug["latent_additive_beta"] == 5.5
+    assert debug["latent_additive_moved_share"] == 0.1
+    assert debug["latent_additive_cluster_values"] == {"cluster_7": 1.0}
+    assert not [key for key in debug if key.startswith("latent_share_")]
+    # The generic keys the service logs are still there.
+    assert debug["influence_level"] == "Medium impact"
+    assert debug["steering_ratio"] == 0.1
+    assert debug["adaptive_gamma"] == 0.0 and debug["steering_clamp"] == 0.0
+
+
+def test_latent_additive_beta_defaults_to_the_constant(monkeypatch):
+    from server.plugins.steering.constants import DEFAULT_LATENT_ADDITIVE_BETA
+
+    payload, calls = _latent_route(monkeypatch, "latent-additive", None)
+    assert calls[0]["beta"] == DEFAULT_LATENT_ADDITIVE_BETA == 3.7
+    assert payload["debug"]["latent_additive_beta"] == 3.7
+
+
+def test_latent_share_debug_payload_keeps_its_keys(monkeypatch):
+    payload, calls = _latent_route(monkeypatch, "latent-share", {"latent_share_alpha_max": 0.3})
+    assert calls[0]["operator"] == "latent-share" and calls[0]["alpha_max"] == 0.3
+    assert list(payload["debug"]) == [
+        "blend_strategy",
+        "reranking_strategy",
+        "cf_weight",
+        "genre_weight",
+        "prior_tiebreak_weight",
+        "adaptive_gamma",
+        "steering_clamp",
+        "steering_ratio",
+        "influence_level",
+        "latent_share_alpha_max",
+        "latent_share_moved_share",
+        "latent_share_cluster_values",
+        "latent_perturbation_alpha",
+        "constrained_subset_tau",
+        "constrained_subset_survivors",
+        "top_up",
+        "top_down",
+    ]
+    assert payload["debug"]["reranking_strategy"] == "latent-share"
+    assert payload["debug"]["latent_share_alpha_max"] == 0.3
+
+
+def test_latent_additive_without_a_seed_skips_the_latent_runtime(monkeypatch):
+    stub = _StubLatentRuntime()
+    monkeypatch.setattr(
+        "server.plugins.steering.recommendation.latent_runtime.get_latent_runtime",
+        lambda *_args, **_kwargs: stub,
+    )
+    payload = _recommender_with_decoder().get_recommendations(
+        feature_adjustments={0: 1.0},
+        n_items=3,
+        allowed_ids={101, 102, 103},
+        seed_embedding=None,
+        reranking_strategy="latent-additive",
+        return_debug=True,
+    )
+    # Same as latent-share: the generic path, which has no latent branch.
+    assert stub.calls == []
+    assert payload["debug"]["reranking_strategy"] == "latent-additive"
+
+
+# Latent strategies: config normalisation and gating.
+
+
+def test_latent_additive_config_is_accepted_with_its_beta_knob():
+    from server.plugins.steering.study_config import (
+        get_reranking_settings,
+        normalize_reranking_strategy,
+        normalize_study_config,
+    )
+
+    for raw in ("latent-additive", "LATENT-ADDITIVE ", " Latent-Additive"):
+        assert normalize_reranking_strategy(raw) == "latent-additive"
+    conf = normalize_study_config(
+        {
+            "reranking_strategy": "LATENT-ADDITIVE ",
+            "models": [
+                {"id": "a", "latent_additive_beta": 5.0},
+                {"id": "b"},
+            ],
+        }
+    )
+    assert conf["reranking_strategy"] == "latent-additive"
+    assert conf["models"][0]["latent_additive_beta"] == 5.0  # survives normalisation
+    strategy, params = get_reranking_settings(conf, conf["models"][1])
+    assert strategy == "latent-additive"
+    assert params["latent_additive_beta"] == 3.7
+    # The other knobs are unchanged.
+    assert params["latent_share_alpha_max"] == 0.2
+    assert params["latent_perturbation_alpha"] == 0.3
+    assert params["constrained_subset_tau"] == 0.25
+    # Approach level wins over study level, which wins over the constant.
+    conf["latent_additive_beta"] = 4.2
+    assert get_reranking_settings(conf, conf["models"][0])[1]["latent_additive_beta"] == 5.0
+    assert get_reranking_settings(conf, conf["models"][1])[1]["latent_additive_beta"] == 4.2
+
+
+def test_both_latent_strategies_enable_grounded_text_and_suggestions():
+    from server.plugins.steering.constants import (
+        LATENT_STRATEGIES,
+        SUPPORTED_RERANKING_STRATEGIES,
+        is_latent_strategy,
+    )
+    from server.plugins.steering.modalities.text_grounded import is_grounded
+
+    assert LATENT_STRATEGIES == {"latent-share", "latent-additive", "latent-centroid"}
+    assert LATENT_STRATEGIES <= SUPPORTED_RERANKING_STRATEGIES
+    for strategy in ("latent-share", "latent-additive", "latent-centroid", " Latent-Additive "):
+        assert is_latent_strategy(strategy)
+        assert is_grounded({"reranking_strategy": strategy})
+    for strategy in ("feature-conditioned", "latent-perturbation", "constrained-subset", None, ""):
+        assert not is_latent_strategy(strategy)
+        assert not is_grounded({"reranking_strategy": strategy})
+    assert not is_grounded(None)

@@ -13,6 +13,7 @@ from ...constants import (
     DEFAULT_TOPK_SAE_MODEL_ID,
     SUPPORTED_TEXT_COMPOSITION_MODES,
     TEXT_STEERING_MAX_QUERY_CHARS,
+    is_latent_strategy,
 )
 from ...modalities.registry import get_modality_strategy
 from ...plugin import bp
@@ -176,14 +177,16 @@ def parse_text_steering():
 
 @bp.route("/steering-suggestions", methods=["POST"])
 def steering_suggestions():
-    """Personalised steering suggestions for the text box (latent-share only).
+    """Personalised steering suggestions for the text box (latent backend:
+    latent-share, latent-additive and latent-centroid).
 
     Built from the participant's current profile (elicitation + likes): concepts
     to explore (EASE over SAE concepts) and dominant concepts to trim, each kept
-    only if it visibly changes the top-N. See docs/equations.md §11.4."""
+    only if it visibly changes the top-N, previewed with the strategy's own
+    operator. See docs/equations.md §11.4 and §12."""
     try:
         conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
-        if conf.get("reranking_strategy") != "latent-share":
+        if not is_latent_strategy(conf.get("reranking_strategy")):
             return jsonify({"status": "disabled", "suggestions": []})
         seed = session.get("elsa_seed")
         if not seed:
@@ -194,11 +197,21 @@ def steering_suggestions():
         data = request.get_json(silent=True) or {}
         active_model = get_active_model_config(conf)
         model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-        _, params = get_reranking_settings(conf, active_model)
+        strategy, params = get_reranking_settings(conf, active_model)
         runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
         exclude = [int(m) for m in session.get("elicitation_selected_movies", [])]
         exclude += [int(m) for m in data.get("liked_movies", []) if m is not None]
-        rows = runtime.suggest(seed, params["latent_share_alpha_max"], exclude_movie_ids=exclude)
+        # latent-share keeps its original call; the other operators preview with their own edit.
+        operator = (
+            {"operator": strategy, "beta": params["latent_additive_beta"]}
+            if strategy == "latent-additive"
+            else {"operator": strategy, "beta": params["latent_centroid_beta"]}
+            if strategy == "latent-centroid"
+            else {}
+        )
+        rows = runtime.suggest(
+            seed, params["latent_share_alpha_max"], exclude_movie_ids=exclude, **operator
+        )
         participation_id = session.get("participation_id")
         if participation_id:
             audit.record_event(

@@ -214,6 +214,8 @@
                                 <option value="latent-perturbation">Latent perturbation (perturb seed; pure CF rank)</option>
                                 <option value="constrained-subset">Constrained subset (hard τ-filter, CF rank inside)</option>
                                 <option value="latent-share">Latent share (Knots-to-Knobs concept shares; grounded text + suggestions)</option>
+                                <option value="latent-additive">Latent additive (textbook z' = z + β·v·p edit of the SAE code; grounded text + suggestions)</option>
+                                <option value="latent-centroid">Latent centroid (step of the user's ELSA representation towards a concept's centroid; grounded text + suggestions)</option>
                             </select>
                             <div class="form-text">
                                 How SAE feature steering is combined with the base recommender. See <code>docs/equations.md §10</code>.
@@ -221,6 +223,8 @@
                                 <strong>Latent perturbation</strong> decodes the SAE adjustment vector back to embedding space and adds α·direction to the user seed; ranking is pure CF on the rotated seed.
                                 <strong>Constrained subset</strong> keeps only items whose SAE score ≥ τ × max-positive-SAE, then ranks the survivors by base CF (falls back to base ranking if no item satisfies the constraint).
                                 <strong>Latent share</strong> edits the user's SAE code as concept shares (a slider moves up to α<sub>max</sub> of the profile towards a concept or away from it), decodes the edit back through the SAE and ELSA and ranks by ELSA only — no genre bonus, gain or clamp. Text prompts are grounded in the movies they describe and personalised steering suggestions are shown (<code>docs/equations.md §11</code>).
+                                <strong>Latent additive</strong> is the textbook latent steering edit: a slider adds β·v of activation to the concept's units of the user's SAE code (β is the same for every user — no rescaling by the profile, no caps), decodes the edit like latent share and ranks by ELSA only, with the same grounded text and suggestions (<code>docs/equations.md §12</code>).
+                                <strong>Latent centroid</strong> moves the user's ELSA representation by β·v times the concept's centroid step (the activation-weighted mean of its movies minus the catalogue mean; β = 2.15 by default, the same for every user) and ranks by ELSA only, with the same grounded text and suggestions (<code>docs/equations.md §13</code>).
                             </div>
                         </div>
                         <div class="col-md-6">
@@ -230,6 +234,23 @@
                                 <option value="reset">Reset each iteration</option>
                             </select>
                             <div class="form-text">Whether per-iteration steering signals (slider / toggle / text adjustments <em>and</em> liked-movie weighting of the ELSA seed) persist across iterations within an approach. In <strong>Reset</strong> mode every iteration starts from the original preference-elicitation profile; the audit database still records each iteration's actions. Reset between approaches is automatic in both modes.</div>
+                        </div>
+                    </div>
+                    <div class="row g-3 mt-1">
+                        <div class="col-md-6">
+                            <label for="text-evidence" class="form-label">Text evidence</label>
+                            <select class="form-select" id="text-evidence" onchange="refreshTextEvidenceInfo()">
+                                <option value="" selected>Server default (STEERING_TEXT_MAP, else fusion)</option>
+                                <option value="fusion">Fusion (catalogue documents + tag words)</option>
+                                <option value="t0">T0: concept names</option>
+                                <option value="t1">T1: names + genres, plot, tags</option>
+                                <option value="t2">T2: T1 + reviews</option>
+                            </select>
+                            <div class="form-text">
+                                What a text prompt is matched against when the latent strategies ground text (<code>docs/equations.md §14</code>); each approach can override it.
+                                <strong>T0</strong>: concept names and descriptions only. <strong>T1</strong>: + genres, plot and tags of each concept's supporting movies. <strong>T2</strong>: + their reviews (Tag Genome 2021). <strong>Fusion</strong>: documents and tag words of the whole catalogue.
+                            </div>
+                            <div class="form-text text-evidence-info" data-text-evidence-kind=""></div>
                         </div>
                     </div>
                     <div class="row g-3 mt-1">
@@ -441,6 +462,63 @@
             return 'none';
         }
 
+        const TEXT_EVIDENCE_OPTIONS = [
+            ['', 'Server default'],
+            ['fusion', 'Fusion (catalogue documents + tag words)'],
+            ['t0', 'T0: concept names'],
+            ['t1', 'T1: names + genres, plot, tags'],
+            ['t2', 'T2: T1 + reviews'],
+        ];
+        const textEvidenceStats = {};
+
+        function formatCount(n) {
+            return Number(n || 0).toLocaleString('en-US');
+        }
+
+        function describeTextEvidence(info) {
+            if (!info) return 'Loading…';
+            const evidence = ['t0', 't1', 't2'].includes(info.kind);
+            const name = evidence ? info.kind.toUpperCase() : info.kind.charAt(0).toUpperCase() + info.kind.slice(1);
+            if (!evidence) {
+                return info.available
+                    ? `${name}: built from the whole catalogue on the first request (encoder ${info.encoder}).`
+                    : `${name}: ${info.message || ''}`;
+            }
+            if (!info.available) return `${name}: not available on this server. ${info.message || ''}`;
+            const concepts = `${formatCount(info.concepts_with_20)} of ${formatCount(info.n_concepts)} concepts have 20 supporting movies (min ${info.min_supporting})`;
+            if (info.kind === 't0') {
+                return `T0: the names and descriptions of ${formatCount(info.n_concepts)} concepts (encoder ${info.encoder}).`;
+            }
+            if (info.kind === 't1') {
+                return `T1: genres, plot and tags of ${formatCount(info.n_supporting_movies)} supporting movies; ${concepts}.`;
+            }
+            return `T2: ${formatCount(info.n_reviews_used)} reviews of ${formatCount(info.n_supporting_movies)} supporting movies (Tag Genome 2021 has ${formatCount(info.n_reviews_corpus)} reviews); ${concepts}.`;
+        }
+
+        async function fetchTextEvidence(kind, modelId) {
+            const key = `${kind}|${modelId}`;
+            if (!(key in textEvidenceStats)) {
+                textEvidenceStats[key] = fetch(`{{ url_for("sae_steering.text_evidence_stats") }}?${new URLSearchParams({ kind, model_id: modelId })}`)
+                    .then(resp => resp.json())
+                    .catch(() => ({ kind: kind || 'fusion', available: false, message: 'Could not load the stats.' }));
+            }
+            return textEvidenceStats[key];
+        }
+
+        // The info line under each "Text evidence" select; an approach on "Study setting" shows the study's kind.
+        function refreshTextEvidenceInfo() {
+            const studyKind = document.getElementById('text-evidence')?.value || '';
+            document.querySelectorAll('.text-evidence-info').forEach(el => {
+                const approach = el.dataset.approach !== undefined ? approaches[+el.dataset.approach] : null;
+                const kind = (approach?.text_evidence || '') || studyKind;
+                const modelId = approach?.sae || preferredTopKModelId();
+                el.textContent = describeTextEvidence(null);
+                fetchTextEvidence(kind, modelId).then(info => {
+                    el.textContent = describeTextEvidence(info);
+                });
+            });
+        }
+
         function createApproach(index) {
             const mode = defaultSteeringMode(index);
             return {
@@ -453,6 +531,7 @@
                 feature_selection_algorithm: 'personalized_grouped_topk',
                 text_steering_top_k: 6,
                 text_composition_mode: 'replace',
+                text_evidence: '',
                 example_selection_top_k: 6,
                 use_selected_movies_as_examples: false,
                 example_selection_weight: 0.65,
@@ -596,6 +675,16 @@
                                 </select>
                                 <div class="form-text">How iteration N+1 combines with iteration N. Default is "replace".</div>
                             </div>
+                            <div class="col-md-12">
+                                <label class="form-label">Text evidence</label>
+                                <select class="form-select"
+                                    onchange="updateApproachField(${index}, 'text_evidence', this.value); refreshTextEvidenceInfo()">
+                                    ${TEXT_EVIDENCE_OPTIONS.map(([value, label]) => `
+                                        <option value="${value}" ${(approach.text_evidence || '') === value ? 'selected' : ''}>${value ? label : 'Study setting'}</option>
+                                    `).join('')}
+                                </select>
+                                <div class="form-text text-evidence-info" data-text-evidence-kind="${approach.text_evidence || ''}" data-approach="${index}"></div>
+                            </div>
                         </div>
                     </div>
                     <div class="form-check form-switch backend-behavior-panel">
@@ -630,6 +719,7 @@
                     </div>
                 </div>
             `).join('');
+            refreshTextEvidenceInfo();
         }
 
         function updateApproachField(index, field, value) {
@@ -892,6 +982,7 @@
                     feature_selection_algorithm: normalized.feature_selection_algorithm,
                     text_steering_top_k: normalized.text_steering_top_k || 6,
                     text_composition_mode: normalized.text_composition_mode || 'replace',
+                    text_evidence: normalized.text_evidence || undefined,
                     example_selection_top_k: normalized.example_selection_top_k || 6,
                     use_selected_movies_as_examples: !!normalized.use_selected_movies_as_examples,
                     example_selection_weight: normalized.example_selection_weight ?? 0.65,
@@ -917,6 +1008,7 @@
                 num_iterations: parseInt(document.getElementById('num-iterations').value, 10),
                 text_steering: { max_query_chars: 200 },
                 reranking_strategy: document.getElementById('reranking-strategy')?.value || 'feature-conditioned',
+                text_evidence: document.getElementById('text-evidence')?.value || undefined,
                 enabled_modalities: models[0]?.enabled_modalities || deriveEnabledModalities(models[0]?.steering_mode || 'sliders'),
                 selection_signal_weight: models[0]?.selection_signal_weight ?? defaultSelectionSignalWeight(models[0]?.steering_mode || 'sliders'),
                 show_general_features: false,
