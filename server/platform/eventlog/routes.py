@@ -186,6 +186,9 @@ def init_app(app) -> None:
     app.register_blueprint(bp)
     app.jinja_env.globals["eventlog_snippet"] = eventlog_snippet
     app.config.setdefault("EVENT_OUTBOX_PATH", str(outbox.default_path()))
+    from . import scheduler
+
+    scheduler.start()  # no-op unless BACKUP_INTERVAL_MINUTES is set
     try:  # leftovers of a previous run (crash, DB outage) are restored at startup
         with app.app_context():
             stats = replay_outbox()

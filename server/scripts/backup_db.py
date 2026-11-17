@@ -40,6 +40,7 @@ import datetime
 import gzip
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -119,8 +120,22 @@ def _copy_sqlite(url: str, dest: Path) -> None:
             src = repo_candidate
         else:
             raise BackupError(f"SQLite database not found at {src}")
-    with open(src, "rb") as fsrc, gzip.open(dest, "wb") as gz:
-        shutil.copyfileobj(fsrc, gz)
+    # A plain file copy would miss committed data that still sits in the -wal file (the app
+    # runs SQLite in WAL mode). The backup API takes a consistent snapshot of a live database.
+    snapshot = dest.with_name(dest.name + ".tmp")
+    source = sqlite3.connect(str(src), timeout=30)
+    target = sqlite3.connect(str(snapshot))
+    try:
+        with target:
+            source.backup(target)
+    finally:
+        target.close()
+        source.close()
+    try:
+        with open(snapshot, "rb") as fsnap, gzip.open(dest, "wb") as gz:
+            shutil.copyfileobj(fsnap, gz)
+    finally:
+        snapshot.unlink()
 
 
 def create_backup_now() -> Path:

@@ -23,6 +23,7 @@ from server.platform.eventlog import routes as eventlog_routes
 from server.platform.eventlog.sqlite import install_sqlite_pragmas
 from server.platform.persistence.base_models import User
 from server.platform.persistence.db import csrf, db, resolve_database_url, sess
+from server.platform.persistence.sessions import configure_sessions
 from server.platform.runtime.plugin_registry import load_canonical_plugin_contracts
 
 try:
@@ -84,8 +85,8 @@ def create_app() -> flask.Flask:
         "pool_recycle": 1800,
     }
     app.config["SESSION_COOKIE_NAME"] = os.environ.get("SESSION_COOKIE_NAME", "something")
-    app.config["SESSION_TYPE"] = "sqlalchemy"
-    app.config["SESSION_SQLALCHEMY"] = db
+    session_db_url = configure_sessions(app, db, db_url)  # own database, see sessions.py
+    print(f"[startup] sessions database: {session_db_url.split(':', 1)[0]}", flush=True)
 
     db.init_app(app)
     sess.init_app(app)

@@ -23,6 +23,9 @@ def make_app(tmp_path, name="test.sqlite", settings=None):
     app = Flask("minimal")
     app.config.update(
         SQLALCHEMY_DATABASE_URI="sqlite:///%s" % (tmp_path / name),
+        # when the full app was created in the same process, the global metadata also holds
+        # the Flask-Session table, which is bound to the "sessions" database
+        SQLALCHEMY_BINDS={"sessions": "sqlite://"},
         SECRET_KEY="k",
         TESTING=True,
     )
