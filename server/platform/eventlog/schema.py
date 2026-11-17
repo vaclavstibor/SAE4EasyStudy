@@ -87,6 +87,11 @@ def register(
     return etype
 
 
+def unregister(name: str) -> None:
+    """Remove a type (used by tests that register throw-away types)."""
+    _REGISTRY.pop(name, None)
+
+
 def get(name: str) -> Optional[EventType]:
     return _REGISTRY.get(name)
 

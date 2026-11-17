@@ -12,19 +12,11 @@ from pathlib import Path
 import pytest
 from flask_wtf.csrf import generate_csrf
 
-from server.platform.eventlog import F, outbox, register, replay_outbox
+from server.platform.eventlog import outbox, replay_outbox
 from server.platform.eventlog import routes as eventlog_routes
 from server.platform.eventlog.models import StudyEvent
 from server.platform.persistence.db import db
 from tests._minimal_app import add_participation, make_app
-
-register(
-    "ui.click.test",
-    [F("control", "str")],
-    description="test",
-    source="client",
-)
-
 
 def test_client_queue_in_node():
     if shutil.which("node") is None:

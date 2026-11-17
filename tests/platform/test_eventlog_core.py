@@ -16,6 +16,7 @@ from server.platform.eventlog import (
     ingest,
     ingest_or_outbox,
     outbox,
+    schema,
     register,
     replay_outbox,
     stage,
@@ -25,13 +26,19 @@ from server.platform.eventlog.models import StudyEvent
 from server.platform.persistence.db import db
 from tests._minimal_app import add_participation, make_app
 
-register(
-    "t.demo",
-    [F("n", "int"), F("note", "str", required=False, free_text=True)],
-    description="test event",
-    source="both",
-)
-register("t.server", [F("x", "num")], description="server only test event", source="server")
+@pytest.fixture(autouse=True)
+def _test_types():
+    """Throw-away event types; removed afterwards so they do not leak into the dictionary."""
+    register(
+        "t.demo",
+        [F("n", "int"), F("note", "str", required=False, free_text=True)],
+        description="test event",
+        source="both",
+    )
+    register("t.server", [F("x", "num")], description="server only test event", source="server")
+    yield
+    schema.unregister("t.demo")
+    schema.unregister("t.server")
 
 
 @pytest.fixture()

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable, Dict, Optional
 
 from flask import Blueprint, jsonify, request, session
+from flask_login import current_user, login_required
 from flask_wtf.csrf import validate_csrf
 from markupsafe import Markup
 from wtforms import ValidationError
@@ -160,6 +161,33 @@ def ingest_events():
         ),
         status,
     )
+
+
+@bp.route("/admin/export/<guid>")
+@login_required
+def admin_export(guid):
+    """Versioned export of one study. Anonymised by default; ``raw=1`` (admin only) keeps
+    participant identifiers and must stay outside git; ``free_text=1`` includes free text
+    in an anonymised export and is meant for use after a privacy review."""
+    from flask import Response
+
+    from . import export
+
+    raw = request.args.get("raw") == "1"
+    if raw and not getattr(current_user, "admin", False):
+        return jsonify({"error": "the raw export is for administrators"}), 403
+    try:
+        files = export.build_export(
+            guid,
+            anonymise=not raw,
+            include_free_text=request.args.get("free_text") == "1",
+        )
+    except LookupError:
+        return jsonify({"error": "study not found"}), 404
+    name = "study_%s_%s_export_v%d.zip" % (guid, "raw" if raw else "anon", export.EXPORT_VERSION)
+    response = Response(export.zip_bytes(files), mimetype="application/zip")
+    response.headers["Content-Disposition"] = "attachment; filename=%s" % name
+    return response
 
 
 csrf.exempt(ingest_events)  # token is checked above (header or body), beacons cannot send headers
