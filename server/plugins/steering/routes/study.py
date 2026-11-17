@@ -250,6 +250,7 @@ def show_features():
     session["iteration"] = 1
     session["cumulative_adjustments"] = {}
     session["feature_adjustments"] = {}
+    session["user_touched_features"] = []
     session["boosted_liked_ids"] = []
     session["current_phase"] = 0
     session["phase_data"] = {}
@@ -287,6 +288,8 @@ def _do_advance_phase(next_phase_idx):
     session["iteration"] = 1
     session["cumulative_adjustments"] = {}
     session["feature_adjustments"] = {}
+    # A-3: concepts touched in the previous approach must not carry over.
+    session["user_touched_features"] = []
     session["boosted_liked_ids"] = []
     session["iteration_preferences_approved"] = False
     session["iteration_locked_final"] = False
