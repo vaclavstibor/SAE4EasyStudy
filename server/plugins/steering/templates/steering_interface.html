@@ -396,6 +396,29 @@
             border-color: var(--model-a-color);
             background: linear-gradient(135deg, #e7f1ff 0%, #f8f9fa 100%);
         }
+        /* Text-only mode: the sliders show what the text set and cannot be moved (A-8). */
+        .slider-readonly-note {
+            font-size: 0.85em;
+            color: #475569;
+            background: #f1f5f9;
+            border-left: 3px solid #94a3b8;
+            border-radius: 4px;
+            padding: 6px 10px;
+            margin-bottom: 10px;
+        }
+        .slider-card.slider-readonly {
+            cursor: default;
+            background-image: none;
+            border-style: dashed;
+        }
+        .slider-card.slider-readonly .slider-control {
+            opacity: 0.75;
+            cursor: not-allowed;
+        }
+        .slider-card.slider-readonly .slider-control::-webkit-slider-thumb { cursor: not-allowed; background: #6c757d; }
+        .slider-card.slider-readonly .slider-control::-moz-range-thumb { cursor: not-allowed; background: #6c757d; }
+        .slider-card.slider-readonly.active-boost { background: #d4edda; }
+        .slider-card.slider-readonly.active-suppress { background: #f8d7da; }
         /* Feature Sliders */
         .sliders-section {
             margin-bottom: 20px;
@@ -1079,8 +1102,14 @@
             <p class="steering-instructions">
                 This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.
             </p>
+            {% elif steering_mode == 'text' %}
+            <p class="steering-instructions" id="steering-instructions-text">
+                Describe in the box below what you want more or less of in your next recommendations, then apply it.
+                The sliders show the values your text set. You cannot move them yourself: to change a value, rephrase
+                your request and apply it again. Then click Get Recommendations.
+            </p>
             {% else %}
-            <p class="steering-instructions">
+            <p class="steering-instructions" id="steering-instructions-sliders">
                 Below, you can modify the features of your recommendations. Use the controls to increase or decrease
                 the presence of particular movie types in your next recommendation iteration.
                 Double-click any feature card to easily reset its value. You can also search for additional features using the field below.
@@ -1119,8 +1148,12 @@
             {% endif %}
 
             <!-- Feature Sliders -->
-            {% if steering_mode != 'text' and steering_mode != 'none' %}
+            {% if steering_mode != 'none' %}
+            {% set read_only_sliders = (steering_mode == 'text') %}
             <div class="sliders-section" id="sliders-section">
+                {% if read_only_sliders %}
+                <div class="slider-readonly-note" id="slider-readonly-note">Set by your text; rephrase to change.</div>
+                {% endif %}
                 {% if 'reset' in enabled_modalities %}
                 <div class="d-flex flex-wrap gap-2 mb-3">
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="reset-all-btn">
@@ -1130,7 +1163,7 @@
                 {% endif %}
                 <div class="sliders-grid" id="sliders-container">
                     {% for feature in features %}
-                    <div class="slider-card" id="slider-card-{{ feature.id }}" title="{{ feature.description }}">
+                    <div class="slider-card{% if read_only_sliders %} slider-readonly{% endif %}" id="slider-card-{{ feature.id }}" title="{{ feature.description }}">
                         <div class="slider-label" title="{{ feature.description }}">{{ feature.label }}</div>
                         <div class="slider-description-snippet">{{ feature.description }}</div>
                         {% if steering_mode == 'toggles' %}
@@ -1154,10 +1187,12 @@
                             class="slider-control"
                             id="slider-{{ feature.id }}"
                             data-feature-id="{{ feature.id }}"
+                            aria-label="{{ feature.label }}"
                             min="0"
                             max="400"
                             step="10"
                             value="200"
+                            {% if read_only_sliders %}disabled aria-readonly="true"{% endif %}
                         >
                         {% endif %}
                         {% if steering_mode != 'toggles' %}
@@ -1168,7 +1203,8 @@
                     {% endfor %}
                 </div>
 
-                <!-- Feature Search -->
+                <!-- Feature Search (not in text-only mode: nothing to add by hand) -->
+                {% if not read_only_sliders %}
                 <div class="feature-search-container" style="margin-top: 14px;">
                     <div style="display:flex; align-items:center; gap:8px;">
                         <input type="text" id="feature-search-input" class="form-control form-control-sm"
@@ -1181,6 +1217,7 @@
                     </div>
                     <div id="feature-search-results" class="sliders-grid" style="margin-top:8px;"></div>
                 </div>
+                {% endif %}
             </div>
             {% endif %}
             
@@ -1230,6 +1267,7 @@
             interactionMode: '{{ interaction_mode|default("cumulative") }}',
             maxIterations: {{ max_iterations|default(3) }},
             steeringMode: '{{ steering_mode|default("sliders") }}',
+            readOnlySliders: {{ 'true' if steering_mode == 'text' else 'false' }},
             enabledModalities: {{ enabled_modalities | tojson }},
             toggleDefaultWeight: {{ toggle_default_weight|default(0.65) }}
         };
@@ -1492,7 +1530,7 @@
             });
 
             const card = document.getElementById(`slider-card-${featureId}`);
-            if (card) {
+            if (card && !CONFIG.readOnlySliders) {
                 if (card.dataset.boundDblclick !== '1') {
                     card.dataset.boundDblclick = '1';
                     card.addEventListener('dblclick', () => {
@@ -1575,6 +1613,46 @@
             return isToggleMode() ? '' : `<div class="slider-value" id="slider-value-${featureId}">${displayValue}</div>`;
         }
 
+        // The range input of a slider card. In text-only mode it is disabled: the sliders
+        // show the values the text set and the participant corrects by rephrasing (A-8).
+        // Pure; unit-tested in tests/plugins/steering.
+        function sliderControlHtml(featureId, sliderVal, readOnly, label) {
+            const aria = String(label || `Feature ${featureId}`).replace(/"/g, '&quot;');
+            return `<input type="range" class="slider-control" id="slider-${featureId}"
+                           data-feature-id="${featureId}" aria-label="${aria}"
+                           min="0" max="${SLIDER_MAX}" step="10" value="${sliderVal}"${readOnly ? ' disabled aria-readonly="true"' : ''}>`;
+        }
+
+        // A-18: what a new text request does to the values the previous one set.
+        // ``previous``: {featureId: value} set by earlier text; ``adjustments``: the
+        // server's composed values for this request (already on the 0.05 grid; snapped
+        // again here so what is shown is what acts). Returns the values to set and the
+        // features the previous text set that this one no longer asks for (back to 0).
+        // Pure; unit-tested in tests/plugins/steering.
+        function planTextUpdate(previous, adjustments) {
+            const set = {};
+            for (const [fid, weight] of Object.entries(adjustments || {})) {
+                const v = snapAdjustmentValue(Number(weight));
+                if (Math.abs(v) > 0.001) set[String(fid)] = v;
+            }
+            const clear = Object.keys(previous || {}).filter(fid => !(fid in set));
+            return { set, clear };
+        }
+
+        // Read-only grid: concepts that still act but are not among the newly shown ones
+        // stay on screen, so the grid shows exactly the values that act. Pure; unit-tested.
+        function carriedOverFeatures(features, savedValues, readOnly, labelMap, descMap) {
+            if (!readOnly) return [];
+            const shown = new Set((features || []).map(f => String(f.id)));
+            return Object.entries(savedValues || {})
+                .filter(([fid, v]) => !shown.has(String(fid)) && Math.abs(Number(v)) > 0.001)
+                .map(([fid]) => ({
+                    id: String(fid),
+                    label: (labelMap || {})[fid] || `Feature ${fid}`,
+                    description: (descMap || {})[fid] || '',
+                }));
+        }
+
         const TEXT_SUGGESTIONS_ENABLED = {{ 'true' if text_suggestions_enabled else 'false' }};
 
         async function loadSteeringSuggestions() {
@@ -1635,6 +1713,7 @@
 
         // Text typed but not applied yet (A-19). Pure; unit-tested in tests/plugins/steering.
         let appliedTextQuery = '';   // the text last parsed by the server
+        let textSetValues = {};      // {featureId: value} the text set and that still act
         function pendingTextToApply(inputValue, appliedQuery) {
             const query = String(inputValue || '').trim();
             return query && query !== appliedQuery ? query : '';
@@ -1669,10 +1748,18 @@
                 if (!response.ok) {
                     throw new Error(data.message || `HTTP ${response.status}`);
                 }
-                Object.entries(data.adjustments || {}).forEach(([featureId, weight]) => {
-                    featureAdjustments[String(featureId)] = weight;
-                    syncSlider(String(featureId), weight);
+                // A-18: the new request replaces what the previous one set (the server composes
+                // by the study's mode; "replace" returns this request's values only).
+                const plan = planTextUpdate(textSetValues, data.adjustments);
+                plan.clear.forEach(fid => {
+                    featureAdjustments[fid] = 0;
+                    syncSlider(fid, 0);
                 });
+                Object.entries(plan.set).forEach(([featureId, weight]) => {
+                    featureAdjustments[featureId] = weight;
+                    syncSlider(featureId, weight);
+                });
+                textSetValues = Object.assign({}, plan.set);
                 if (TEXT_SUGGESTIONS_ENABLED && document.getElementById('sliders-container')) {
                     // Grounded text moves the same concept sliders; concepts that are
                     // not on screen yet get a slider so the participant can refine them.
@@ -1680,6 +1767,7 @@
                     injectTextSliders(Object.entries(data.adjustments || {}).map(([fid, weight]) => {
                         const f = byId[fid] || {};
                         featureLabelMap[fid] = f.label || featureLabelMap[fid] || fid;
+                        featureDescMap[fid] = f.description || featureDescMap[fid] || '';
                         return {
                             neuron_id: fid,
                             weight,
@@ -1735,6 +1823,7 @@
         }
 
         async function resetAllControls() {
+            textSetValues = {};
             Object.keys(featureAdjustments).forEach(featureId => {
                 featureAdjustments[featureId] = 0;
                 sentAdjustments[featureId] = 0;
@@ -1891,7 +1980,7 @@
                         renderRecommendations('recs-single', data.recommendations);
                     }
 
-                    if (data.updated_features && CONFIG.steeringMode !== 'text') {
+                    if (data.updated_features && document.getElementById('sliders-container')) {
                         rebuildSliderGrid(data.updated_features);
                     }
 
@@ -2207,6 +2296,10 @@
                 savedValues[k] = v;
             }
 
+            // Text-only mode: concepts that still act stay on screen next to the new ones.
+            features = features.concat(
+                carriedOverFeatures(features, savedValues, CONFIG.readOnlySliders, featureLabelMap, featureDescMap));
+
             // Determine which feature IDs currently exist
             const existingIds = new Set();
             container.querySelectorAll('.slider-card').forEach(el => {
@@ -2233,11 +2326,10 @@
                 const descSnippet = desc.length > 80 ? desc.substring(0, 80) + '…' : desc;
                 const controlHtml = isToggleMode()
                     ? toggleControlsHtml(fid)
-                    : `<input type="range" class="slider-control" id="slider-${fid}"
-                               data-feature-id="${fid}" min="0" max="${SLIDER_MAX}" step="10" value="${sliderVal}">`;
+                    : sliderControlHtml(fid, sliderVal, CONFIG.readOnlySliders, f.label);
 
                 return `
-                    <div class="slider-card${boostCls}${isNew ? ' slider-new' : ''} ${sectionClass}"
+                    <div class="slider-card${boostCls}${isNew ? ' slider-new' : ''} ${sectionClass}${CONFIG.readOnlySliders ? ' slider-readonly' : ''}"
                          id="slider-card-${fid}"
                          title="${desc}">
                         <div class="slider-label" title="${desc}">${f.label || 'Neuron N' + fid}</div>
@@ -2313,11 +2405,10 @@
                 const descSnippet = (f.description || '').substring(0, 120);
                 const controlHtml = isToggleMode()
                     ? toggleControlsHtml(nid)
-                    : `<input type="range" class="slider-control" id="slider-${nid}"
-                               data-feature-id="${nid}" min="0" max="${SLIDER_MAX}" step="10" value="${sliderVal}">`;
+                    : sliderControlHtml(nid, sliderVal, CONFIG.readOnlySliders, f.label);
 
                 const html = `
-                    <div class="slider-card text-injected${boostClass}" id="slider-card-${nid}"
+                    <div class="slider-card text-injected${boostClass}${CONFIG.readOnlySliders ? ' slider-readonly' : ''}" id="slider-card-${nid}"
                          title="${(f.description || '').replace(/"/g, '&quot;')}">
                         <div class="slider-label" title="${(f.description || '').replace(/"/g, '&quot;')}">${arrow} ${f.label}</div>
                         <div class="slider-description-snippet">${descSnippet}</div>
@@ -2455,7 +2546,7 @@
                         const icon = inGrid ? '' : ' <span style="font-size:0.8em;opacity:0.5;">↩</span>';
                         html += `<span class="activity-tag ${cls}" ${action}>
                             ${arrow} ${s.label} ${valStr}${icon}
-                            <span class="activity-tag-close" onclick="event.stopPropagation(); resetActivitySlider('${s.fid}')">&times;</span>
+                            ${CONFIG.readOnlySliders ? '' : `<span class="activity-tag-close" onclick="event.stopPropagation(); resetActivitySlider('${s.fid}')">&times;</span>`}
                         </span>`;
                     }
                     html += `</div></div>`;
@@ -2484,6 +2575,7 @@
 
         function restoreSliderFromHistory(fid, label, description, movieCount, value) {
             fid = String(fid);
+            if (CONFIG.readOnlySliders) { showToast('Rephrase your text to change this.'); return; }
             const existing = document.getElementById(`slider-card-${fid}`);
             if (existing) {
                 editActivitySlider(fid);
@@ -2500,8 +2592,7 @@
             const descSnippet = desc.length > 80 ? desc.substring(0, 80) + '…' : desc;
             const controlHtml = isToggleMode()
                 ? toggleControlsHtml(fid)
-                : `<input type="range" class="slider-control" id="slider-${fid}"
-                           data-feature-id="${fid}" min="0" max="${SLIDER_MAX}" step="10" value="${sliderVal}">`;
+                : sliderControlHtml(fid, sliderVal, CONFIG.readOnlySliders, label);
 
             const html = `
                 <div class="slider-card${boostCls} role-activated slider-new"
@@ -2532,6 +2623,7 @@
         }
 
         function resetActivitySlider(fid) {
+            if (CONFIG.readOnlySliders) { showToast('Rephrase your text to change this.'); return; }
             syncSlider(fid, 0);
             featureAdjustments[fid] = 0;
             renderActivityHistory();
