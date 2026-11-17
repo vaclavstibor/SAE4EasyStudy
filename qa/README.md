@@ -70,6 +70,21 @@ Useful options:
 | `--show-resolution-gate` | Keep the "minimum screen resolution" overlay in narrow shots. |
 | `--timeout 300` | Seconds for slow server steps (model load, first recommendations). |
 
+## Check the event log (full walk)
+
+`--check-events` downloads the anonymised event export after the walk (admin login from
+`QA_ADMIN_EMAIL` / `QA_ADMIN_PASSWORD`) and asserts per-type counts: one `study-started`,
+`approach-started`/`approach-complete`/questionnaires per approach, a `recommendations-shown` per
+approach x iteration, `ui.click`, `net.request` ~ `net.response`, `page.lifecycle`, no
+`client.error`, a gap-free `seq`, unique `event_id`, nothing replayed, completeness `true`.
+`--two-tabs` opens a second tab on the first steering page and clicks in both at once. Problems
+show up as issues in `console.json`. Use it on a full walk (not with `--approaches 1`):
+
+```bash
+./server/.venv39/bin/python qa/walkthrough.py --base-url http://localhost:5055 \
+  --config qa/configs/study_s_t0_t2.json --check-events --two-tabs
+```
+
 ## What it does
 
 1. Admin (only without `--join-url`): logs in, screenshots the create form, posts

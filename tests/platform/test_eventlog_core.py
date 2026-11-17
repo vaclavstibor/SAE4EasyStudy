@@ -268,3 +268,21 @@ def test_sqlite_wal_and_busy_timeout(app):
     mode = db.session.execute(db.text("PRAGMA journal_mode")).scalar()
     timeout = db.session.execute(db.text("PRAGMA busy_timeout")).scalar()
     assert mode == "wal" and int(timeout) >= 5000
+
+
+def test_new_tables_compile_for_postgres_without_a_server():
+    """Postgres must work too: the DDL of the new tables compiles for that dialect."""
+    from sqlalchemy.dialects import postgresql
+    from sqlalchemy.schema import CreateIndex, CreateTable
+
+    import server.plugins.steering.persistence.models  # noqa: F401  (SaeOrderSlot)
+
+    for name in ("study_event", "study_event_counter", "study_completeness", "sae_order_slot"):
+        table = db.metadata.tables[name]
+        ddl = str(CreateTable(table).compile(dialect=postgresql.dialect()))
+        assert "CREATE TABLE %s" % name in ddl
+        assert "AUTOINCREMENT" not in ddl.upper() or name == "study_event"
+        for index in table.indexes:
+            str(CreateIndex(index).compile(dialect=postgresql.dialect()))
+    ddl = str(CreateTable(db.metadata.tables["study_event"]).compile(dialect=postgresql.dialect()))
+    assert "BIGSERIAL" in ddl and "uq_study_event_pid_eid" in ddl

@@ -1,0 +1,62 @@
+"""Assertions on the anonymised event export of a QA walkthrough (pure, no browser).
+
+``walkthrough.py --check-events`` downloads ``/eventlog/admin/export/<guid>`` after the
+walk and calls ``check_export``; ``tests/platform/test_qa_event_export_check.py`` runs the
+same function on a synthetic export, so the rules are tested without the Mac.
+"""
+
+import csv
+import io
+import json
+import zipfile
+from collections import Counter
+
+
+def check_export(zip_bytes, *, approaches, iterations, approach_questionnaires=True, final_questionnaire=True):
+    """Return ``(counts_by_type, problems)`` for a one-participant export."""
+    zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
+    manifest = json.loads(zf.read("manifest.json"))
+    events = [json.loads(line) for line in zf.read("events.jsonl").decode().splitlines() if line]
+    counts = Counter(e["type"] for e in events)
+    problems = []
+
+    def expect(name, ok, detail=""):
+        if not ok:
+            problems.append("%s %s" % (name, detail))
+
+    expect("export version", manifest.get("export_version") == 1, str(manifest.get("export_version")))
+    expect("anonymised", manifest.get("anonymised") is True)
+    expect("study-started", counts["study-started"] == 1, "got %d" % counts["study-started"])
+    expect("elicitation-completed", counts["elicitation-completed"] == 1)
+    expect("approach-started", counts["approach-started"] == approaches, "got %d" % counts["approach-started"])
+    expect("approach-complete", counts["approach-complete"] == approaches, "got %d" % counts["approach-complete"])
+    expect(
+        "recommendations-shown",
+        counts["recommendations-shown"] >= approaches * iterations,
+        "got %d, need >= %d" % (counts["recommendations-shown"], approaches * iterations),
+    )
+    if approach_questionnaires:
+        expect("approach-questionnaire", counts["approach-questionnaire"] == approaches)
+    if final_questionnaire:
+        expect("final-questionnaire", counts["final-questionnaire"] == 1)
+    expect("study-complete", counts["study-complete"] == 1)
+    expect("completeness-checked", counts["completeness-checked"] == 1)
+    expect("ui.click", counts["ui.click"] > 0, "no control clicks were recorded")
+    expect("page.lifecycle", counts["page.lifecycle"] > 0)
+    expect("net.request", counts["net.request"] > 0)
+    expect("net.request/response", abs(counts["net.request"] - counts["net.response"]) <= 3,
+           "%d requests vs %d responses" % (counts["net.request"], counts["net.response"]))
+    expect("client.error", counts["client.error"] == 0, "browser errors were logged")
+    by_participant = {}
+    for e in events:
+        by_participant.setdefault(e["participant_code"], []).append(e)
+    for code, evs in by_participant.items():
+        seqs = sorted(e["seq"] for e in evs)
+        expect("seq gap-free", seqs == list(range(1, len(seqs) + 1)), "participant %s" % code)
+        ids = [e["event_id"] for e in evs]
+        expect("event_id unique", len(ids) == len(set(ids)), "participant %s" % code)
+    expect("outbox", not any(e["replayed"] for e in events), "some events came through the outbox")
+    rows = list(csv.DictReader(io.StringIO(zf.read("participants.csv").decode())))
+    expect("participants", len(rows) >= 1)
+    expect("complete", all(r["complete"] == "true" for r in rows), "completeness verdict is not true")
+    return dict(counts), problems

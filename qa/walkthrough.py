@@ -419,9 +419,26 @@ class Walkthrough:
             with self.step("elicitation"):
                 self.elicitation(page)
 
+            if self.args.two_tabs:
+                with self.step("two tabs"):
+                    self.two_tabs(context, page)
+
             self.walk_pages(page)
         finally:
             context.close()
+
+    def two_tabs(self, context, page):
+        """Second tab on the same participation; both tabs click movie cards at once."""
+        page.wait_for_selector(".movie-card")
+        other = context.new_page()
+        other.set_default_timeout(self.args.action_timeout * 1000)
+        other.goto(page.url, wait_until="domcontentloaded", timeout=self.slow_ms)
+        other.wait_for_selector(".movie-card")
+        for i in range(3):
+            page.locator(".movie-card").nth(i).click()
+            other.locator(".movie-card").nth(i + 3).click()
+        page.wait_for_timeout(2500)  # let both queues flush
+        other.close()
 
     def elicitation(self, page):
         n = self.args.movies
@@ -698,6 +715,43 @@ class Walkthrough:
             with page.expect_navigation(timeout=self.slow_ms):
                 page.click("#questionnaireSubmit")
 
+    # ------------------------------------------------------------- event log
+
+    def check_events(self, browser, join_url):
+        """Download the anonymised export of the study and assert the per-type counts."""
+        from check_event_export import check_export
+
+        guid = (parse_qs(urlparse(join_url).query).get("guid") or [""])[0]
+        email = os.environ.get("QA_ADMIN_EMAIL", "")
+        password = os.environ.get("QA_ADMIN_PASSWORD", "")
+        context = browser.new_context(viewport=DRIVE_VIEWPORT)
+        page = context.new_page()
+        try:
+            with self.step("event export check"):
+                if not self.login(page, email, password):
+                    self.issue("admin login failed for the export check")
+                    return
+                time.sleep(3)  # the last browser events are flushed on page hide
+                resp = page.request.get(self.url("/eventlog/admin/export/%s" % guid))
+                if not resp.ok:
+                    self.issue("export download failed", str(resp.status))
+                    return
+                n_models = len(json.loads(Path(self.args.config).read_text(encoding="utf-8")).get("models") or [1])
+                conf = json.loads(Path(self.args.config).read_text(encoding="utf-8"))
+                counts, problems = check_export(
+                    resp.body(),
+                    approaches=self.args.approaches or n_models,
+                    iterations=int(conf.get("num_iterations") or 3),
+                )
+                self.log["event_counts"] = counts
+                print("[qa] event counts: %s" % dict(counts), flush=True)
+                for problem in problems:
+                    self.issue("event export", problem)
+                if not problems:
+                    print("[qa] event export check: OK", flush=True)
+        finally:
+            context.close()
+
     # -------------------------------------------------------------------- run
 
     def load_names(self):
@@ -751,6 +805,8 @@ class Walkthrough:
                     self.log["join_url"] = join_url
                     if join_url:
                         self.participate(browser, join_url)
+                        if self.args.check_events:
+                            self.check_events(browser, join_url)
                 finally:
                     browser.close()
         except Exception as exc:
@@ -800,6 +856,18 @@ def main():
     )
     parser.add_argument(
         "--settle-ms", type=int, default=400, help="Pause after resizes and updates"
+    )
+    parser.add_argument(
+        "--check-events",
+        action="store_true",
+        help="After the walk, download the anonymised event export (admin login from "
+        "QA_ADMIN_EMAIL/QA_ADMIN_PASSWORD) and assert per-type event counts",
+    )
+    parser.add_argument(
+        "--two-tabs",
+        action="store_true",
+        help="Open a second tab on the first steering page and click in both at once "
+        "(the export check then proves the log is gap-free and duplicate-free)",
     )
     args = parser.parse_args()
 
