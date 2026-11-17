@@ -68,6 +68,8 @@ def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict
             for k in range(1, iterations + 1):
                 if not have("recommendations-shown", approach_index=ai, iteration=k):
                     missing.append("approach %d iteration %d: recommendations-shown" % (ai, k))
+        if conf.get("require_goal") and not have("goal-text", approach_index=phase):
+            missing.append("approach %d: goal-text" % phase)
         if not have("approach-complete", approach_index=phase):
             missing.append("approach %d: approach-complete" % phase)
         if _phase_questionnaire(conf, phase) and not have("approach-questionnaire", approach_index=phase):

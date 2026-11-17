@@ -1,0 +1,39 @@
+{% include 'header.html' %}
+
+<div class="container" style="max-width: 720px; margin-top: 40px;">
+    <div class="text-center mb-4">
+        <h1 id="goal-title">{{ approach_name }}</h1>
+        <p class="text-muted">Before you start, tell us in a few words what you want from the recommendations in this part.</p>
+    </div>
+    <form id="goalForm" method="POST" action="{{ url_for('sae_steering.goal') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <div class="form-group">
+            <label for="goal" class="font-weight-bold">Your goal for this approach</label>
+            <textarea class="form-control{% if error %} is-invalid{% endif %}" id="goal" name="goal" rows="3"
+                      maxlength="{{ max_chars }}" required
+                      placeholder="e.g. a light comedy for a Friday evening, something like my favourite sci-fi films, ...">{{ goal_text }}</textarea>
+            {% if error %}<div class="invalid-feedback" id="goal-error">{{ error }}</div>{% endif %}
+            <small class="form-text text-muted">
+                A sentence is enough (at most {{ max_chars }} characters). You will see it again in the questionnaire.
+                <span id="goal-counter">({{ goal_text|length }} / {{ max_chars }})</span>
+            </small>
+        </div>
+        <div class="text-center" style="margin-bottom: 32px;">
+            <button id="goalSubmit" class="btn btn-primary btn-lg" type="submit">Continue</button>
+        </div>
+    </form>
+</div>
+
+<script>
+    (function () {
+        var box = document.getElementById('goal');
+        var counter = document.getElementById('goal-counter');
+        if (box && counter) {
+            box.addEventListener('input', function () {
+                counter.textContent = '(' + box.value.length + ' / {{ max_chars }})';
+            });
+        }
+    })();
+</script>
+</body>
+</html>

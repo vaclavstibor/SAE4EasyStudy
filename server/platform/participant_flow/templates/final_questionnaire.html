@@ -67,7 +67,7 @@
                 <b-form id="questionnaireForm" method="POST" action="{{continuation_url}}">
                     <input type="hidden" name="csrf_token" value="{{csrf_token()}}"/>
                     <input type="hidden" name="final_questionnaire_data" value="final_questionnaire_data"/>
-                    {{ include_file(questionnaire_file) }}
+                    {{ include_file(questionnaire_file, questionnaire_context) }}
                     <div class="text-center" style="margin-top:24px;margin-bottom:32px;">
                         <button id="questionnaireSubmit" class="btn btn-primary btn-lg" type="submit">{{finish}}</button>
                     </div>

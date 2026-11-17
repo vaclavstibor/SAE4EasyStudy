@@ -89,3 +89,22 @@ def neutral_label(raw_order, labels, phase_idx, prefix="Approach "):
         return "%s%s" % (prefix, labels[raw])
     except (TypeError, ValueError, IndexError, KeyError):
         return None
+
+
+FORCED_CHOICE_FIELDS = ("f1_preference", "f2_better_recs", "f3_more_control", "f4_easier")
+
+
+def label_to_condition(model_ids, labels):
+    """``{"A": "s", "B": "t"}``: the neutral label of each configured approach id."""
+    return {str(labels[i]): str(model_ids[i]) for i in range(min(len(model_ids), len(labels)))}
+
+
+def forced_choice_conditions(answers, model_ids, labels, fields=FORCED_CHOICE_FIELDS):
+    """Map the A/B answers of the forced choices back to the study's conditions.
+
+    ``model_ids`` are the configured approach ids in config order and ``labels[i]`` the
+    neutral label of approach i (the participant's mapping). An answer that is not one of
+    the labels maps to None. Returns ``{field: condition id or None}``.
+    """
+    mapping = label_to_condition(model_ids, labels)
+    return {f: mapping.get(str((answers or {}).get(f, "")).strip().upper()) for f in fields}

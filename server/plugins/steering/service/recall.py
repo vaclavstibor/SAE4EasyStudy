@@ -1,0 +1,68 @@
+"""Recall aid of the final page: each block's label, goal and a thumbnail of its last list.
+
+The two blocks are some minutes apart by the time the participant compares them; the aid
+shows what they asked for and what they got in each. ``render_recall_html`` is pure (it
+escapes every value); ``load_blocks`` reads the last recommendation list per block.
+"""
+
+from __future__ import annotations
+
+import html
+from typing import Dict, List
+
+from ..persistence.models import SaeRecommendationItem, SaeRecommendationSet
+
+THUMBNAILS_PER_BLOCK = 10
+
+
+def last_list(participation_id: int, approach_index: int, limit: int = THUMBNAILS_PER_BLOCK) -> List[dict]:
+    """Title and image url of the first ``limit`` movies of the block's last shown list."""
+    rec_set = (
+        SaeRecommendationSet.query.filter_by(
+            participation_id=participation_id, approach_index=int(approach_index)
+        )
+        .order_by(SaeRecommendationSet.iteration.desc(), SaeRecommendationSet.id.desc())
+        .first()
+    )
+    if rec_set is None:
+        return []
+    items = (
+        SaeRecommendationItem.query.filter_by(recommendation_set_id=rec_set.id)
+        .order_by(SaeRecommendationItem.rank)
+        .limit(limit)
+        .all()
+    )
+    return [{"title": it.title, "url": (it.raw_payload or {}).get("url") or ""} for it in items]
+
+
+def render_recall_html(blocks: List[Dict]) -> str:
+    """Markup for the recall aid. ``blocks``: dicts with name, goal and items (title, url)."""
+    parts = ['<div class="recall-aid" id="recall-aid">']
+    for block in blocks:
+        goal = html.escape(block.get("goal") or "(no goal was stated)")
+        parts.append(
+            '<div class="card mb-3 recall-block"><div class="card-body">'
+            '<h5 class="card-title mb-1">%s</h5>'
+            '<p class="mb-2"><strong>Your goal:</strong> <em>%s</em></p>'
+            '<div class="recall-thumbs" style="display:flex;flex-wrap:wrap;gap:8px;">'
+            % (html.escape(block.get("name") or ""), goal)
+        )
+        for item in block.get("items") or []:
+            title = html.escape(item.get("title") or "")
+            url = item.get("url") or ""
+            img = (
+                '<img src="%s" alt="%s" loading="lazy" '
+                'style="width:60px;height:90px;object-fit:cover;border-radius:4px;background:#e9ecef;">'
+                % (html.escape(url, quote=True), title)
+                if url.startswith(("http://", "https://", "/"))
+                else ""
+            )
+            parts.append(
+                '<div class="recall-thumb" title="%s" style="width:70px;font-size:.7em;'
+                'line-height:1.15;text-align:center;">%s<div>%s</div></div>' % (title, img, title)
+            )
+        if not block.get("items"):
+            parts.append('<span class="text-muted small">(no list was shown)</span>')
+        parts.append("</div></div></div>")
+    parts.append("</div>")
+    return "".join(parts)

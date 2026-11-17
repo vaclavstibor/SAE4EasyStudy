@@ -124,6 +124,16 @@ Result of the automatic completeness check after the participation ended.
 | `rules_version` | int | yes |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
+#### `goal-text`  (source: both, schema v1, contains free text)
+
+Free-text goal (at most 200 characters) the participant stated before a block; written by the server when the goal page is submitted.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `text` | str | yes | **yes** | Goal the participant stated. |
+| `field` | str | no |  |  |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
+
 #### `study-complete`  (source: server, schema v1)
 
 The participant finished the study.
@@ -297,6 +307,8 @@ Questionnaire answers were submitted.
 | `questionnaire_file` | str | no |  |  |
 | `answers` | dict | yes | **yes** | Answers; may contain free-text comments. |
 | `attention_check_passed` | bool | no |  |  |
+| `forced_choice_conditions` | dict | no |  | Final page: each forced choice (A/B) mapped back to the condition id (e.g. s, t). |
+| `label_to_condition` | dict | no |  | Final page: the participant's neutral label of each condition. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `final-questionnaire`  (source: server, schema v1, contains free text)
@@ -310,6 +322,8 @@ Questionnaire answers were submitted.
 | `questionnaire_file` | str | no |  |  |
 | `answers` | dict | yes | **yes** | Answers; may contain free-text comments. |
 | `attention_check_passed` | bool | no |  |  |
+| `forced_choice_conditions` | dict | no |  | Final page: each forced choice (A/B) mapped back to the condition id (e.g. s, t). |
+| `label_to_condition` | dict | no |  | Final page: the participant's neutral label of each condition. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### System
@@ -348,16 +362,6 @@ The browser queue was full; oldest events were dropped.
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
 | `dropped` | int | yes |  | Events dropped because the offline queue was full. |
-| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
-
-#### `goal-text`  (source: client, schema v1, contains free text)
-
-Free-text goal entered by the participant (emitted where a goal field exists).
-
-| Field | Type | Required | Free text | Meaning |
-|---|---|---|---|---|
-| `text` | str | yes | **yes** | Goal the participant stated. |
-| `field` | str | no |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `page.lifecycle`  (source: client, schema v1)

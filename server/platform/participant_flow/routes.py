@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import html
 import os
+import re
 import secrets
 from pathlib import Path
+from typing import Optional
 
 import flask
 from flask import Blueprint, jsonify, make_response, render_template, request, url_for
@@ -48,7 +51,22 @@ def get_lang() -> str:
     return default_lang
 
 
-def include_file(name: str) -> Markup:
+_CONTEXT_TOKEN_RE = re.compile(r"%%[A-Z][A-Z0-9_]*%%")
+
+
+def fill_questionnaire_context(text: str, context: Optional[dict]) -> str:
+    """Fill ``%%NAME%%`` tokens of a questionnaire file from ``context`` (set by the plugin).
+
+    Values are HTML-escaped, except those of names ending in ``_HTML`` (markup built by the
+    plugin from escaped parts). Tokens without a value are removed, so none show up on a page.
+    """
+    for key, value in (context or {}).items():
+        replacement = str(value) if str(key).endswith("_HTML") else html.escape(str(value))
+        text = text.replace("%%" + str(key) + "%%", replacement)
+    return _CONTEXT_TOKEN_RE.sub("", text)
+
+
+def include_file(name: str, context: Optional[dict] = None) -> Markup:
     repo_root = get_abs_project_root_path().resolve()
     relative_name = str(name or "").lstrip("/")
     # Lexical containment check: blocks `..` traversal but does not resolve
@@ -66,7 +84,10 @@ def include_file(name: str) -> Markup:
     target_path = Path(candidate)
     if not target_path.is_file():
         raise FileNotFoundError(f"Included file does not exist: {name}")
-    return Markup(target_path.read_text(encoding="utf-8"))
+    text = target_path.read_text(encoding="utf-8")
+    if context is not None:
+        text = fill_questionnaire_context(text, context)
+    return Markup(text)
 
 
 def emit_assets(plugin_name: str, filename: str) -> Markup:
@@ -449,6 +470,9 @@ def final_questionnaire():
     params["questionnaire_file"] = (
         f"cache/{user_study.parent_plugin}/{user_study.guid}/{questionnaire_filename}"
     )
+    # Values a plugin set for the page (e.g. the block's goal, the recall aid); always a dict
+    # so that unfilled %%TOKENS%% are removed.
+    params["questionnaire_context"] = dict(flask.session.get("questionnaire_context") or {})
 
     params["footer_override"] = None
     if "text_overrides" in conf:

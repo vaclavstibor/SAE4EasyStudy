@@ -737,6 +737,21 @@ def record_example_steering(
 
 
 @transactional
+def record_goal(text: str, *, participation_id: int, approach_index: int) -> SaeSteeringEvent:
+    """The goal stated before a block (free text) as a ``goal-text`` event."""
+    return record_event(
+        "goal-text",
+        participation_id=participation_id,
+        approach_index=approach_index,
+        iteration=1,
+        modality="goal",
+        source="goal-page",
+        raw_payload={},  # the legacy envelope carries no free text
+        event_payload={"text": text, "field": "block-goal"},
+    )
+
+
+@transactional
 def record_global_reset(
     *,
     participation_id: int,
@@ -1127,6 +1142,7 @@ def record_questionnaire_response(
     participation_id: int,
     approach_index: Optional[int] = None,
     questionnaire_file: Optional[str] = None,
+    derived: Optional[dict] = None,
 ) -> SaeQuestionnaireResponse:
     if not answers:
         raise AuditContractError("Questionnaire answers are required")
@@ -1169,6 +1185,7 @@ def record_questionnaire_response(
             "questionnaire_file": questionnaire_file,
             "answers": answers,
             "attention_check_passed": response.attention_check_passed,
+            **(derived or {}),
         },
         allow_no_approach=approach_run is None,
     )

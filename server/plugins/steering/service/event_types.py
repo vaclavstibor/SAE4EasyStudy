@@ -210,6 +210,10 @@ for _name in ("approach-questionnaire", "final-questionnaire"):
             F("questionnaire_file", "str", required=False),
             F("answers", "dict", free_text=True, doc="Answers; may contain free-text comments."),
             F("attention_check_passed", "bool", required=False),
+            F("forced_choice_conditions", "dict", required=False,
+              doc="Final page: each forced choice (A/B) mapped back to the condition id (e.g. s, t)."),
+            F("label_to_condition", "dict", required=False,
+              doc="Final page: the participant's neutral label of each condition."),
         ],
         description="Questionnaire answers were submitted.",
         group="questionnaire",
@@ -325,9 +329,10 @@ register(
 register(
     "goal-text",
     [F("text", "str", free_text=True, doc="Goal the participant stated."), F("field", "str", required=False)],
-    description="Free-text goal entered by the participant (emitted where a goal field exists).",
-    source="client",
-    group="ui",
+    description="Free-text goal (at most 200 characters) the participant stated before a block; "
+    "written by the server when the goal page is submitted.",
+    source="both",
+    group="flow",
 )
 
 REQUIRED_PER_APPROACH = ("recommendations-shown",)

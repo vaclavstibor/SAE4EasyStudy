@@ -13,9 +13,10 @@ from server.platform.shared.common import (
 from ..constants import PLUGIN_NAME
 from ..paths import ensure_questionnaire_cached
 from ..plugin import bp, get_lang, languages
-from ..service import audit
+from ..service import assignment, audit, goals, recall
 from ..service.participation import (
     ensure_participation_for_guid,
+    get_approach_labels,
     get_effective_models,
     phase_display_name,
     sync_prolific_session_from_request,
@@ -253,6 +254,7 @@ def show_features():
     session["shown_sliders_per_phase"] = {}
     session["steered_sliders_per_phase"] = {}
     session["last_shown_movies_per_phase"] = {}
+    session["goals_by_phase"] = {}
     session["iteration_preferences_approved"] = False
     session["iteration_locked_final"] = False
     # Fresh study start — drop any text-steering payload from a previous
@@ -274,7 +276,71 @@ def show_features():
             conf=conf,
             approach_order=approach_order,
         )
-    return redirect(url_for(f"{PLUGIN_NAME}.steering"))
+    return redirect(url_for(f"{PLUGIN_NAME}.goal"))
+
+
+def _set_approach_questionnaire_context(conf, phase):
+    """Goal and neutral name for the block's questionnaire (item G1 shows the goal again)."""
+    session["questionnaire_context"] = {
+        "APPROACH": phase_display_name(conf, phase, fallback=approach_label(phase)) or "",
+        "GOAL": goals.get_goal(phase) or "(no goal was stated)",
+    }
+
+
+def _set_final_questionnaire_context(conf):
+    """The recall aid for the final page: each block's label, goal and last list."""
+    participation_id = session.get("participation_id")
+    blocks = []
+    for phase in range(len(get_effective_models(conf))):
+        blocks.append(
+            {
+                "name": phase_display_name(conf, phase, fallback=approach_label(phase)) or "",
+                "goal": goals.get_goal(phase),
+                "items": recall.last_list(participation_id, phase) if participation_id else [],
+            }
+        )
+    session["questionnaire_context"] = {"RECALL_HTML": recall.render_recall_html(blocks)}
+
+
+def goal_needed_before_steering(conf=None):
+    """True while the current block needs its goal (``require_goal``) before iteration 1."""
+    conf = normalize_study_config(conf or load_user_study_config(session.get("user_study_id")))
+    if not goals.goal_required(conf):
+        return False
+    if int(session.get("iteration", 1) or 1) > 1:
+        return False
+    return not goals.get_goal(int(session.get("current_phase", 0) or 0))
+
+
+@bp.route("/goal", methods=["GET", "POST"])
+def goal():
+    """The goal field shown before iteration 1 of every block."""
+    conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+    phase = int(session.get("current_phase", 0) or 0)
+    if not goal_needed_before_steering(conf):
+        return redirect(url_for(f"{PLUGIN_NAME}.steering"))
+    error, text = None, ""
+    if request.method == "POST":
+        text, error = goals.clean_goal(request.form.get("goal"))
+        if error is None:
+            participation_id = session.get("participation_id")
+            if participation_id:
+                audit.record_goal(text, participation_id=participation_id, approach_index=phase)
+            goals.remember_goal(phase, text)
+            return redirect(url_for(f"{PLUGIN_NAME}.steering"))
+    models = get_effective_models(conf)
+    name = phase_display_name(
+        conf, phase, fallback=models[phase].get("name", approach_label(phase)) if phase < len(models) else None
+    )
+    html = render_template(
+        "goal_entry.html",
+        title=name or "Your goal",
+        approach_name=name or "Your goal",
+        goal_text=text,
+        error=error,
+        max_chars=goals.GOAL_MAX_CHARS,
+    )
+    return html, (400 if error else 200)
 
 
 def _do_advance_phase(next_phase_idx):
@@ -298,7 +364,7 @@ def _do_advance_phase(next_phase_idx):
         audit.ensure_approach_run(
             session.get("participation_id"), approach_index=next_phase_idx, conf=conf
         )
-    return redirect(url_for(f"{PLUGIN_NAME}.steering"))
+    return redirect(url_for(f"{PLUGIN_NAME}.goal"))
 
 
 @bp.route("/next-phase", methods=["GET"])
@@ -348,6 +414,7 @@ def next_phase():
         phase_questionnaire_file = get_phase_questionnaire_filename(conf, current_phase)
         if phase_questionnaire_exists(conf, current_phase):
             session["pending_next_phase"] = None
+            _set_approach_questionnaire_context(conf, current_phase)
             return redirect(
                 url_for(
                     "utils.final_questionnaire",
@@ -365,6 +432,7 @@ def next_phase():
     phase_questionnaire_file = get_phase_questionnaire_filename(conf, current_phase)
     if phase_questionnaire_exists(conf, current_phase):
         session["pending_next_phase"] = next_phase_idx
+        _set_approach_questionnaire_context(conf, current_phase)
         return redirect(
             url_for(
                 "utils.final_questionnaire",
@@ -407,6 +475,18 @@ def _advance_phase():
     return _do_advance_phase(next_phase_idx)
 
 
+def _forced_choice_derived(conf, answers):
+    """A/B answers of the final page mapped back to the conditions (empty without forced choices)."""
+    labels = get_approach_labels()
+    if not labels or not any(f in answers for f in assignment.FORCED_CHOICE_FIELDS):
+        return {}
+    model_ids = [m.get("id") for m in normalize_study_config(conf).get("models", [])]
+    return {
+        "forced_choice_conditions": assignment.forced_choice_conditions(answers, model_ids, labels),
+        "label_to_condition": assignment.label_to_condition(model_ids, labels),
+    }
+
+
 @bp.route("/_complete-study", methods=["GET", "POST"])
 def _complete_study():
     conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
@@ -416,11 +496,13 @@ def _complete_study():
         and "final_questionnaire_data" in request.form
         and participation_id is not None
     ):
+        answers = _extract_questionnaire_answers(request.form)
         audit.record_questionnaire_response(
             "final",
-            _extract_questionnaire_answers(request.form),
+            answers,
             participation_id=participation_id,
             questionnaire_file=conf.get("questionnaire_file"),
+            derived=_forced_choice_derived(conf, answers),
         )
     _finalize_study_completion()
     return redirect(url_for("utils.finish"))
@@ -437,6 +519,7 @@ def finish_user_study():
         f"file exists: {has_final_q}, guid: {session.get('user_study_guid', '(none)')}"
     )
     if has_final_q:
+        _set_final_questionnaire_context(conf)
         return redirect(
             url_for(
                 "utils.final_questionnaire",
