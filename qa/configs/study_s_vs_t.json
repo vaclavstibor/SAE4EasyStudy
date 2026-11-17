@@ -1,0 +1,63 @@
+{
+  "dataset": "ml-32m-filtered",
+  "enable_comparison": true,
+  "comparison_mode": "sequential",
+  "reranking_strategy": "latent-centroid",
+  "interaction_mode": "cumulative",
+  "num_recommendations": 20,
+  "num_iterations": 3,
+  "text_steering": {
+    "composition_mode": "replace",
+    "max_query_chars": 200
+  },
+  "show_general_features": false,
+  "skip_participation_details": true,
+  "disable_demographics": true,
+  "randomize_approach_order": true,
+  "approach_count": 2,
+  "models": [
+    {
+      "id": "s",
+      "name": "Sliders + concept search",
+      "base": "elsa",
+      "sae": "TopKSAE-1024",
+      "steering_mode": "sliders",
+      "enabled_modalities": [
+        "sliders",
+        "reset"
+      ],
+      "feature_selection_algorithm": "personalized_grouped_topk",
+      "selection_signal_weight": 0.25,
+      "phase_questionnaire_file": "sae_interface_study_block_questionnaire.html"
+    },
+    {
+      "id": "t",
+      "name": "Text only",
+      "base": "elsa",
+      "sae": "TopKSAE-1024",
+      "steering_mode": "text",
+      "enabled_modalities": [
+        "text"
+      ],
+      "feature_selection_algorithm": "personalized_grouped_topk",
+      "text_steering_top_k": 6,
+      "text_composition_mode": "replace",
+      "text_evidence": "t0",
+      "selection_signal_weight": 0.25,
+      "phase_questionnaire_file": "sae_interface_study_block_questionnaire.html"
+    }
+  ],
+  "steering_mode": "sliders",
+  "enabled_modalities": [
+    "sliders",
+    "reset"
+  ],
+  "feature_selection_algorithm": "personalized_grouped_topk",
+  "selection_signal_weight": 0.25,
+  "require_goal": true,
+  "time_estimate": "20-25 minutes",
+  "text_overrides": {
+    "study_intro": "<h3>What is this study about?</h3><p>You will try two approaches to getting movie recommendations, one after the other. Each approach has its own way of telling the system what you want. The approaches are called Approach A and Approach B.</p><h3>What will you do?</h3><ol class=\"steps\"><li>Select a few movies you like so the system knows your starting taste.</li><li>For each approach: write down a short goal, then work through 3 rounds. In each round, select the movies you would consider watching and tell the system how to change the next list.</li><li>After each approach, answer a short questionnaire about it.</li><li>At the end, compare the two approaches in a few questions.</li></ol><p>There are no right or wrong answers. It takes about 20 to 25 minutes. Please do the study in one go, on a computer, without help from others.</p>"
+  },
+  "questionnaire_file": "sae_interface_study_final_questionnaire.html"
+}

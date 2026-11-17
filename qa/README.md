@@ -45,7 +45,7 @@ cd SAE4EasyStudy
 QA_ADMIN_EMAIL=qa@example.com QA_ADMIN_PASSWORD=qa-walkthrough QA_SIGNUP=1 \
 ./server/.venv39/bin/python qa/walkthrough.py \
   --base-url http://localhost:5055 \
-  --config qa/configs/study_s_t0_t2.json
+  --config qa/configs/study_s_vs_t.json
 ```
 
 **Reuse an existing study**: copy its join link from `/administration`
@@ -74,7 +74,7 @@ Useful options:
 
 `--check-events` downloads the anonymised event export after the walk (admin login from
 `QA_ADMIN_EMAIL` / `QA_ADMIN_PASSWORD`) and asserts per-type counts: one `study-started`,
-`approach-started`/`approach-complete`/questionnaires per approach, a `recommendations-shown` per
+`approach-started`/`approach-complete`/questionnaires/`goal-text` per approach, a `recommendations-shown` per
 approach x iteration, `ui.click`, `net.request` ~ `net.response`, `page.lifecycle`, no
 `client.error`, a gap-free `seq`, unique `event_id`, nothing replayed, completeness `true`.
 `--two-tabs` opens a second tab on the first steering page and clicks in both at once. Problems
@@ -82,7 +82,7 @@ show up as issues in `console.json`. Use it on a full walk (not with `--approach
 
 ```bash
 ./server/.venv39/bin/python qa/walkthrough.py --base-url http://localhost:5055 \
-  --config qa/configs/study_s_t0_t2.json --check-events --two-tabs
+  --config qa/configs/study_s_vs_t.json --check-events --two-tabs
 ```
 
 ## What it does
@@ -92,19 +92,37 @@ show up as issues in `console.json`. Use it on a full walk (not with `--approach
    runs the study initialization) and reads the join link from `/existing-user-studies`.
 2. Study intro: ticks the consent box, clicks **I give my consent, let's continue**.
 3. Elicitation: picks the first N movie cards and clicks **Continue**.
-4. For every approach (the `<h1>` name is mapped to the config `id`, e.g. `a1-t0`):
+4. For every approach. The approach is named by its neutral label ("Approach A/B"); the walk
+   recognises the condition from the page (sliders, text-only, hybrid) and names the shots
+   after the config id, e.g. `a1_t`:
+   - goal page (when `require_goal`): checks the neutral heading and the 200-character limit,
+     tries an empty goal (must stay on the page), types a goal, continues;
    - iteration 1: selects two recommended movies, clicks **I'm done with the selection**;
-   - text approaches: waits for the suggestion chips under the text box and clicks the
-     first one;
-   - moves the first two sliders (+0.60 and -0.40) with the keyboard;
-   - text approaches: types `less superhero, more feel-good` and clicks
-     **Apply Text Preferences**, then waits for the concept badges and the evidence lines;
+   - checks the mode surface: text-only has the note "Set by your text; rephrase to change.",
+     no double-click or search hint and no search box; slider modes have both;
+   - sliders approaches: moves the first two sliders (+0.60 and -0.40) with the keyboard;
+   - text-only approach: checks that every slider is disabled and unchanged by an input event;
+   - text approaches: waits for the suggestion chips and clicks the first one;
+   - text approaches: types `less superhero, more feel-good` and clicks **Apply Text Preferences**.
+     In the text-only approach it then checks that the read-only sliders show exactly the values
+     that act (`featureAdjustments`, the value labels, the knob positions) and that these are
+     the parsed text values, all on the 0.05 grid; it types a second request
+     (`a bit more drama, no horror at all`) and checks that it replaced the first;
    - **Get Recommendations**;
    - the remaining iterations: selects one movie, approves, gets recommendations;
    - final iteration: approves, clicks the **Continue** button on the lock message.
-5. Questionnaires: answers each Likert item with the middle option and each select with
-   its first option, then submits (attention checks will fail; that is expected).
-6. Finish page.
+5. After-block questionnaire: checks the neutral label in the heading, that the goal typed before
+   the block is shown again above item G1 and that E1, E2 and G1 are 7-point items. Likert items
+   get the middle option, selects the first option (the attention check fails; that is expected).
+6. Final page: checks the recall aid (both blocks, their labels and goals), clicks the forced
+   choices F1-F4 (A, B, A, B, none is "same"), the know-the-author item, the purpose text, age
+   band, field and familiarity, then submits.
+7. Finish page.
+
+With `--check-events` the export is then downloaded and checked (see above), including one
+`goal-text` per approach, at least as many `text-steering-parsed` as requests typed, and that
+`forced_choice_conditions` maps each A/B answer back to the right condition (the walk knows
+which label it saw for which condition).
 
 A missing element or a timeout is logged as an issue and the walk goes on from wherever
 the page is; the script does not stop on the first failure.
@@ -136,19 +154,32 @@ that overlay to show the layout underneath; `resolution_gate_shown` in `console.
 where it would have covered the page. Use `--show-resolution-gate` to see what participants
 actually get.
 
-Do not commit `qa/screenshots/`; it is not in `.gitignore`.
+Do not commit `qa/screenshots/`.
 
-## The QA study config
+## The QA configs
 
-`configs/study_s_t0_t2.json` is the planned study: three approaches in randomised order,
-`reranking_strategy: latent-centroid`, 3 iterations of 20 recommendations, the explicit
-approach questionnaire after each approach and the final questionnaire.
+`configs/study_s_vs_t.json` is the interface study (docs/PLAN.md section 5): two approaches in
+a randomised order (2 orders, random A/B labels per participant), `reranking_strategy:
+latent-centroid`, 3 iterations of 20 recommendations, cumulative mode, selection weight 0.25
+in both, a goal before each block (`require_goal`), the after-block questionnaire
+`sae_interface_study_block_questionnaire.html` and the final page
+`sae_interface_study_final_questionnaire.html`.
 
-| id | Name shown | Controls | `text_evidence` |
+| id | Name (not shown to the participant) | Controls | `text_evidence` |
 | --- | --- | --- | --- |
-| `s` | Approach A | sliders + reset | none |
-| `t0` | Approach B | sliders + text + reset | `t0` |
-| `t2` | Approach C | sliders + text + reset | `t2` |
+| `s` | Sliders + concept search | sliders + reset + search | none |
+| `t` | Text only | text; read-only sliders show the values the text set | `t0` |
 
-The create form has no `latent-centroid` option and no `text_evidence` field, so this
-study can only be created by posting the JSON (which is what the walkthrough does).
+The participant sees "Approach A" and "Approach B" only; the mapping to `s` and `t` is stored
+per participant and the export maps the forced choices back (`forced_choice_conditions`).
+
+`configs/demo_hybrid.json` is a demo with `s`, `t` and a hybrid (`both`) approach in a fixed
+order, no goal and no questionnaires. `configs/study_s_t0_t2.json` is the earlier three-approach
+QA config (slider, hybrid T0, hybrid T2).
+
+The create form has `latent-centroid` and `text_evidence` fields, but not `require_goal` or the
+questionnaire files, so the study is created by posting the JSON (which is what the walkthrough does).
+
+Questionnaire files are copied to `server/cache/sae_steering/<study guid>/` when a study first
+needs them. After editing a questionnaire file, create a new study (or delete that cache folder)
+so the new text is used.

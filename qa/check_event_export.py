@@ -12,8 +12,24 @@ import zipfile
 from collections import Counter
 
 
-def check_export(zip_bytes, *, approaches, iterations, approach_questionnaires=True, final_questionnaire=True):
-    """Return ``(counts_by_type, problems)`` for a one-participant export."""
+def check_export(
+    zip_bytes,
+    *,
+    approaches,
+    iterations,
+    approach_questionnaires=True,
+    final_questionnaire=True,
+    goals=False,
+    text_requests=0,
+    forced_choices=None,
+):
+    """Return ``(counts_by_type, problems)`` for a one-participant export.
+
+    ``goals``: the study asks for a goal before each block (one ``goal-text`` per approach).
+    ``text_requests``: text requests the walk made (at least that many ``text-steering-parsed``).
+    ``forced_choices``: ``{"choices": {field: label}, "label_to_condition": {label: id}}``;
+    the export must map each A/B answer back to the condition (``forced_choice_conditions``).
+    """
     zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
     manifest = json.loads(zf.read("manifest.json"))
     events = [json.loads(line) for line in zf.read("events.jsonl").decode().splitlines() if line]
@@ -39,6 +55,22 @@ def check_export(zip_bytes, *, approaches, iterations, approach_questionnaires=T
         expect("approach-questionnaire", counts["approach-questionnaire"] == approaches)
     if final_questionnaire:
         expect("final-questionnaire", counts["final-questionnaire"] == 1)
+    if goals:
+        expect("goal-text", counts["goal-text"] == approaches, "got %d, need one per approach" % counts["goal-text"])
+    if text_requests:
+        expect("text-steering-parsed", counts["text-steering-parsed"] >= text_requests,
+               "got %d, the walk made %d requests" % (counts["text-steering-parsed"], text_requests))
+    if forced_choices:
+        finals = [e for e in events if e["type"] == "final-questionnaire"]
+        payload = finals[0]["payload"] if finals else {}
+        mapped = payload.get("forced_choice_conditions") or {}
+        expect("forced_choice_conditions", set(mapped) == set(forced_choices["choices"]), str(mapped))
+        for field, label in forced_choices["choices"].items():
+            want = forced_choices["label_to_condition"].get(label)
+            expect("forced choice %s" % field, mapped.get(field) == want,
+                   "answer %s should map to %s, export says %s" % (label, want, mapped.get(field)))
+        expect("label_to_condition", sorted((payload.get("label_to_condition") or {}).values())
+               == sorted(forced_choices["label_to_condition"].values()), str(payload.get("label_to_condition")))
     expect("study-complete", counts["study-complete"] == 1)
     expect("completeness-checked", counts["completeness-checked"] == 1)
     expect("ui.click", counts["ui.click"] > 0, "no control clicks were recorded")
@@ -58,5 +90,7 @@ def check_export(zip_bytes, *, approaches, iterations, approach_questionnaires=T
     expect("outbox", not any(e["replayed"] for e in events), "some events came through the outbox")
     rows = list(csv.DictReader(io.StringIO(zf.read("participants.csv").decode())))
     expect("participants", len(rows) >= 1)
+    expect("timing columns", rows and "block_s" in rows[0] and "time_excluded" in rows[0],
+           "participants.csv lacks block_s / time_excluded")
     expect("complete", all(r["complete"] == "true" for r in rows), "completeness verdict is not true")
     return dict(counts), problems

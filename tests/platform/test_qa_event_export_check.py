@@ -73,3 +73,46 @@ def test_check_export_flags_missing_browser_events(app):
         export.zip_bytes(export.build_export("g1")), approaches=1, iterations=1
     )
     assert any(p.startswith("ui.click") for p in problems)
+
+
+def _final_event(pid, payload):
+    from server.platform.eventlog import stage, transaction
+
+    with transaction():
+        stage(build_envelope("final-questionnaire", payload, participation_id=pid))
+
+
+def _final_payload(mapped, label_to_condition):
+    return {"response_id": 1, "answer_count": 4, "answers": {"f1_preference": "A"},
+            "forced_choice_conditions": mapped, "label_to_condition": label_to_condition}
+
+
+def test_check_export_asserts_goals_text_requests_and_the_choice_mapping(app):
+    pid = add_participation()
+    audit.record_global_reset(participation_id=pid, approach_index=0, iteration=1)
+    choices = {"f1_preference": "A", "f2_better_recs": "B"}
+    l2c = {"A": "t", "B": "s"}
+    good = {"f1_preference": "t", "f2_better_recs": "s"}
+    _final_event(pid, _final_payload(good, l2c))
+    blob = export.zip_bytes(export.build_export("g1"))
+    _, problems = check_event_export.check_export(
+        blob, approaches=1, iterations=1, goals=True, text_requests=2,
+        forced_choices={"choices": choices, "label_to_condition": l2c},
+    )
+    joined = " | ".join(problems)
+    assert "goal-text" in joined and "text-steering-parsed" in joined  # none were written
+    assert "forced choice" not in joined and "forced_choice_conditions" not in joined, joined
+    assert "timing columns" not in joined
+
+
+def test_check_export_flags_a_wrong_choice_mapping(app):
+    pid = add_participation()
+    audit.record_global_reset(participation_id=pid, approach_index=0, iteration=1)
+    l2c = {"A": "t", "B": "s"}
+    _final_event(pid, _final_payload({"f1_preference": "s", "f2_better_recs": "s"}, l2c))
+    _, problems = check_event_export.check_export(
+        export.zip_bytes(export.build_export("g1")), approaches=1, iterations=1,
+        forced_choices={"choices": {"f1_preference": "A", "f2_better_recs": "B"}, "label_to_condition": l2c},
+    )
+    assert any(p.startswith("forced choice f1_preference") for p in problems)
+    assert not any(p.startswith("forced choice f2_better_recs") for p in problems)

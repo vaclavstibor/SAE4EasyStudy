@@ -1,0 +1,74 @@
+{
+  "dataset": "ml-32m-filtered",
+  "enable_comparison": true,
+  "comparison_mode": "sequential",
+  "reranking_strategy": "latent-centroid",
+  "interaction_mode": "cumulative",
+  "num_recommendations": 20,
+  "num_iterations": 3,
+  "text_steering": {
+    "composition_mode": "replace",
+    "max_query_chars": 200
+  },
+  "show_general_features": false,
+  "skip_participation_details": true,
+  "disable_demographics": true,
+  "randomize_approach_order": false,
+  "approach_count": 3,
+  "models": [
+    {
+      "id": "s",
+      "name": "Sliders + concept search",
+      "base": "elsa",
+      "sae": "TopKSAE-1024",
+      "steering_mode": "sliders",
+      "enabled_modalities": [
+        "sliders",
+        "reset"
+      ],
+      "feature_selection_algorithm": "personalized_grouped_topk",
+      "selection_signal_weight": 0.25
+    },
+    {
+      "id": "t",
+      "name": "Text only",
+      "base": "elsa",
+      "sae": "TopKSAE-1024",
+      "steering_mode": "text",
+      "enabled_modalities": [
+        "text"
+      ],
+      "feature_selection_algorithm": "personalized_grouped_topk",
+      "text_steering_top_k": 6,
+      "text_composition_mode": "replace",
+      "text_evidence": "t0",
+      "selection_signal_weight": 0.25
+    },
+    {
+      "id": "hybrid",
+      "name": "Sliders + text (hybrid)",
+      "base": "elsa",
+      "sae": "TopKSAE-1024",
+      "steering_mode": "both",
+      "enabled_modalities": [
+        "sliders",
+        "text",
+        "reset"
+      ],
+      "feature_selection_algorithm": "personalized_grouped_topk",
+      "text_steering_top_k": 6,
+      "text_composition_mode": "replace",
+      "text_evidence": "t0",
+      "selection_signal_weight": 0.25
+    }
+  ],
+  "steering_mode": "sliders",
+  "enabled_modalities": [
+    "sliders",
+    "reset"
+  ],
+  "feature_selection_algorithm": "personalized_grouped_topk",
+  "selection_signal_weight": 0.25,
+  "require_goal": false,
+  "time_estimate": "15-20 minutes"
+}

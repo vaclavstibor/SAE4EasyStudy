@@ -8,13 +8,20 @@ and the finish page. At each key state it saves full-page screenshots at several
 widths, and it logs browser console errors, page errors and failed requests.
 See qa/README.md for the setup.
 
+The study config (qa/configs/study_s_vs_t.json: sliders vs text-only) adds a goal page
+before every block, read-only sliders in the text-only block and a final page with a recall
+aid and forced choices; the walk types a goal, types text requests and checks that the
+read-only sliders show exactly the values that act, answers the questionnaires, makes the
+forced choices and (with --check-events) asserts the per-type event counts and that the
+export maps the A/B answers back to the conditions.
+
 Usage:
     # Join an existing study
     python qa/walkthrough.py --base-url http://localhost:5055 --join-url '<join link>'
     # Create a study from a settings JSON first (admin account from the env)
     QA_ADMIN_EMAIL=qa@example.com QA_ADMIN_PASSWORD=qa-walkthrough QA_SIGNUP=1 \\
         python qa/walkthrough.py --base-url http://localhost:5055 \\
-        --config qa/configs/study_s_t0_t2.json
+        --config qa/configs/study_s_vs_t.json
 
 Output: qa/screenshots/<NN_step>_<width>.png and qa/screenshots/console.json.
 """
@@ -43,9 +50,13 @@ except ImportError:
 
 QA_DIR = Path(__file__).resolve().parent
 DEFAULT_OUT = QA_DIR / "screenshots"
-DEFAULT_CONFIG = QA_DIR / "configs" / "study_s_t0_t2.json"
+DEFAULT_CONFIG = QA_DIR / "configs" / "study_s_vs_t.json"
 DEFAULT_WIDTHS = "375,768,1280,1920"
 TEXT_REQUEST = "less superhero, more feel-good"
+TEXT_REQUEST_2 = "a bit more drama, no horror at all"  # a second request must replace the first
+GOAL_TEXT = "QA goal: something light and funny for a Friday evening"
+# Forced choices clicked on the final page (field -> the label the walkthrough picks).
+FORCED_CHOICES = {"f1_preference": "A", "f2_better_recs": "B", "f3_more_control": "A", "f4_easier": "B"}
 
 # Heights stay >= 720 so only the width can trip the study's minimum-resolution gate.
 HEIGHTS = {375: 812, 768: 1024, 1280: 800, 1920: 1080}
@@ -81,6 +92,7 @@ FILL_QUESTIONNAIRE_JS = """() => {
         (groups[r.name] = groups[r.name] || []).push(r);
     });
     Object.values(groups).forEach(radios => {
+        if (radios.some(r => r.checked)) return;  // already chosen explicitly
         const pick = radios[Math.floor(radios.length / 2)];
         pick.checked = true;
         pick.dispatchEvent(new Event('change', { bubbles: true }));
@@ -149,6 +161,13 @@ class Walkthrough:
         self.navigations = 0
         self.step_name = "setup"
         self.name_to_id = {}
+        self.sig_to_id = {}
+        self.label_to_condition = {}   # neutral label shown ("A") -> config approach id
+        self.current_label = ""
+        self.text_requests = 0
+        self.neutral_expected = False
+        self.require_goal = False
+        self.goal_typed = {}
         self.seen_questionnaires = set()
         self.log = {
             "base_url": self.base,
@@ -455,14 +474,18 @@ class Walkthrough:
         self.shoot(page, "elicitation_selected")
         page.click("button[name=finish_elicitation]")
         # show-features builds the profile and the first page of recommendations.
-        page.wait_for_url(lambda u: "/sae_steering/steering" in u, timeout=self.slow_ms)
+        page.wait_for_url(
+            lambda u: "/sae_steering/steering" in u or "/sae_steering/goal" in u, timeout=self.slow_ms
+        )
 
     def walk_pages(self, page):
         approach = 0
         last_label = "approach"
         for _ in range(MAX_PAGES):
             before = self.navigations
-            if self.on_path(page, "/sae_steering/steering"):
+            if self.on_path(page, "/sae_steering/goal"):
+                self.goal_page(page)
+            elif self.on_path(page, "/sae_steering/steering"):
                 approach += 1
                 if self.args.approaches and approach > self.args.approaches:
                     print(f"[qa] stopping after {self.args.approaches} approach(es)", flush=True)
@@ -487,6 +510,27 @@ class Walkthrough:
                 return
         self.issue("too many pages, stopping")
 
+    def goal_page(self, page):
+        """The goal field before iteration 1: required, at most 200 characters."""
+        with self.step("goal"):
+            page.wait_for_selector("#goal")
+            self.settle(page)
+            heading = page.inner_text("#goal-title").strip()
+            if not re.fullmatch(r"Approach [A-Z]", heading):
+                self.issue("the goal page does not show a neutral label", heading)
+            self.shoot(page, "goal_page")
+            if page.get_attribute("#goal", "maxlength") != "200":
+                self.issue("goal field is not limited to 200 characters")
+            # empty: the browser refuses the submit (required), the page stays
+            page.click("#goalSubmit")
+            page.wait_for_timeout(300)
+            if not self.on_path(page, "/sae_steering/goal"):
+                self.issue("an empty goal was accepted")
+            page.fill("#goal", GOAL_TEXT)
+            self.goal_typed[heading] = GOAL_TEXT
+            with page.expect_navigation(timeout=self.slow_ms):
+                page.click("#goalSubmit")
+
     def approach_label(self, page, index):
         name = ""
         try:
@@ -494,8 +538,24 @@ class Walkthrough:
             name = page.inner_text(".page-header h1").strip()
         except Exception as exc:
             self.issue("approach heading not found", short(exc))
-        approach_id = self.name_to_id.get(name) or slug(name or "approach")
+        if not re.fullmatch(r"Approach [A-Z]", name) and self.neutral_expected:
+            self.issue("the steering page does not show a neutral label", name)
+        sig = self.interface_signature(page)
+        approach_id = self.name_to_id.get(name) or self.sig_to_id.get(sig) or slug(name or "approach")
+        self.current_label = name.replace("Approach ", "")
+        self.label_to_condition[self.current_label] = approach_id
         return f"a{index}_{approach_id}"
+
+    def interface_signature(self, page):
+        """sliders / text / hybrid, read from the page (the neutral label hides the condition)."""
+        has_text = page.locator("#text-input").count() > 0
+        has_sliders = page.locator("#sliders-container").count() > 0
+        read_only = page.locator("#slider-readonly-note").count() > 0
+        if has_text and has_sliders and not read_only:
+            return "hybrid"
+        if has_text:
+            return "text"
+        return "sliders" if has_sliders else "none"
 
     # --------------------------------------------------------------- steering
 
@@ -516,12 +576,21 @@ class Walkthrough:
             with self.step(f"{label} suggestions"):
                 self.suggestions(page, label)
 
+        read_only = page.locator("#slider-readonly-note").count() > 0
+        self.check_mode_surface(page, label, has_text, read_only)
+
         with self.step(f"{label} sliders"):
-            self.move_sliders(page, label)
+            if read_only:
+                self.check_read_only_sliders(page, label)
+            else:
+                self.move_sliders(page, label)
 
         if has_text:
             with self.step(f"{label} text request"):
-                self.text_request(page, label)
+                first = self.text_request(page, label, TEXT_REQUEST, read_only)
+                if read_only:
+                    # a second request in the same iteration replaces the first (A-18)
+                    self.text_request(page, label, TEXT_REQUEST_2, read_only, previous=first, shot="text2")
 
         with self.step(f"{label} get recommendations"):
             if self.apply(page):
@@ -652,8 +721,95 @@ class Walkthrough:
         self.api("sliders (DOM)", None, moved)
         self.shoot(page, f"{label}_it1_sliders")
 
-    def text_request(self, page, label):
-        page.fill("#text-input", TEXT_REQUEST)
+    def check_mode_surface(self, page, label, has_text, read_only):
+        """The step instructions and controls match the mode (A-37, A-8)."""
+        with self.step(f"{label} mode surface"):
+            text = page.inner_text(".steering-instructions").lower()
+            has_search = page.locator("#feature-search-input").count() > 0
+            if read_only:
+                if "double-click" in text or "search" in text:
+                    self.issue("text-only instructions mention double-click or search", text[:120])
+                if has_search:
+                    self.issue("text-only mode shows the concept search")
+                note = page.inner_text("#slider-readonly-note").strip()
+                if "rephrase" not in note.lower():
+                    self.issue("read-only note is missing", note)
+            elif "double-click" not in text and page.locator("#sliders-container").count():
+                self.issue("slider instructions do not mention double-click", text[:120])
+            if not read_only and page.locator("#sliders-container").count() and not has_search:
+                self.issue("the concept search is missing next to the sliders")
+
+    def check_read_only_sliders(self, page, label):
+        """Every slider of the text-only block is disabled and styled read-only."""
+        sliders = page.locator("#sliders-container input.slider-control")
+        count = sliders.count()
+        enabled = page.locator("#sliders-container input.slider-control:not([disabled])").count()
+        if count < 2:
+            self.issue(f"expected the read-only slider grid, found {count} sliders")
+        if enabled:
+            self.issue(f"{enabled} slider(s) of the text-only block can be moved")
+        first = sliders.first
+        before = first.input_value()
+        first.evaluate("el => el.dispatchEvent(new Event('input', { bubbles: true }))")
+        if first.input_value() != before:
+            self.issue("a read-only slider changed")
+        self.api("read-only sliders", None, {"sliders": count, "enabled": enabled})
+        self.shoot(page, f"{label}_it1_readonly_sliders")
+
+    SLIDER_STATE_JS = r"""() => {
+        const rows = [];
+        for (const [fid, v] of Object.entries(featureAdjustments)) {
+            if (Math.abs(v) < 0.001) continue;
+            const box = document.getElementById('slider-value-' + fid);
+            const input = document.getElementById('slider-' + fid);
+            rows.push({
+                fid, acting: v, expected: formatAdjustmentValue(v),
+                shown: box ? box.textContent.trim() : null,
+                slider: input ? parseFloat(input.value) : null,
+                disabled: input ? input.disabled : null,
+            });
+        }
+        const shownNotActing = Array.from(document.querySelectorAll('.slider-value'))
+            .map(el => ({ fid: el.id.replace('slider-value-', ''), text: el.textContent.trim() }))
+            .filter(x => !/^[+-]?0(\.00)?$/.test(x.text) && Math.abs(featureAdjustments[x.fid] || 0) < 0.001);
+        return { rows, shownNotActing };
+    }"""
+
+    def check_sliders_match_text(self, page, label, data, read_only, previous):
+        """Read-only sliders show exactly the values that act, which are the parsed text values."""
+        state = page.evaluate(self.SLIDER_STATE_JS)
+        server = {str(k): float(v) for k, v in (data.get("adjustments") or {}).items() if abs(float(v)) > 0.001}
+        for fid, v in server.items():
+            if abs(round(v * 20) / 20 - v) > 1e-9:
+                self.issue(f"text value {fid}={v} is not on the 0.05 slider grid")
+        acting = {r["fid"]: r["acting"] for r in state["rows"]}
+        if read_only:
+            if set(acting) != set(server):
+                self.issue("sliders that act differ from the parsed text", f"acting={sorted(acting)} text={sorted(server)}")
+            for fid, v in server.items():
+                if abs(acting.get(fid, 0) - v) > 1e-9:
+                    self.issue(f"slider {fid} acts with {acting.get(fid)} but the text set {v}")
+            for row in state["rows"]:
+                if row["shown"] != row["expected"]:
+                    self.issue(f"slider {row['fid']} shows {row['shown']}, acting {row['expected']}")
+                if row["slider"] is not None and abs(row["slider"] - (200 + row["acting"] * 200)) > 1:
+                    self.issue(f"slider {row['fid']} knob is not at the acting value")
+                if row["disabled"] is False:
+                    self.issue(f"slider {row['fid']} is not read-only")
+            if state["shownNotActing"]:
+                self.issue("sliders show a value that does not act", json.dumps(state["shownNotActing"]))
+            if previous:
+                gone = [f for f in previous if f not in server and f in acting]
+                if gone:
+                    self.issue("the second text request did not replace the first", ",".join(gone))
+        self.api("sliders vs text", None, {"text_values": server, "acting": acting,
+                                           "read_only": read_only, "replaced": bool(previous)})
+        return server
+
+    def text_request(self, page, label, request_text=None, read_only=False, previous=None, shot="text_evidence"):
+        request_text = request_text or TEXT_REQUEST
+        self.text_requests += 1
+        page.fill("#text-input", request_text)
         with page.expect_response(
             lambda r: "/parse-text-steering" in r.url, timeout=self.slow_ms
         ) as info:
@@ -663,7 +819,7 @@ class Walkthrough:
             "parse-text-steering",
             info.value.status,
             {
-                "query": TEXT_REQUEST,
+                "query": request_text,
                 "status": data.get("status"),
                 "message": data.get("message"),
                 "features": [
@@ -686,7 +842,9 @@ class Walkthrough:
                 || document.getElementById('text-steering-no-match')?.style.display === ''"""
         )
         page.locator("#detected-tags-container").scroll_into_view_if_needed()
-        self.shoot(page, f"{label}_it1_text_evidence")
+        server = self.check_sliders_match_text(page, label, data, read_only, previous)
+        self.shoot(page, f"{label}_it1_{shot}")
+        return server
 
     # ---------------------------------------------------------- questionnaire
 
@@ -702,6 +860,10 @@ class Walkthrough:
             if qfile not in self.seen_questionnaires:
                 self.seen_questionnaires.add(qfile)
                 self.shoot(page, label)
+            if final:
+                self.final_page(page)
+            else:
+                self.block_questionnaire(page, last_label)
             filled = page.evaluate(FILL_QUESTIONNAIRE_JS)
             self.api("questionnaire fill", None, {"file": qfile, "filled": filled})
             invalid = page.evaluate(
@@ -714,6 +876,46 @@ class Walkthrough:
                 return
             with page.expect_navigation(timeout=self.slow_ms):
                 page.click("#questionnaireSubmit")
+
+    def block_questionnaire(self, page, last_label):
+        """The after-block questionnaire names the block neutrally and shows its goal again (G1)."""
+        if page.locator('input[name="g1_goal_met"]').count() == 0:
+            return  # another questionnaire file (e.g. the slider study's)
+        heading = page.inner_text(".questionnaire-title").strip()
+        if self.neutral_expected and not re.search(r"Approach [A-Z]\b", heading):
+            self.issue("the block questionnaire does not show the neutral label", heading)
+        shown = page.inner_text("#goal-reminder-text").strip() if page.locator("#goal-reminder-text").count() else ""
+        if self.require_goal and shown != GOAL_TEXT:
+            self.issue("G1 does not show the goal typed before the block", shown)
+        for field in ("e1_easy_to_use", "e2_quick_understanding", "g1_goal_met"):
+            if page.locator(f'input[name="{field}"]').count() != 7:
+                self.issue(f"{field} is not a 7-point item")
+        self.api("block questionnaire", None, {"label": last_label, "goal_shown": shown})
+
+    def final_page(self, page):
+        """Recall aid, forced choices without 'same', and the other final items."""
+        blocks = page.locator("#recall-aid .recall-block").count()
+        if blocks != 2:
+            self.issue("recall aid does not show both blocks", str(blocks))
+        recall_text = page.inner_text("#recall-aid") if blocks else ""
+        for heading in self.label_to_condition:
+            if f"Approach {heading}" not in recall_text:
+                self.issue(f"recall aid does not name Approach {heading}")
+        if self.require_goal and recall_text.count(GOAL_TEXT) != blocks:
+            self.issue("recall aid does not show each block's goal")
+        for field, choice in FORCED_CHOICES.items():
+            values = page.eval_on_selector_all(
+                f'input[name="{field}"]', "els => els.map(e => e.value)"
+            )
+            if sorted(values) != ["A", "B"]:
+                self.issue(f"{field} is not a forced A/B choice", str(values))
+            page.click(f'label:has(input[name="{field}"][value="{choice}"])')
+        page.click('label:has(input[name="know_author"][value="no"])')
+        page.fill("#h_purpose_text", "QA walkthrough: comparing two interfaces")
+        page.select_option("#demo_age_band", "25-34")
+        page.select_option("#demo_field", "cs_it")
+        page.click('label:has(input[name="demo_movie_familiarity"][value="4"])')
+        self.api("final page", None, {"recall_blocks": blocks, "choices": FORCED_CHOICES})
 
     # ------------------------------------------------------------- event log
 
@@ -738,10 +940,18 @@ class Walkthrough:
                     return
                 n_models = len(json.loads(Path(self.args.config).read_text(encoding="utf-8")).get("models") or [1])
                 conf = json.loads(Path(self.args.config).read_text(encoding="utf-8"))
+                full_walk = not self.args.approaches
                 counts, problems = check_export(
                     resp.body(),
                     approaches=self.args.approaches or n_models,
                     iterations=int(conf.get("num_iterations") or 3),
+                    goals=self.require_goal,
+                    text_requests=self.text_requests,
+                    forced_choices=(
+                        {"choices": FORCED_CHOICES, "label_to_condition": self.label_to_condition}
+                        if full_walk and conf.get("questionnaire_file") and self.require_goal
+                        else None
+                    ),
                 )
                 self.log["event_counts"] = counts
                 print("[qa] event counts: %s" % dict(counts), flush=True)
@@ -759,9 +969,18 @@ class Walkthrough:
             conf = json.loads(Path(self.args.config).read_text(encoding="utf-8"))
         except Exception:
             return
-        for idx, model in enumerate(conf.get("models") or []):
+        models = conf.get("models") or []
+        self.neutral_expected = len(models) > 1 and bool(conf.get("randomize_approach_order", True))
+        self.require_goal = bool(conf.get("require_goal"))
+        sigs = {}
+        for idx, model in enumerate(models):
             name = model.get("name") or f"Approach {chr(65 + idx)}"
             self.name_to_id[name] = slug(model.get("id") or name)
+            mods = set(model.get("enabled_modalities") or [])
+            sig = "hybrid" if {"sliders", "text"} <= mods else "text" if "text" in mods else "sliders"
+            sigs.setdefault(sig, []).append(slug(model.get("id") or name))
+        # a signature only identifies a condition when exactly one approach has it
+        self.sig_to_id = {sig: ids[0] for sig, ids in sigs.items() if len(ids) == 1}
 
     def wait_for_server(self):
         deadline = time.time() + 60
