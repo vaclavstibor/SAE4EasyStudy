@@ -86,6 +86,16 @@ study agree. Free-text fields (goal, text requests, searches, questionnaire comm
 `--raw` (administrators only) keeps identifiers; raw exports must stay outside git (`exports/`
 and `*_raw*.zip` are ignored).
 
+## Time rule (exclusions)
+
+`participants.csv` has `duration_s` (joined to finished), `block_s` (seconds per block, in the
+order taken: first list of iteration 1 to `approach-complete`; the goal page is not counted) and
+`time_excluded` (`true` when total < 5 min or any block < 1 min; empty while it cannot be
+decided, e.g. the participant did not finish). Thresholds: `MIN_TOTAL_SECONDS`,
+`MIN_BLOCK_SECONDS` in `server/platform/eventlog/export.py`. The goal (`goal-text`), the final
+choices mapped to conditions (`forced_choice_conditions`) and the label of each condition
+(`label_to_condition`) are events of the same log.
+
 ## Tests
 
 * Without torch (any machine with flask, flask-sqlalchemy, flask-wtf, flask-session,

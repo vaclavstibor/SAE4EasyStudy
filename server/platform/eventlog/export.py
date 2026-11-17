@@ -170,6 +170,48 @@ EVENT_COLUMNS = [
 ]
 
 
+# Time rule of the interface study (docs/PLAN.md, exclusions): total < 5 min or any block < 1 min.
+MIN_TOTAL_SECONDS = 300
+MIN_BLOCK_SECONDS = 60
+
+
+def block_seconds(events: List[dict]) -> Dict[int, Optional[float]]:
+    """Seconds spent in each block (approach), by approach_index, from one participant's events.
+
+    A block runs from the first list shown in iteration 1 (after the goal page) to its
+    ``approach-complete``; ``approach-started`` stands in when no list was logged. None when
+    the block has no start or no end (the participant left in it).
+    """
+    first_list, started, ended = {}, {}, {}
+    for e in sorted(events, key=lambda r: r["server_ts"] or datetime.datetime.min):
+        i, ts = e.get("approach_index"), e.get("server_ts")
+        if i is None or ts is None:
+            continue
+        if e["type"] == "recommendations-shown" and e.get("iteration") == 1:
+            first_list.setdefault(i, ts)
+        elif e["type"] == "approach-started":
+            started.setdefault(i, ts)
+        elif e["type"] == "approach-complete":
+            ended[i] = ts
+    out = {}
+    for i in sorted(set(started) | set(first_list) | set(ended)):
+        start, end = first_list.get(i) or started.get(i), ended.get(i)
+        out[i] = round((end - start).total_seconds(), 3) if start and end else None
+    return out
+
+
+def time_excluded(duration_s: Optional[float], blocks: Dict[int, Optional[float]], n_blocks: int) -> Optional[bool]:
+    """True when the time rule excludes the participant, None while it cannot be decided."""
+    if duration_s is None:
+        return None
+    if duration_s < MIN_TOTAL_SECONDS:
+        return True
+    times = [blocks.get(i) for i in range(n_blocks)]
+    if any(t is not None and t < MIN_BLOCK_SECONDS for t in times):
+        return True
+    return None if any(t is None for t in times) else False
+
+
 def _extra(participation: Participation) -> dict:
     try:
         extra = json.loads(participation.extra_data) if participation.extra_data else {}
@@ -251,23 +293,31 @@ def build_export(
     p_cols = [
         "participant_code", "joined_at", "finished_at", "duration_s", "language", "age_group",
         "gender", "education", "ml_familiar", "order_slot", "approach_order", "approach_labels",
-        "complete", "missing", "n_events",
+        "complete", "missing", "n_events", "block_s", "time_excluded",
     ]
     if not anonymise:
         p_cols += ["participation_id", "uuid", "participant_email", "extra_data"]
     n_events = {}
+    by_code = {}
     for rec in events:
         n_events[rec["participant_code"]] = n_events.get(rec["participant_code"], 0) + 1
+        by_code.setdefault(rec["participant_code"], []).append(rec)
+    try:
+        n_blocks = max(1, len((json.loads(study.settings or "{}") or {}).get("models") or []))
+    except (TypeError, ValueError):
+        n_blocks = 1
     p_rows = []
     for p in parts:
         extra = _extra(p)
         chk = checks.get(p.id)
         dur = (p.time_finished - p.time_joined).total_seconds() if p.time_finished and p.time_joined else None
+        blocks = block_seconds(by_code.get(codes[p.id], []))
+        block_list = [blocks.get(i) for i in range(n_blocks)]
         row = [
             codes[p.id], p.time_joined, p.time_finished, dur, p.language, p.age_group, p.gender,
             p.education, p.ml_familiar, extra.get("assignment_slot"), extra.get("approach_order"),
             extra.get("approach_labels"), chk.complete if chk else None, chk.missing if chk else None,
-            n_events.get(codes[p.id], 0),
+            n_events.get(codes[p.id], 0), block_list, time_excluded(dur, blocks, n_blocks),
         ]
         if not anonymise:
             row += [p.id, p.uuid, p.participant_email, p.extra_data]
