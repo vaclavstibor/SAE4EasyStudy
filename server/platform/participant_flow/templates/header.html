@@ -63,5 +63,7 @@
           font-size: 24pt;
       }
     </style>
+    {# browser event queue: clicks, requests, lifecycle (no-op outside a participation) #}
+    {% if eventlog_snippet is defined %}{{ eventlog_snippet("participant-flow") }}{% endif %}
   </head>
   <body>

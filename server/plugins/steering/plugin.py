@@ -62,6 +62,13 @@ PLUGIN = StudyPluginContract(
     },
 )
 
+# Browser events (POST /eventlog/ingest) are completed with the participant's current
+# approach, condition, iteration and slot from the server-side session.
+from server.platform.eventlog.routes import register_context_resolver  # noqa: E402
+from .service.event_context import resolve_event_context  # noqa: E402
+
+register_context_resolver(PLUGIN_NAME, resolve_event_context)
+
 
 def get_plugin():
     return PLUGIN

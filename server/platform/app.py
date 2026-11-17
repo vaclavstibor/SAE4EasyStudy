@@ -19,6 +19,7 @@ from server.platform.auth import auth as auth_blueprint
 from server.platform.participant_flow import bp as participant_flow_blueprint
 from server.platform.participant_flow import emit_assets
 from server.platform.eventlog import models as _eventlog_models  # noqa: F401  (tables for create_all)
+from server.platform.eventlog import routes as eventlog_routes
 from server.platform.eventlog.sqlite import install_sqlite_pragmas
 from server.platform.persistence.base_models import User
 from server.platform.persistence.db import csrf, db, resolve_database_url, sess
@@ -114,6 +115,8 @@ def create_app() -> flask.Flask:
 
     with app.app_context():
         db.create_all()
+
+    eventlog_routes.init_app(app)  # /eventlog/ingest, the browser script, outbox replay
 
     time_int = int(time.time())
     seed = os.getpid() + time_int

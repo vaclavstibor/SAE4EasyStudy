@@ -6,6 +6,7 @@
     <title>{{ title }} - SAE Steering</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% if eventlog_snippet is defined %}{{ eventlog_snippet("steering") }}{% endif %}
     <style>
         :root {
             --model-a-color: #007bff;
@@ -1248,6 +1249,9 @@
         const featureAdjustments = {};
         const sentAdjustments = {};   // tracks what was already sent to backend
         let currentIteration = {{ iteration|default(1) }};
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.StudyEventLog) window.StudyEventLog.setContext({ iteration: currentIteration });
+        });
         window.excludedMoviesFromText = [];
         let preferencesApproved = {{ 'true' if preferences_approved else 'false' }};
         const _iterationLockedFinal = {{ 'true' if iteration_locked_final else 'false' }};
@@ -1275,6 +1279,11 @@
         const searchQueryHistory = [];
 
         function logUiEvent(eventType, payload = {}) {
+            // Preferred path: the batching browser queue (never blocks, retries, beacon on leave).
+            if (window.StudyEventLog) {
+                window.StudyEventLog.log(eventType, payload);
+                return;
+            }
             fetch('{{ url_for("sae_steering.log_ui_event") }}', {
                 method: 'POST',
                 credentials: 'same-origin',
@@ -1888,6 +1897,7 @@
 
                     if (data.iteration) {
                         currentIteration = data.iteration;
+                        if (window.StudyEventLog) window.StudyEventLog.setContext({ iteration: currentIteration });
                         const maxIter = {{ max_iterations }};
                         const badge = document.getElementById('iteration-badge');
                         if (currentIteration > maxIter) {
