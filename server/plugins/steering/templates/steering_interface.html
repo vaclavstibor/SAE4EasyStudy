@@ -1780,7 +1780,20 @@
                 ...Object.keys(likedMovies).map(Number)
             ];
 
-            return { filteredAdjustments: deltaAdjustments, suppressedFeatures, allExcluded, controlState };
+            // Exactly the values this payload was computed from. Only these may be
+            // marked as sent when the response arrives (A-0): the live state can have
+            // moved while the request was in flight.
+            const sentSnapshot = Object.assign({}, featureAdjustments);
+
+            return { filteredAdjustments: deltaAdjustments, suppressedFeatures, allExcluded, controlState, sentSnapshot };
+        }
+
+        // Mark as sent exactly what was sent (pure; unit-tested in tests/plugins/steering).
+        function commitSentSnapshot(sent, snapshot) {
+            for (const [k, v] of Object.entries(snapshot)) {
+                sent[k] = v;
+            }
+            return sent;
         }
 
         function collectSearchContext() {
@@ -1809,7 +1822,7 @@
             loadingOverlay.classList.remove('hidden');
 
             try {
-                const { filteredAdjustments, suppressedFeatures, allExcluded, controlState } = buildAdjustmentPayload();
+                const { filteredAdjustments, suppressedFeatures, allExcluded, controlState, sentSnapshot } = buildAdjustmentPayload();
 
                 const response = await fetch('{{ url_for("sae_steering.adjust_features") }}', {
                     method: 'POST',
@@ -1834,9 +1847,7 @@
                 const data = await response.json();
 
                 if (data.status === 'success') {
-                    for (const [k, v] of Object.entries(featureAdjustments)) {
-                        sentAdjustments[k] = v;
-                    }
+                    commitSentSnapshot(sentAdjustments, sentSnapshot);
 
                     recordActivity();
 
