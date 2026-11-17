@@ -13,13 +13,13 @@ from pathlib import Path
 import flask
 import numpy as np
 from flask_login import LoginManager
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
 
 from server.platform.admin import main as main_blueprint
 from server.platform.auth import auth as auth_blueprint
 from server.platform.participant_flow import bp as participant_flow_blueprint
 from server.platform.participant_flow import emit_assets
+from server.platform.eventlog import models as _eventlog_models  # noqa: F401  (tables for create_all)
+from server.platform.eventlog.sqlite import install_sqlite_pragmas
 from server.platform.persistence.base_models import User
 from server.platform.persistence.db import csrf, db, resolve_database_url, sess
 from server.platform.runtime.plugin_registry import load_canonical_plugin_contracts
@@ -34,16 +34,7 @@ PLATFORM_ROOT = Path(__file__).resolve().parent
 SERVER_ROOT = PLATFORM_ROOT.parent
 
 
-@event.listens_for(Engine, "connect")
-def set_sqlite_pragma(dbapi_connection, connection_record):
-    driver = type(dbapi_connection).__module__ or ""
-    if "sqlite" not in driver.lower():
-        return
-    cursor = dbapi_connection.cursor()
-    try:
-        cursor.execute("PRAGMA foreign_keys=ON")
-    finally:
-        cursor.close()
+install_sqlite_pragmas()  # foreign keys, WAL and busy_timeout on SQLite
 
 
 def create_app() -> flask.Flask:
