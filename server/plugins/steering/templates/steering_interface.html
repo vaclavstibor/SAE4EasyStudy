@@ -1624,7 +1624,18 @@
             });
         }
 
-        async function applyTextSteering() {
+        // Text typed but not applied yet (A-19). Pure; unit-tested in tests/plugins/steering.
+        let appliedTextQuery = '';   // the text last parsed by the server
+        function pendingTextToApply(inputValue, appliedQuery) {
+            const query = String(inputValue || '').trim();
+            return query && query !== appliedQuery ? query : '';
+        }
+
+        // Returns true when the text was parsed and matched something (or was empty
+        // and nothing was asked), false on error / no match. `implicit` marks an apply
+        // triggered by "Get Recommendations" instead of "Apply Text Preferences".
+        async function applyTextSteering(options = {}) {
+            const implicit = !!(options && options.implicit === true);
             const input = document.getElementById('text-input');
             const container = document.getElementById('detected-tags-container');
             const noMatchBox = document.getElementById('text-steering-no-match');
@@ -1632,18 +1643,18 @@
             if (noMatchBox) noMatchBox.style.display = 'none';
             if (!query) {
                 showToast('Enter a text prompt first.');
-                return;
+                return false;
             }
             if (query.length > TEXT_STEERING_MAX_CHARS) {
                 showToast(`Text query too long (max ${TEXT_STEERING_MAX_CHARS} characters).`);
-                return;
+                return false;
             }
             try {
                 const response = await fetch(ROUTES.parseTextSteering, {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: JSON_CSRF_HEADERS,
-                    body: JSON.stringify({ query })
+                    body: JSON.stringify({ query, implicit })
                 });
                 const data = await response.json();
                 if (!response.ok) {
@@ -1696,18 +1707,21 @@
                         </span>
                     `).join('') + evidence;
                 }
+                appliedTextQuery = query;
                 if (data.status === 'no-match') {
                     if (noMatchBox) {
                         noMatchBox.textContent = data.message || 'We could not match your text to any feature.';
                         noMatchBox.style.display = '';
                     }
                     showToast('No concepts matched - try different wording.');
-                } else {
-                    showToast('Text preferences converted to feature adjustments.');
+                    return false;
                 }
+                showToast('Text preferences converted to feature adjustments.');
+                return true;
             } catch (error) {
                 console.error(error);
                 showToast('Could not parse text preferences.');
+                return false;
             }
         }
 
@@ -1818,6 +1832,16 @@
         // ------------------------------------------------------------------
         async function fetchAndRender() {
             if (!refreshResolutionGate(true)) return;
+            // A-19: text typed but not applied is applied first, as if "Apply Text
+            // Preferences" had been clicked, so the parsed values act and are shown.
+            // If it cannot be applied (error / no match) we stop here: the participant
+            // sees why and can fix the text instead of losing it silently.
+            const pendingText = pendingTextToApply(
+                document.getElementById('text-input')?.value, appliedTextQuery);
+            if (pendingText) {
+                const ok = await applyTextSteering({ implicit: true });
+                if (!ok) return;
+            }
             const loadingOverlay = document.getElementById('loading-overlay');
             loadingOverlay.classList.remove('hidden');
 
@@ -1910,6 +1934,7 @@
                     const textInput = document.getElementById('text-input');
                     if (textInput) {
                         textInput.value = '';
+                        appliedTextQuery = '';
                         textInput.dispatchEvent(new Event('input'));
                     }
                     loadSteeringSuggestions();

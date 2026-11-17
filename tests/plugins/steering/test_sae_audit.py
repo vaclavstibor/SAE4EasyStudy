@@ -157,6 +157,43 @@ def test_text_steering_audit_writes_typed_query_and_matches(app_ctx):
         assert match.direction == "boost"
 
 
+def test_a19_text_steering_audit_records_implicit_flag(app_ctx):
+    """A-19: an apply triggered by "Get Recommendations" is logged with implicit=True."""
+    app, db = app_ctx
+    study, participation = _seed_participation(db)
+
+    class Resolved:
+        features = []
+        adjustments = {}
+        metadata = {"segments": []}
+
+    with app.test_request_context("/"):
+        from flask import session
+
+        from server.plugins.steering.persistence.models import SaeSteeringEvent
+        from server.plugins.steering.service import audit
+
+        session["participation_id"] = participation.id
+        session["user_study_id"] = study.id
+        session["approach_order"] = [0, 1]
+        session["current_phase"] = 0
+        for text, implicit in (("explicit", False), ("implicit", True)):
+            audit.record_text_steering(
+                text,
+                Resolved(),
+                participation_id=participation.id,
+                approach_index=0,
+                active_model={"steering_mode": "both"},
+                iteration=1,
+                implicit=implicit,
+            )
+        events = {
+            e.raw_payload["query"]: e.raw_payload["implicit"]
+            for e in SaeSteeringEvent.query.filter_by(event_type="text-steering-parsed")
+        }
+        assert events == {"explicit": False, "implicit": True}
+
+
 def test_enabled_modalities_are_authoritative_for_steering_mode(app_ctx):
     from server.plugins.steering.study_config import normalize_study_config
 

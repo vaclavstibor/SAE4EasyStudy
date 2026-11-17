@@ -414,6 +414,7 @@ def record_text_steering(
     active_model: dict,
     iteration: int,
     composition_mode: str = "replace",
+    implicit: bool = False,
 ) -> SaeTextSteeringQuery:
     if not query:
         raise AuditContractError("Text steering query is required")
@@ -430,6 +431,8 @@ def record_text_steering(
             "segments": resolved.metadata.get("segments", []),
             "cluster_adjustments": resolved.adjustments,
             "composition_mode": composition_mode,
+            # True: applied by "Get Recommendations", not by an explicit apply click.
+            "implicit": bool(implicit),
             # The text map that grounded it (grounded text only).
             "text_evidence": resolved.metadata.get("text_evidence"),
         },

@@ -73,3 +73,44 @@ def test_a0_fetch_and_render_uses_the_snapshot_not_live_state():
     assert not re.search(r"Object\.entries\(featureAdjustments\)\)\s*\{\s*sentAdjustments", body)
     payload = _function_source("buildAdjustmentPayload")
     assert "const sentSnapshot = Object.assign({}, featureAdjustments)" in payload
+
+
+@needs_node
+def test_a19_pending_text_detection():
+    script = (
+        "let appliedTextQuery = '';"
+        + _function_source("pendingTextToApply")
+        + """
+        console.log(JSON.stringify([
+          pendingTextToApply('  more action ', ''),
+          pendingTextToApply('more action', 'more action'),
+          pendingTextToApply('   ', ''),
+          pendingTextToApply(null, ''),
+          pendingTextToApply('less gore', 'more action'),
+        ]));
+        """
+    )
+    assert _node(script) == ["more action", "", "", "", "less gore"]
+
+
+def test_a19_get_recommendations_applies_pending_text_first():
+    body = _function_source("fetchAndRender")
+    apply_at = body.index("applyTextSteering({ implicit: true })")
+    # applied before the loading overlay and before the payload is built
+    assert apply_at < body.index("loadingOverlay.classList.remove")
+    assert apply_at < body.index("buildAdjustmentPayload()")
+    assert "pendingTextToApply(" in body
+    # a failed or no-match implicit apply stops the fetch instead of dropping the text
+    assert re.search(r"if \(!ok\) return;", body)
+    # the explicit button must not be flagged implicit
+    assert "addEventListener('click', applyTextSteering)" in SRC
+    assert "body: JSON.stringify({ query, implicit })" in SRC
+
+
+def test_a19_server_reads_and_logs_the_implicit_flag():
+    root = TEMPLATE.parents[1]
+    actions = (root / "routes/steering/actions.py").read_text(encoding="utf-8")
+    audit = (root / "service/audit.py").read_text(encoding="utf-8")
+    assert 'implicit = data.get("implicit") is True' in actions
+    assert "implicit=implicit," in actions
+    assert '"implicit": bool(implicit)' in audit

@@ -129,6 +129,9 @@ def parse_text_steering():
     composition_mode = str(composition_mode).strip().lower()
     if composition_mode not in SUPPORTED_TEXT_COMPOSITION_MODES:
         composition_mode = DEFAULT_TEXT_COMPOSITION_MODE
+    # A-19: True when the text was applied by "Get Recommendations" instead of
+    # an explicit "Apply Text Preferences" click.
+    implicit = data.get("implicit") is True
     previous = _read_scoped_text_steering().get("adjustments") or {}
     composed_adjustments = _compose_text_adjustments(
         composition_mode, previous, resolved.adjustments
@@ -148,6 +151,7 @@ def parse_text_steering():
                 active_model=active_model,
                 iteration=session.get("iteration", 1),
                 composition_mode=composition_mode,
+                implicit=implicit,
             )
     session["last_text_steering"] = {
         "scope": _text_steering_scope(),
