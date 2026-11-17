@@ -376,7 +376,10 @@ def _cue_pieces(text: str) -> Tuple[List[str], str]:
     out, carry = [], ""
     for piece in _CUE_SPLIT_RE.split(text):
         carry = f"{carry} {piece}" if carry else piece
-        if any(t not in _NEGATIVE_CUES and t not in _POSITIVE_CUES for t in _tokens(carry)):
+        if any(
+            t not in _NEGATIVE_CUES and t not in _POSITIVE_CUES and t not in _INTENSITY_TOKENS
+            for t in _tokens(carry)
+        ):
             out.append(carry)
             carry = ""
     return out, carry
@@ -424,6 +427,60 @@ def parse_request(
                 if piece.strip():
                     out.append((piece.strip(), sign))
     return out
+
+
+# Intensity words (item 6 of the interface study). Rules, no model.
+# candidate source: a published booster-word lexicon, to verify before citing.
+# A phrase is one slider step in total; its words scale that step before it acts.
+INTENSITY_LEXICON = {
+    "down": {"multiplier": 0.5, "words": ("a bit", "a little", "slightly", "somewhat")},
+    "up": {"multiplier": 1.5, "words": ("a lot", "much", "very", "really", "way")},
+    # "no ... at all", "without any", "none": a full step away (value -1 for the phrase).
+    "negation": {"multiplier": 1.0, "words": ("at all", "without any", "none of the", "none of", "none")},
+}
+_SLIDER_STEP = 0.05
+
+
+def snap_to_slider_grid(value: float, step: float = _SLIDER_STEP) -> float:
+    """Round to the slider grid (0.05) and clip to the slider range [-1, 1]."""
+    return round(round(max(-1.0, min(1.0, float(value))) / step) * step, 2) + 0.0
+
+
+def _words_re(words) -> "re.Pattern":
+    return re.compile(r"\b(?:%s)\b" % "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True)), re.IGNORECASE)
+
+
+_DOWN_RE = _words_re(INTENSITY_LEXICON["down"]["words"])
+_UP_RE = _words_re(INTENSITY_LEXICON["up"]["words"])
+_NEGATION_RE = re.compile(
+    r"\bno\b.*\bat all\b|\bwithout any\b|\bnone\b", re.IGNORECASE
+)
+_NEGATION_WORDS_RE = _words_re(INTENSITY_LEXICON["negation"]["words"])
+# Intensity words are not content: "much less romance" is one phrase, not "much" + "less romance".
+_INTENSITY_TOKENS = frozenset(
+    t
+    for kind in ("down", "up", "negation")
+    for w in INTENSITY_LEXICON[kind]["words"]
+    for t in w.split()
+)
+
+
+def read_intensity(phrase: str) -> Tuple[str, float, bool]:
+    """``(phrase without its intensity words, multiplier, negated)``.
+
+    Down words scale the phrase's step by 0.5, up words by 1.5 (both kinds in one
+    phrase cancel). A negation ("no ... at all", "without any", "none") makes the
+    phrase a full step away: ``negated`` is True and the multiplier 1.0.
+    The caller clips the scaled values to the slider range."""
+    if _NEGATION_RE.search(phrase):
+        clean = _UP_RE.sub(" ", _DOWN_RE.sub(" ", _NEGATION_WORDS_RE.sub(" ", phrase)))
+        return " ".join(clean.split()) or phrase, INTENSITY_LEXICON["negation"]["multiplier"], True
+    down, up = bool(_DOWN_RE.search(phrase)), bool(_UP_RE.search(phrase))
+    clean = _UP_RE.sub(" ", _DOWN_RE.sub(" ", phrase))
+    mult = 1.0
+    if down != up:
+        mult = INTENSITY_LEXICON["down" if down else "up"]["multiplier"]
+    return " ".join(clean.split()) or phrase, mult, False
 
 
 def concept_matrix(item_codes: np.ndarray, cluster_map: Dict[str, Sequence[int]]) -> np.ndarray:
@@ -1206,6 +1263,13 @@ def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
     results = []
     for clause, sign in parse_request(text, grounder.is_title):
         phrase = grounder.resolve(clause, sign)
+        mult, negated = 1.0, False
+        if phrase.kind != "title":  # a title keeps its words ("Very Bad Things")
+            clean, mult, negated = read_intensity(clause)
+            if negated:
+                sign = -1
+            if clean != clause or negated:
+                phrase = grounder.resolve(clean, sign)
         if phrase.kind == "label":
             clusters = {phrase.cluster_id: 1.0}
         else:
@@ -1225,7 +1289,11 @@ def ground_request(text: str, grounder: TextGrounder) -> List[dict]:
                 "sign": sign,
                 "kind": phrase.kind,
                 "matched_terms": phrase.terms,
-                "clusters": {c: sign * w for c, w in clusters.items()},
+                "clusters": {
+                    c: max(-1.0, min(1.0, sign * w * mult)) for c, w in clusters.items()
+                },
+                "intensity": mult,
+                "negated": negated,
                 "evidence": grounder.evidence(phrase),
                 "words": grounder.read_words(phrase),
             }

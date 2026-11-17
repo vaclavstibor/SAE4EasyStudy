@@ -17,6 +17,7 @@ from typing import Any, Dict
 
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, is_latent_strategy
 from ..recommendation.latent_runtime import get_latent_runtime
+from ..recommendation.latent_steering import snap_to_slider_grid
 from ..recommendation.sae_recommender import get_sae_recommender
 from .base import SteeringResult
 
@@ -33,7 +34,13 @@ def apply_grounded_text(query: str, *, active_model: dict) -> SteeringResult:
         for cluster_id, value in phrase["clusters"].items():
             values[cluster_id] = values.get(cluster_id, 0.0) + value
             origin.setdefault(cluster_id, phrase["phrase"])
-    adjustments = {c: round(max(-1.0, min(1.0, v)), 2) for c, v in values.items() if abs(v) >= 0.01}
+    # A-6: the values act and are shown on the slider grid (0.05), so a read-only
+    # slider shows exactly the value that acts.
+    adjustments = {}
+    for cluster_id, value in values.items():
+        snapped = snap_to_slider_grid(value)
+        if snapped != 0.0:
+            adjustments[cluster_id] = snapped
 
     features = [
         {
@@ -58,6 +65,8 @@ def apply_grounded_text(query: str, *, active_model: dict) -> SteeringResult:
             "clusters": p["clusters"],
             "evidence": p.get("evidence", []),
             "words": p.get("words", []),
+            "intensity": p.get("intensity", 1.0),
+            "negated": bool(p.get("negated", False)),
         }
         for p in phrases
     ]
