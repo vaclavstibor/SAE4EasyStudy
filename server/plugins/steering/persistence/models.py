@@ -573,3 +573,30 @@ class SaeElicitationPick(db.Model):
             "created_at",
         ),
     )
+
+
+class SaeOrderSlot(db.Model):
+    """Atomic claim of one counterbalancing slot of a study.
+
+    A slot is held by at most one participation (unique study+slot), and a
+    participation holds at most one slot. Concurrent joins race on the unique key,
+    so two participants can never take the same slot; the loser retries with the
+    next one. A slot of a dropout is handed on by a compare-and-swap UPDATE.
+    """
+
+    __tablename__ = "sae_order_slot"
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    user_study_id = db.Column(
+        db.Integer, db.ForeignKey("userstudy.id", ondelete="CASCADE"), nullable=False
+    )
+    slot = db.Column(db.Integer, nullable=False)
+    participation_id = db.Column(
+        db.Integer, db.ForeignKey("participation.id", ondelete="CASCADE"), nullable=False
+    )
+    claimed_at = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("user_study_id", "slot", name="uq_sae_order_slot_study_slot"),
+        db.UniqueConstraint("participation_id", name="uq_sae_order_slot_participation"),
+    )

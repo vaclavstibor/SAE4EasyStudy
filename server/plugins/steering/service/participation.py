@@ -3,11 +3,15 @@
 import datetime
 import json
 import secrets
+import time
 
 from flask import request, session
 
+from sqlalchemy.exc import IntegrityError, OperationalError
+
 from server.platform.persistence.base_models import Participation, UserStudy
 from server.platform.persistence.db import db
+from server.plugins.steering.persistence.models import SaeOrderSlot
 
 from ..study_config import normalize_study_config
 from .assignment import label_mapping, order_for_slot, pick_slot
@@ -122,36 +126,111 @@ def assign_counterbalanced(participation, count, now=None):
     now = now or datetime.datetime.utcnow()
     study = UserStudy.query.filter(UserStudy.id == participation.user_study_id).first()
     seed = "%s" % (study.guid if study is not None else participation.user_study_id)
-    others = Participation.query.filter(
-        Participation.user_study_id == participation.user_study_id,
-        Participation.id != participation.id,
-    ).all()
-    records, extras = [], {}
-    for other in others:
-        other_extra = _load_extra(other)
-        extras[other.id] = other_extra
-        records.append(
-            {
-                "id": other.id,
-                "slot": other_extra.get("assignment_slot"),
-                "finished": other.time_finished is not None,
-                "joined": other.time_joined,
-                "released": bool(other_extra.get("slot_released")),
-            }
-        )
-    slot, released_ids = pick_slot(records, now)
-    for other in others:
-        if other.id in released_ids:
-            extras[other.id]["slot_released"] = True
-            other.extra_data = json.dumps(extras[other.id])
+    slot = claim_slot(participation, now)
     raw_order = order_for_slot(count, seed, slot)
     labels = label_mapping(count, seed, participation.id)
+    extra = _load_extra(participation)  # re-read: claim_slot may have touched other rows
     extra["assignment_slot"] = slot
     extra["approach_order"] = list(raw_order)
     extra["approach_labels"] = list(labels)
     participation.extra_data = json.dumps(extra)
     db.session.commit()
     return raw_order, labels
+
+
+MAX_CLAIM_ATTEMPTS = 50
+
+
+def _backfill_claims(study_id):
+    """Claims for participations of an older database that only have a slot in extra_data."""
+    if SaeOrderSlot.query.filter(SaeOrderSlot.user_study_id == study_id).first() is not None:
+        return
+    for other in Participation.query.filter(Participation.user_study_id == study_id).all():
+        extra = _load_extra(other)
+        if extra.get("assignment_slot") is None or extra.get("slot_released"):
+            continue
+        db.session.add(
+            SaeOrderSlot(
+                user_study_id=study_id,
+                slot=int(extra["assignment_slot"]),
+                participation_id=other.id,
+                claimed_at=other.time_joined or datetime.datetime.utcnow(),
+            )
+        )
+    try:
+        db.session.commit()
+    except IntegrityError:  # a concurrent request backfilled it
+        db.session.rollback()
+
+
+def claim_slot(participation, now):
+    """Atomically claim a slot for ``participation``; returns the slot number.
+
+    The claim is a row in ``sae_order_slot`` guarded by unique keys, so it works the
+    same on SQLite and Postgres without table locks. A taken slot makes the INSERT
+    fail (``IntegrityError``); we then re-read the claims and try the next free slot.
+    The slot of a dropout is taken over with a compare-and-swap UPDATE.
+    """
+    study_id = participation.user_study_id
+    mine = SaeOrderSlot.query.filter(SaeOrderSlot.participation_id == participation.id).first()
+    if mine is not None:
+        return mine.slot
+    _backfill_claims(study_id)
+    for attempt in range(MAX_CLAIM_ATTEMPTS):
+        claims = (
+            db.session.query(SaeOrderSlot, Participation)
+            .join(Participation, Participation.id == SaeOrderSlot.participation_id)
+            .filter(SaeOrderSlot.user_study_id == study_id)
+            .all()
+        )
+        records = [
+            {
+                "id": p.id,
+                "slot": c.slot,
+                "finished": p.time_finished is not None,
+                "joined": p.time_joined,
+                "released": False,
+            }
+            for c, p in claims
+        ]
+        slot, released_ids = pick_slot(records, now)
+        try:
+            if released_ids:
+                # Hand the dropout's slot on: only succeeds while the dropout still holds it.
+                done = (
+                    SaeOrderSlot.query.filter(
+                        SaeOrderSlot.user_study_id == study_id,
+                        SaeOrderSlot.slot == slot,
+                        SaeOrderSlot.participation_id.in_(released_ids),
+                    ).update(
+                        {"participation_id": participation.id, "claimed_at": now},
+                        synchronize_session=False,
+                    )
+                )
+                if done != 1:
+                    db.session.rollback()
+                    continue
+                for old in Participation.query.filter(Participation.id.in_(released_ids)):
+                    old_extra = _load_extra(old)
+                    old_extra["slot_released"] = True
+                    old.extra_data = json.dumps(old_extra)
+            else:
+                db.session.add(
+                    SaeOrderSlot(
+                        user_study_id=study_id,
+                        slot=slot,
+                        participation_id=participation.id,
+                        claimed_at=now,
+                    )
+                )
+            db.session.commit()
+            return slot
+        except IntegrityError:
+            db.session.rollback()  # somebody else took this slot first: look again
+        except OperationalError:
+            db.session.rollback()  # lock contention: look again
+            time.sleep(0.02 * (attempt + 1))
+    raise RuntimeError("could not claim an order slot after %d attempts" % MAX_CLAIM_ATTEMPTS)
 
 
 def _assign_for_session(count):
