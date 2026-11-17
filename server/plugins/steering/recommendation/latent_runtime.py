@@ -74,6 +74,9 @@ EVIDENCE_BUILDER = "bench-taste/build_evidence_map.py"
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 
+
+_ENCODER_LOCK = threading.RLock()  # serialises the sentence encoder across request threads
+
 def text_map_cache_prefix(data_dir: str, model_id: str, dataset_variant: str, encoder) -> str:
     """Every part of a text map is cached as <prefix>_<part>.npz."""
     return os.path.join(
@@ -255,12 +258,14 @@ class LatentRuntime:
         if self._embed_fn is None:  # one encoder serves every kind
             from sentence_transformers import SentenceTransformer
 
-            model = SentenceTransformer(self.text_encoder, device="cpu")
+            with _ENCODER_LOCK:  # two first requests must not load the model twice
+                model = SentenceTransformer(self.text_encoder, device="cpu")
 
             def _embed(texts, prefix):
-                return model.encode(
-                    [prefix + t for t in texts], batch_size=64, normalize_embeddings=True
-                )
+                with _ENCODER_LOCK:  # one tokenizer/model shared by gthread request threads
+                    return model.encode(
+                        [prefix + t for t in texts], batch_size=64, normalize_embeddings=True
+                    )
 
             self._embed_fn = _embed
         embed = self._embed_fn

@@ -45,6 +45,7 @@ import json
 import math
 import os
 import re
+import threading
 from array import array
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -55,6 +56,9 @@ import numpy as np
 # Positive steps form a convex combination; this cap only keeps a sliver of
 # the original profile when many raises are combined (their sum would
 # otherwise reach 1). Steps away are bounded by the profile's own mass.
+
+_EMBED_LOCK = threading.RLock()  # see TextGrounder._embed
+
 MAX_TOTAL_RAISE = 0.95
 MAX_TOTAL_LOWER = 1.0
 
@@ -1289,11 +1293,20 @@ class TextGrounder:
         return [name[int(j)] for j in ids], (out - self.concept_mean).astype(np.float32)
 
     def _embed(self, text: str) -> np.ndarray:
-        if text not in self._embedded:
-            if len(self._embedded) > 256:
-                self._embedded.clear()
-            self._embedded[text] = self.encode(text)
-        return self._embedded[text]
+        # gthread workers share this grounder across request threads: read without the lock, and
+        # encode + update under it (the cache may be cleared by another thread; the tokenizer of the
+        # sentence encoder must not be used concurrently).
+        vec = self._embedded.get(text)
+        if vec is not None:
+            return vec
+        with _EMBED_LOCK:
+            vec = self._embedded.get(text)
+            if vec is None:
+                vec = self.encode(text)
+                if len(self._embedded) > 256:
+                    self._embedded.clear()
+                self._embedded[text] = vec
+        return vec
 
     def evidence(self, phrase: Phrase, k: int = 3) -> List[int]:
         """Catalogue rows the phrase was read as, shown next to it so that a
