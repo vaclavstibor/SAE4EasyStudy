@@ -265,7 +265,7 @@ The participant selected or unselected a movie.
 |---|---|---|---|---|
 | `movie_id` | int | yes |  |  |
 | `action` | str | yes |  | like or neutral |
-| `rank` | int | no |  | Position in the list (1-based). |
+| `rank` | num | no |  | Position in the list (1-based). |
 | `list_id` | str | yes |  |  |
 | `recommendation_set_id` | int | yes |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |

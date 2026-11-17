@@ -191,7 +191,7 @@ register(
     [
         F("movie_id", "int"),
         F("action", "str", doc="like or neutral"),
-        F("rank", "int", required=False, doc="Position in the list (1-based)."),
+        F("rank", "num", required=False, doc="Position in the list (1-based)."),
         F("list_id", "str"),
         F("recommendation_set_id", "int"),
     ],
