@@ -149,7 +149,8 @@ def test_a18_second_text_request_replaces_the_first():
 
 def test_a18_apply_text_uses_the_plan_and_resets_it():
     body = SRC[SRC.index("async function applyTextSteering") : SRC.index("async function resetAllControls")]
-    assert "planTextUpdate(textSetValues, data.adjustments)" in body
+    assert "planTextUpdate(textSetValues, shownValues)" in body  # shownValues: data.adjustments, or display_adjustments for design A
+    assert "data.adjustments" in body and "display_adjustments" in body
     assert "plan.clear.forEach" in body and "textSetValues = Object.assign({}, plan.set)" in body
     assert "textSetValues = {};" in _function_source("resetAllControls")
 

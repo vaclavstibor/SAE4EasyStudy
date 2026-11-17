@@ -171,7 +171,8 @@ def parse_text_steering():
         "query": query,
         "adjustments": composed_adjustments,
     }
-    matched = len(resolved.adjustments or {})
+    meta = resolved.metadata or {}
+    matched = int(meta.get("matched", len(resolved.adjustments or {})))
     response = {
         "status": "ok",
         "query": query,
@@ -180,7 +181,10 @@ def parse_text_steering():
         "raw_adjustments": resolved.adjustments,
         "composition_mode": composition_mode,
         "matched": matched,
-        "segments": (resolved.metadata or {}).get("segments", []),
+        "segments": meta.get("segments", []),
+        # Design A: the vector acts, the sliders only show where it moved the concepts.
+        "display_only": bool(meta.get("display_only", False)),
+        "display_adjustments": meta.get("display_adjustments", {}),
     }
     if matched == 0:
         # NFR-12: ambiguous input degrades gracefully; UI shows a hint, audit row is written.

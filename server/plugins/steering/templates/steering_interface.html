@@ -1750,13 +1750,17 @@
                 }
                 // A-18: the new request replaces what the previous one set (the server composes
                 // by the study's mode; "replace" returns this request's values only).
-                const plan = planTextUpdate(textSetValues, data.adjustments);
+                // Design A (text-centroid): the text vector acts, the sliders only show where it moved
+                // the concepts (display_adjustments); they must not be sent as adjustments too.
+                const displayOnly = data.display_only === true;
+                const shownValues = displayOnly ? data.display_adjustments : data.adjustments;
+                const plan = planTextUpdate(textSetValues, shownValues);
                 plan.clear.forEach(fid => {
-                    featureAdjustments[fid] = 0;
+                    if (!displayOnly) featureAdjustments[fid] = 0;
                     syncSlider(fid, 0);
                 });
                 Object.entries(plan.set).forEach(([featureId, weight]) => {
-                    featureAdjustments[featureId] = weight;
+                    if (!displayOnly) featureAdjustments[featureId] = weight;
                     syncSlider(featureId, weight);
                 });
                 textSetValues = Object.assign({}, plan.set);
@@ -1764,7 +1768,7 @@
                     // Grounded text moves the same concept sliders; concepts that are
                     // not on screen yet get a slider so the participant can refine them.
                     const byId = Object.fromEntries((data.features || []).map(f => [String(f.id), f]));
-                    injectTextSliders(Object.entries(data.adjustments || {}).map(([fid, weight]) => {
+                    injectTextSliders(Object.entries(shownValues || {}).map(([fid, weight]) => {
                         const f = byId[fid] || {};
                         featureLabelMap[fid] = f.label || featureLabelMap[fid] || fid;
                         featureDescMap[fid] = f.description || featureDescMap[fid] || '';

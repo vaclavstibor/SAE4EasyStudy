@@ -545,6 +545,7 @@ def record_text_steering(
             "implicit": bool(implicit),
             # The text map that grounded it (grounded text only).
             "text_evidence": resolved.metadata.get("text_evidence"),
+            "text_centroid": resolved.metadata.get("text_centroid"),
         },
         event_payload={
             "query": query,
@@ -553,6 +554,7 @@ def record_text_steering(
             "composition_mode": composition_mode,
             "implicit": bool(implicit),
             "text_evidence": resolved.metadata.get("text_evidence"),
+            "text_centroid": resolved.metadata.get("text_centroid"),
             "features": [
                 {
                     "id": row.get("id"),

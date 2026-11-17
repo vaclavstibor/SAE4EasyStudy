@@ -1158,6 +1158,30 @@ with $\sigma_h$ the per-user standard deviation of the standardisation (`UserSta
 
 **Default.** $\beta_{\mathrm{enc}} = 12.0123$ gives the same list change as `latent-share` at $\alpha_{\max} = 0.2$ (offline protocol M3, `bench-taste/out/spike_encoder_step.txt`).
 
+## 16. Text-centroid: the request picks the examples (`text_evidence = "text-centroid"`)
+
+Design A of the thesis text line. Instead of grounding a phrase on concepts ([Sections 11.3](#113-grounded-text), [14](#14-text-evidence-t0t2-text_evidence)), the phrase picks **example movies**, and the step is the centroid step ([Section 13](#13-latent-centroid-steering-latent-centroid)) with those movies in place of a concept's. No model is trained. The option is config-only (like the encoder option); the thesis decides whether the study uses it (a pre-registered gate), so the knobs below are **placeholders** until then.
+
+Source: `recommendation/text_centroid.py` (the maths, numpy only), `LatentRuntime.text_centroid` and the `text_vector` argument of `rank` (`recommendation/latent_runtime.py`), `modalities/text_grounded.py` (`apply_text_centroid`), `service/iteration_controller.py` (`_with_text_vector`).
+
+**Parsing (reused).** The request is split by `parse_request` into signed clauses; `read_intensity` gives the strength $s \in \{0.5, 1, 1.5\}$ and a negation ("no ... at all") a full step away. A clause's cue words, intensity words and the config `stoplist` are dropped, and the rest is the phrase $q_p$ that is embedded; a clause with nothing left is skipped. The sign $\sigma_p \in \{+1, -1\}$ comes from the cue words, because a sentence encoder embeds "more X" and "less X" almost alike.
+
+**The vector of a phrase.** With $\mathrm{enc}$ the app's sentence encoder (query side) and $q_0$ the artifact's neutral embedding (the mean query-side embedding of the concept labels), the query is centred and normalised, $\tilde q = (\mathrm{enc}(q) - q_0)/\lVert \mathrm{enc}(q) - q_0 \rVert$. The artifact holds one unit text vector $t_i$ per movie (reviews or documents, centred on their mean over the movies). $N_k(q)$ are the $k$ movies with the largest $\langle \tilde q, t_i \rangle$ (ties by catalogue order), and
+
+$$d(q) = \sum_{i \in N_k(q)} w_i\, e_i - \bar e, \qquad w_i = \frac{1}{k} \ \text{(uniform)} \ \text{ or } \ \frac{\exp(\cos_i/\tau)}{\sum_{j \in N_k} \exp(\cos_j/\tau)} \ \text{(softmax)},$$
+
+with $e_i$ the unit ELSA item embeddings and $\bar e$ their catalogue mean: the form of $\delta_c$ in Section 13 with the sentence choosing the examples.
+
+**The step.** The request's vector is $d = \sum_p \sigma_p s_p\, d(q_p)$ (clauses add) and
+
+$$h' = h + \beta\, d, \qquad \beta = \beta_{\mathrm{centroid}}\ (\texttt{latent\_centroid\_beta}),$$
+
+added to the sliders' step in ELSA space and decoded as one edit (`rank(..., text_vector=d)`); a slider moved by the participant adds its $\beta\, v\, \delta_c$ on top. The vector is recomputed from the stored request at every recommendation (`last_text_steering.query`), so a new request replaces the old one and a reset drops it. It acts under the step operators `latent-centroid` and `latent-encoder`; under any other strategy the read-back below acts instead (as in snap mode).
+
+**Interpretability.** (1) *Evidence:* per phrase the first `evidence_movies` movies of $N_k(q)$ in rank order. (2) *Read-back:* the vector read onto the concepts by least squares, $v_c = \langle \delta_c, d \rangle / \lVert \delta_c \rVert^2$, clipped to $[-1, 1]$, snapped to the slider grid, the `readback_top` concepts by $|v_c|$; the interface shows them as **read-only** slider values and they are **not** sent as adjustments (`display_only`). The logged `fidelity` is $\cos(d, \sum_c v_c \delta_c)$ over the shown concepts. (3) *Snap:* with `snap_to_sliders` the read-back values are the adjustments and act through the normal centroid step $\beta \sum_c v_c \delta_c$ instead of $\beta\, d$, so the participant can correct them.
+
+**The artifact and the configuration.** One file per encoder, `data/text_centroid_<encoder>.npz`, built offline by `bench-taste/build_text_centroid_artifact.py` (numpy, seconds) from the existing embeddings: `movie_ids`, `vectors` (unit rows), `neutral`, `source` (`reviews`: movies with reviews; `doc`: title, genres, plot, tags) and `encoder`. The runtime refuses an artifact whose encoder differs from `STEERING_TEXT_ENCODER`. The config key `text_centroid` (study level; `models[*].text_centroid` over it) holds `k` (20), `source` (`reviews`), `weights` (`uniform`), `softmax_tau` (0.05), `stoplist`, `snap_to_sliders` (false), `readback_top` (5), `evidence_movies` (5); `source` names the artifact the study expects: the runtime refuses an artifact of the other source. The `text-steering-parsed` event logs `text_evidence = "text-centroid"` and `text_centroid` (source, k, weights, whether the read-back acted, the read-back values and their fidelity, per phrase the coefficient and the evidence movie ids).
+
 ---
 
 ## Appendix: What is configurable
@@ -1183,7 +1207,8 @@ Every numeric constant in the formulas above is either a **config key** (researc
 | $\beta_{\mathrm{add}}$ (latent additive) | `latent_additive_beta` | `3.7` | study-level (or per-approach via `models[*].latent_additive_beta`) | `active_model` → `conf` |
 | $\beta_{\mathrm{cent}}$ (latent centroid) | `latent_centroid_beta` | `2.15` | study-level (or per-approach via `models[*].latent_centroid_beta`) | `active_model` → `conf` |
 | $\beta_{\mathrm{enc}}$ (latent encoder) | `latent_encoder_beta` | `12.0123` | study-level (or per-approach via `models[*].latent_encoder_beta`) | `active_model` → `conf` |
-| Text map / text evidence (grounded text) | `text_evidence` ∈ {`fusion`, `prototype`, `ridge`, `words`, `t0`, `t1`, `t2`} | `STEERING_TEXT_MAP`, else `fusion` | per-approach (study-level fallback) | `active_model` → `conf` |
+| Text map / text evidence (grounded text) | `text_evidence` ∈ {`fusion`, `prototype`, `ridge`, `words`, `t0`, `t1`, `t2`, `text-centroid`} | `STEERING_TEXT_MAP`, else `fusion` | per-approach (study-level fallback) | `active_model` → `conf` |
+| $k$, $w_i$, $\tau$, snap, read-back size (text-centroid, [Section 16](#16-text-centroid-the-request-picks-the-examples-text_evidence--text-centroid)) | `text_centroid` = {`k`, `source`, `weights`, `softmax_tau`, `stoplist`, `snap_to_sliders`, `readback_top`, `evidence_movies`} | 20, `reviews`, `uniform`, 0.05, see §16, false, 5, 5 (placeholders until the thesis gate) | study-level, per-approach over it (`models[*].text_centroid`) | `active_model` → `conf` |
 | Step caps $0.95$ (towards) / $1.0$ (away), text concepts 3 ("more") / 10 ("less"), explore threshold $\pi_c < 0.02$, like threshold $4.0$, EASE $\lambda$ factor $0.5$, text `min_df` $3$ / title cutoff $0.75$, suggestions 4 explore + 2 trim, $\ge 2$ concept movies in the top-10 | `MAX_TOTAL_RAISE`, `MAX_TOTAL_LOWER`, `TEXT_RAISE_CONCEPTS`, `TEXT_LOWER_CONCEPTS`, `POSITIVE_RATING`, … | as shown | **hardcoded** | `recommendation/latent_steering.py` |
 | $\alpha$ (latent perturbation) | `latent_perturbation_alpha` | `0.30` | study-level (or per-approach via `models[*].latent_perturbation_alpha`) | `conf` |
 | $\tau$ (constrained subset) | `constrained_subset_tau` | `0.25` | study-level (or per-approach via `models[*].constrained_subset_tau`) | `conf` |

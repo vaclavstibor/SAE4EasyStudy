@@ -212,6 +212,24 @@ def is_latent_strategy(strategy) -> bool:
 #: picks one per approach (``text_evidence``); STEERING_TEXT_MAP is the default.
 TEXT_MAP_KINDS = ("fusion", "prototype", "ridge", "words", "t0", "t1", "t2")
 TEXT_EVIDENCE_KINDS = ("t0", "t1", "t2")
+#: Design A of the thesis (docs/equations.md §16): the request picks example movies, not
+#: concepts. Not a concept map, so it is not in TEXT_MAP_KINDS (no grounder is built for it).
+TEXT_CENTROID_KIND = "text-centroid"
+TEXT_EVIDENCE_CHOICES = TEXT_MAP_KINDS + (TEXT_CENTROID_KIND,)
+#: Placeholder defaults of ``text_centroid`` until the thesis gate (PLAN_AMENDMENTS A8) freezes them.
+DEFAULT_TEXT_CENTROID = {
+    "k": 20,  # movies a phrase picks
+    "source": "reviews",  # which per-movie text vectors the artifact holds: "reviews" | "doc"
+    "weights": "uniform",  # "uniform" | "softmax" (of the cosine, temperature softmax_tau)
+    "softmax_tau": 0.05,
+    "stoplist": (
+        "i", "id", "want", "give", "show", "me", "some", "any", "please", "something",
+        "movie", "movies", "film", "films", "the", "a", "an", "of", "with", "to", "for",
+    ),
+    "snap_to_sliders": False,  # True: the read-back values act through the centroid step
+    "readback_top": 5,  # concepts shown as read-only slider values
+    "evidence_movies": 5,  # evidence movies shown per phrase
+}
 DEFAULT_TEXT_MAP = "fusion"
 
 

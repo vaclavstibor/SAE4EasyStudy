@@ -458,6 +458,7 @@ class SAERecommender:
                 return_debug=bool(_kwargs.get("return_debug", False)),
                 operator=strategy,
                 beta=latent_beta(strategy, params),
+                text_vector=params.get("text_vector"),
             )
         device = self.item_features.device
         n_items_total = self.item_features.shape[0]
@@ -729,6 +730,7 @@ class SAERecommender:
         return_debug: bool,
         operator: str = "latent-share",
         beta: Optional[float] = None,
+        text_vector=None,
     ) -> Union[List[Dict], Dict]:
         """The latent strategies: edit the user's SAE code with the operator,
         decode with the reconstruction error kept, rank by ELSA scores only.
@@ -742,7 +744,8 @@ class SAERecommender:
         if beta is None:
             beta = default_latent_beta(operator)
         ranked = runtime.rank(
-            seed_embedding, feature_adjustments, alpha_max, operator=operator, beta=beta
+            seed_embedding, feature_adjustments, alpha_max, operator=operator, beta=beta,
+            text_vector=text_vector,
         )
         base = torch.tensor(ranked["base_scores"], dtype=torch.float32)
         scores = torch.tensor(ranked["scores"], dtype=torch.float32)

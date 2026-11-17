@@ -114,6 +114,13 @@ register(
         F("composition_mode", "str"),
         F("implicit", "bool", doc="True when applied by Get Recommendations, not by the apply click."),
         F("text_evidence", "any", required=False, doc="The text map that grounded the match."),
+        F(
+            "text_centroid",
+            "any",
+            required=False,
+            doc="Design A (text-centroid) only: source, k, weights, whether the read-back values act "
+            "(snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids.",
+        ),
         F("features", "list", required=False, doc="Matched concepts: id, label, weight, match_score."),
     ],
     description="A text request was parsed into concept adjustments.",

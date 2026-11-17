@@ -16,6 +16,7 @@ from .constants import (
     DEFAULT_SELECTION_SIGNAL_WEIGHT,
     DEFAULT_SELECTION_SIGNAL_WEIGHT_WITH_FEATURE_CONTROLS,
     DEFAULT_STEERING_MODE,
+    DEFAULT_TEXT_CENTROID,
     DEFAULT_TEXT_COMPOSITION_MODE,
     DEFAULT_TOPK_SAE_MODEL_ID,
     SUPPORTED_DATASET_VARIANTS,
@@ -23,7 +24,7 @@ from .constants import (
     SUPPORTED_RERANKING_STRATEGIES,
     SUPPORTED_STEERING_MODES,
     SUPPORTED_TEXT_COMPOSITION_MODES,
-    TEXT_MAP_KINDS,
+    TEXT_EVIDENCE_CHOICES,
     Modalities,
     default_text_map,
     get_default_models,
@@ -121,9 +122,50 @@ def normalize_text_evidence(kind, default=None) -> str:
     or empty -> ``default`` (the study's value for an approach), else the
     server's STEERING_TEXT_MAP, else fusion."""
     kind = str(kind or "").strip().lower()
-    if kind in TEXT_MAP_KINDS:
+    if kind in TEXT_EVIDENCE_CHOICES:
         return kind
-    return default if default in TEXT_MAP_KINDS else default_text_map()
+    return default if default in TEXT_EVIDENCE_CHOICES else default_text_map()
+
+
+def normalize_text_centroid(raw, default=None) -> dict:
+    """The knobs of ``text_evidence = "text-centroid"`` (design A): ``raw`` over ``default`` (the
+    study's value for an approach) over DEFAULT_TEXT_CENTROID. Bad values fall back one level."""
+    base = dict(DEFAULT_TEXT_CENTROID)
+    for layer in (default, raw):
+        if not isinstance(layer, dict):
+            continue
+        for key in base:
+            if key not in layer:
+                continue
+            value = layer[key]
+            try:
+                if key in ("k", "readback_top", "evidence_movies"):
+                    value = int(value)
+                    if value < 1:
+                        continue
+                elif key == "softmax_tau":
+                    value = float(value)
+                    if not value > 0:
+                        continue
+                elif key == "source":
+                    value = str(value).strip().lower()
+                    if value not in ("reviews", "doc"):
+                        continue
+                elif key == "weights":
+                    value = str(value).strip().lower()
+                    if value not in ("uniform", "softmax"):
+                        continue
+                elif key == "snap_to_sliders":
+                    value = value is True or str(value).strip().lower() in ("true", "1", "yes")
+                elif key == "stoplist":
+                    if isinstance(value, str):
+                        value = value.replace(",", " ").split()
+                    value = tuple(str(w).strip().lower() for w in value if str(w).strip())
+            except (TypeError, ValueError):
+                continue
+            base[key] = value
+    base["stoplist"] = tuple(base["stoplist"])
+    return base
 
 
 def normalize_reranking_strategy(strategy) -> str:
@@ -211,6 +253,7 @@ def normalize_study_config(conf):
     }
     conf["reranking_strategy"] = normalize_reranking_strategy(conf.get("reranking_strategy"))
     conf["text_evidence"] = normalize_text_evidence(conf.get("text_evidence"))
+    conf["text_centroid"] = normalize_text_centroid(conf.get("text_centroid"))
 
     legacy_mode = normalize_steering_mode(conf.get("steering_mode", DEFAULT_STEERING_MODE))
     conf["enabled_modalities"] = derive_enabled_modalities(
@@ -272,6 +315,9 @@ def normalize_study_config(conf):
         )
         model["text_evidence"] = normalize_text_evidence(
             model.get("text_evidence"), conf["text_evidence"]
+        )
+        model["text_centroid"] = normalize_text_centroid(
+            model.get("text_centroid"), conf["text_centroid"]
         )
         models.append(model)
 

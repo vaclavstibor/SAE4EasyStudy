@@ -264,6 +264,7 @@ A text request was parsed into concept adjustments.
 | `composition_mode` | str | yes |  |  |
 | `implicit` | bool | yes |  | True when applied by Get Recommendations, not by the apply click. |
 | `text_evidence` | any | no |  | The text map that grounded the match. |
+| `text_centroid` | any | no |  | Design A (text-centroid) only: source, k, weights, whether the read-back values act (snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids. |
 | `features` | list | no |  | Matched concepts: id, label, weight, match_score. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 

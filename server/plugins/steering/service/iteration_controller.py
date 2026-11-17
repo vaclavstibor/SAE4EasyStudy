@@ -51,6 +51,31 @@ def preference_confirmation_error():
     }
 
 
+def _text_query_for_vector() -> str:
+    """The text request of this (study, phase) that is still in force (empty after a reset)."""
+    from ..routes.steering.actions import _read_scoped_text_steering
+
+    return str(_read_scoped_text_steering().get("query") or "").strip()
+
+
+def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str) -> dict:
+    """Design A (docs/equations.md §16): ``params`` plus the request's vector, recomputed from the
+    stored query (the vector is a function of the text, so no state beyond the query is kept) when
+    the approach uses ``text-centroid`` as a vector and the text modality is on."""
+    from ..modalities.text_grounded import text_centroid_acts_as_vector
+
+    if not query or not text_centroid_acts_as_vector(conf, model_cfg):
+        return params
+    from ..constants import DEFAULT_TEXT_CENTROID, DEFAULT_TOPK_SAE_MODEL_ID as default_sae
+    from ..recommendation.latent_runtime import get_latent_runtime
+    from ..recommendation.sae_recommender import get_sae_recommender
+
+    model_id = model_cfg.get("sae", default_sae)
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    out = runtime.text_centroid(query, model_cfg.get("text_centroid") or DEFAULT_TEXT_CENTROID)
+    return {**params, "text_vector": [float(x) for x in out["vector"]]}
+
+
 def _merge_adjustments(base: dict, extra: dict) -> dict:
     merged = dict(base or {})
     for key, value in (extra or {}).items():
@@ -251,6 +276,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         if excluded_movie_ids:
             session["excluded_movies_from_text"] = excluded_movie_ids
 
+    text_query = _text_query_for_vector()  # after the reset above: a reset drops the request
     is_sequential = conf.get("comparison_mode", "side_by_side") == "sequential" and len(models) >= 2
     total_phases = len(models) if is_sequential else 1
     is_final_iteration_in_phase = (current_iteration + 1) > max_iterations
@@ -283,7 +309,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             k=num_recommendations,
             suppressed_genres=suppressed_genres,
             reranking_strategy=reranking_strategy,
-            reranking_params=reranking_params,
+            reranking_params=_with_text_vector(reranking_params, conf, active_model, text_query),
         )
         recommendations, debug_insights = unwrap_recommendation_payload(payload)
         response_data["recommendations"] = recommendations
@@ -317,7 +343,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             k=num_recommendations,
             suppressed_genres=suppressed_genres,
             reranking_strategy=reranking_strategy,
-            reranking_params=reranking_params,
+            reranking_params=_with_text_vector(reranking_params, conf, models[0], text_query),
         )
         payload_b = generate_steered_recommendations_for_model(
             loader=loader,
@@ -333,7 +359,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             k=num_recommendations,
             suppressed_genres=suppressed_genres,
             reranking_strategy=reranking_strategy,
-            reranking_params=reranking_params,
+            reranking_params=_with_text_vector(reranking_params, conf, models[1], text_query),
         )
         recommendations_a, debug_a = unwrap_recommendation_payload(payload_a)
         recommendations_b, debug_b = unwrap_recommendation_payload(payload_b)
@@ -383,7 +409,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 k=num_recommendations,
                 suppressed_genres=suppressed_genres,
                 reranking_strategy=reranking_strategy,
-                reranking_params=reranking_params,
+                reranking_params=_with_text_vector(reranking_params, conf, models[0], text_query),
             )
             recommendations, debug_insights = unwrap_recommendation_payload(recommendations_payload)
         else:
