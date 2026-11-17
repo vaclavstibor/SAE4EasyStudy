@@ -160,6 +160,8 @@ register(
         F("search_context", "dict", required=False),
         F("control_state", "list", required=False, doc="Per control: id, label, before, after, delta, source."),
         F("strategy", "str", required=False, doc="Reranking strategy of the approach."),
+        F("modality", "str", required=False, doc="Control that produced the step (sliders, text, examples, ...)."),
+        F("source", "str", required=False, doc="Where the values came from (e.g. slider, text, suggestion)."),
     ],
     description="A steering step was applied (sliders, toggles, text, examples).",
     group="steering",

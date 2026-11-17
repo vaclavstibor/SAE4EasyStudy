@@ -60,29 +60,33 @@ def count(pid=None):
     return q.count()
 
 
-def test_validation_is_loud(app):
+def test_validation_is_loud(app, caplog):
+    """Client events are rejected; the app's own events never break an action: they are kept with
+    ``_schema_problems`` and logged as errors. Unknown types, wrong source and oversize still raise."""
     pid = add_participation()
-    with pytest.raises(EventValidationError):
-        build_envelope("t.demo", {}, participation_id=pid)  # missing n
-    with pytest.raises(EventValidationError):
-        build_envelope("t.demo", {"n": "x"}, participation_id=pid)  # wrong kind
-    with pytest.raises(EventValidationError):
-        build_envelope("t.demo", {"n": True}, participation_id=pid)  # bool is not int
-    with pytest.raises(EventValidationError):
-        build_envelope("t.demo", {"n": 1, "zzz": 1}, participation_id=pid)  # unknown field
+    for bad in ({}, {"n": "x"}, {"n": True}, {"n": 1, "zzz": 1}):
+        with pytest.raises(EventValidationError):
+            build_envelope("t.demo", dict(bad), participation_id=pid, source="client")
+    with caplog.at_level("ERROR", logger="eventlog"):
+        for bad in ({}, {"n": "x"}, {"n": True}, {"n": 1, "zzz": 1}):
+            env = build_envelope("t.demo", dict(bad), participation_id=pid)
+            assert env["payload"]["_schema_problems"], bad
+    assert sum("schema drift" in r.getMessage() for r in caplog.records) == 4
     with pytest.raises(EventValidationError):
         build_envelope("nope", {}, participation_id=pid)  # unknown type
     with pytest.raises(EventValidationError):
         build_envelope("t.server", {"x": 1}, participation_id=pid, source="client")
     with pytest.raises(EventValidationError):
-        build_envelope("t.demo", {"n": 1, "note": "x" * 6000}, participation_id=pid)
+        from server.platform.eventlog.schema import MAX_PAYLOAD_BYTES
+
+        build_envelope("t.demo", {"n": 1, "note": "x" * (MAX_PAYLOAD_BYTES + 10)}, participation_id=pid)
     assert count() == 0
 
 
 def test_nan_becomes_null_and_then_fails_the_required_check(app):
     pid = add_participation()
-    with pytest.raises(EventValidationError):
-        build_envelope("t.server", {"x": float("nan")}, participation_id=pid)
+    env = build_envelope("t.server", {"x": float("nan")}, participation_id=pid)
+    assert env["payload"]["x"] is None and env["payload"]["_schema_problems"]
 
 
 def test_transaction_commits_events_in_order_with_seq(app):
@@ -214,11 +218,15 @@ def test_outbox_unwritable_raises_loudly(app, monkeypatch):
 def test_invalid_outbox_line_is_rejected_not_retried_forever(app):
     pid = add_participation()
     bad = _env(pid, 1)
-    bad["payload"] = {"n": "not an int"}
-    outbox.append([bad])
+    bad["type"] = "no-such-type"  # can never be stored
+    drift = _env(pid, 2, event_id="drift-2")
+    drift["payload"] = {"n": "not an int"}  # the app's own event with schema drift: kept, annotated
+    outbox.append([bad, drift])
     stats = replay_outbox()
     assert stats["rejected"] == 1 and outbox.backlog() == 0
     assert outbox.rejected_path().exists()
+    kept = StudyEvent.query.filter_by(event_id="drift-2").one()
+    assert kept.payload["_schema_problems"]
 
 
 def test_concurrent_writers_unique_seq_no_loss(app, tmp_path):

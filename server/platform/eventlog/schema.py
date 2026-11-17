@@ -13,6 +13,7 @@ absent or ``None``. Unknown fields are rejected unless the type is registered wi
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Dict, Iterable, List, Optional
 
 KINDS = ("str", "int", "num", "bool", "list", "dict", "any")
@@ -152,7 +153,14 @@ def validate(type_name: str, payload: Any, *, source: str = "server") -> EventTy
         if extra:
             problems.append("unknown fields: %s" % ", ".join(extra))
     if problems:
-        raise EventValidationError("invalid %r payload: %s" % (type_name, "; ".join(problems)))
+        if source != "server":
+            raise EventValidationError("invalid %r payload: %s" % (type_name, "; ".join(problems)))
+        # The app's own events must never break a participant's action: record them with the problems
+        # attached (visible in the export) and log loudly, so schema drift is fixed, not hidden.
+        payload["_schema_problems"] = problems
+        logging.getLogger("eventlog").error(
+            "schema drift in server event %r: %s (recorded with _schema_problems)", type_name, "; ".join(problems)
+        )
     try:
         size = len(json.dumps(payload, allow_nan=False, default=str))
     except (TypeError, ValueError) as exc:

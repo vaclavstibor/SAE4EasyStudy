@@ -217,6 +217,8 @@ A steering step was applied (sliders, toggles, text, examples).
 | `search_context` | dict | no |  |  |
 | `control_state` | list | no |  | Per control: id, label, before, after, delta, source. |
 | `strategy` | str | no |  | Reranking strategy of the approach. |
+| `modality` | str | no |  | Control that produced the step (sliders, text, examples, ...). |
+| `source` | str | no |  | Where the values came from (e.g. slider, text, suggestion). |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `feature-search`  (source: server, schema v1, contains free text)
