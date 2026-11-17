@@ -23,7 +23,7 @@ from server.platform.eventlog import routes as eventlog_routes
 from server.platform.eventlog.sqlite import install_sqlite_pragmas
 from server.platform.persistence.base_models import User
 from server.platform.persistence.db import csrf, db, resolve_database_url, sess
-from server.platform.persistence.sessions import configure_sessions
+from server.platform.persistence.sessions import configure_sessions, guard_session_saves, limit_session_lock_wait
 from server.platform.runtime.plugin_registry import load_canonical_plugin_contracts
 
 try:
@@ -37,6 +37,21 @@ SERVER_ROOT = PLATFORM_ROOT.parent
 
 
 install_sqlite_pragmas()  # foreign keys, WAL and busy_timeout on SQLite
+
+
+def release_connections_before_fork(app: flask.Flask) -> None:
+    """Close every pooled database connection of ``app``.
+
+    ``gunicorn --preload`` calls ``create_app`` in the master and forks the workers
+    afterwards. A SQLite connection left in the pool would be inherited by the worker:
+    both processes then share its file descriptors and the mmap-ed WAL index, and the
+    worker's first request that touches the file can block (2026-11-17). Connections are
+    reopened lazily, per process, on first use.
+    """
+    with app.app_context():
+        db.session.remove()
+        for engine in db.engines.values():
+            engine.dispose()
 
 
 def create_app() -> flask.Flask:
@@ -90,6 +105,8 @@ def create_app() -> flask.Flask:
 
     db.init_app(app)
     sess.init_app(app)
+    limit_session_lock_wait(app, db)
+    guard_session_saves(app, db)
     csrf.init_app(app)
 
     login_manager = LoginManager(app)
@@ -118,6 +135,8 @@ def create_app() -> flask.Flask:
         db.create_all()
 
     eventlog_routes.init_app(app)  # /eventlog/ingest, the browser script, outbox replay
+
+    release_connections_before_fork(app)
 
     time_int = int(time.time())
     seed = os.getpid() + time_int

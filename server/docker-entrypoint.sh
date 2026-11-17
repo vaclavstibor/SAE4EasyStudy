@@ -87,8 +87,9 @@ python /app/server/scripts/init_db.py
 
 exec python -m gunicorn \
   -w "${GUNICORN_WORKERS:-1}" \
+  -k gthread --threads "${GUNICORN_THREADS:-8}" \
   --bind "0.0.0.0:${PORT:-5000}" \
-  --timeout "${GUNICORN_TIMEOUT:-0}" \
+  --timeout "${GUNICORN_TIMEOUT:-300}" \
   --preload \
   --log-level "${GUNICORN_LOG_LEVEL:-info}" \
   --access-logfile - \
