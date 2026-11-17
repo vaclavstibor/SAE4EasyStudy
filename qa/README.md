@@ -12,7 +12,7 @@ Run it on the Mac: the app needs torch and the sentence encoder.
 From the repository root (`SAE4EasyStudy/`), into the app venv:
 
 ```bash
-./server/.venv39/bin/python -m pip install playwright
+uv pip install --python ./server/.venv39/bin/python playwright   # the venv is uv-made and has no pip
 ./server/.venv39/bin/python -m playwright install chromium
 ```
 

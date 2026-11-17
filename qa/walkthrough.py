@@ -44,7 +44,7 @@ try:
 except ImportError:
     sys.exit(
         "Playwright is missing. Install it into the app venv:\n"
-        "  ./server/.venv39/bin/python -m pip install playwright\n"
+        "  uv pip install --python ./server/.venv39/bin/python playwright\n"
         "  ./server/.venv39/bin/python -m playwright install chromium"
     )
 
