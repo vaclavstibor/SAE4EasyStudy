@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import logging
 import secrets
 import time
 
@@ -9,12 +10,15 @@ from flask import request, session
 
 from sqlalchemy.exc import IntegrityError, OperationalError
 
+from server.platform.eventlog.writer import ensure_counter
 from server.platform.persistence.base_models import Participation, UserStudy
 from server.platform.persistence.db import db
 from server.plugins.steering.persistence.models import SaeOrderSlot
 
 from ..study_config import normalize_study_config
 from .assignment import label_mapping, order_for_slot, pick_slot
+
+LOG = logging.getLogger(__name__)
 
 
 def sync_prolific_session_from_request():
@@ -50,7 +54,11 @@ def persist_approach_order_on_participation(raw_order, effective_names, model_na
         participation.extra_data = json.dumps(extra)
         db.session.commit()
     except Exception as exc:  # pragma: no cover
-        print(f"[persist_approach_order_on_participation] Failed to persist order: {exc}")
+        db.session.rollback()
+        LOG.exception("persist_approach_order_on_participation failed")
+        from server.platform.eventlog import outbox
+
+        outbox.note_error("persist-approach-order", str(exc), 0)
 
 
 def log_approach_order_once(raw_order, models):
@@ -329,6 +337,8 @@ def ensure_participation_for_guid(guid: str, get_lang):
         extra_data=json.dumps(extra_data),
     )
     db.session.add(participation)
+    db.session.flush()
+    ensure_counter(participation.id)  # the event seq counter exists before the first event
     db.session.commit()
 
     session["participation_id"] = participation.id

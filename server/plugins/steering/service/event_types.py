@@ -1,0 +1,333 @@
+"""Event types of the steering study and the schema of each payload.
+
+This module is the single source of the event vocabulary; ``docs/data-dictionary.md`` is
+generated from it (``python -m server.scripts.eventlog dictionary``). Importing it
+registers the types. It must stay free of heavy imports (no torch, pandas, models).
+"""
+
+from server.platform.eventlog.schema import F, register
+
+SCHEMA_VERSION = 1
+
+# --- study flow (server) -------------------------------------------------------------------
+
+register(
+    "study-started",
+    [
+        F("approach_order", "list", doc="Raw order of the approach indices for this participant."),
+        F("effective_order", "list", doc="Approach names in the order they are shown."),
+    ],
+    description="The study run was created (first server-side event of a participation).",
+    group="flow",
+)
+register(
+    "approach-order-assigned",
+    [
+        F("approach_order", "list", doc="Raw order (indices into the configured approaches)."),
+        F("model_names", "list", doc="Configured approach names."),
+        F("effective_order", "list", doc="Approach names in the order shown."),
+        F("approach_labels", "list", required=False, doc="Neutral label (A, B, ...) per approach index."),
+        F("assignment_slot", "int", required=False, doc="Counterbalancing slot claimed atomically."),
+    ],
+    description="Counterbalanced order and neutral labels were fixed for the participant.",
+    group="flow",
+)
+register(
+    "approach-started",
+    [
+        F("approach_index", "int"),
+        F("approach_name", "str"),
+        F("steering_mode", "str"),
+        F("enabled_modalities", "list"),
+        F("sae_model_id", "str"),
+        F("base_model_id", "str"),
+        F("composition_mode", "str", required=False),
+        F("reranking_strategy", "str", required=False),
+    ],
+    description="The participant reached an approach (first record of its run).",
+    group="flow",
+)
+register(
+    "approach-complete",
+    [
+        F("approach_name", "str", required=False),
+        F("iterations_used", "int", required=False),
+        F("final_liked_count", "int", required=False),
+        F("final_liked_movie_ids", "list", required=False),
+        F("total_slider_changes", "int", required=False),
+    ],
+    description="The participant finished an approach (summary of the run).",
+    allow_extra=True,
+    group="flow",
+)
+register(
+    "study-complete",
+    [F("status", "str"), F("finished_at", "str")],
+    description="The participant finished the study.",
+    group="flow",
+)
+register(
+    "completeness-checked",
+    [
+        F("complete", "bool"),
+        F("missing", "list", doc="What the check expected but did not find."),
+        F("counts", "dict", doc="Counts per event type seen."),
+        F("rules_version", "int"),
+    ],
+    description="Result of the automatic completeness check after the participation ended.",
+    group="flow",
+)
+
+# --- elicitation (server) --------------------------------------------------------------------
+
+register(
+    "elicitation-search",
+    [
+        F("query", "str", free_text=True, doc="Title search typed by the participant."),
+        F("result_count", "int"),
+        F("results", "list", doc="First results shown (movie ids and titles)."),
+    ],
+    description="The participant searched for a movie while stating initial preferences.",
+    group="elicitation",
+)
+register(
+    "elicitation-pick",
+    [F("movie_id", "int"), F("action", "str", doc="select or deselect")],
+    description="The participant picked or dropped a movie in the elicitation step.",
+    group="elicitation",
+)
+register(
+    "elicitation-completed",
+    [F("selected_movies", "list", doc="Movies chosen (id, title, genres).")],
+    description="Elicitation ended; these movies seed the profile.",
+    group="elicitation",
+)
+
+# --- steering actions (server) ---------------------------------------------------------------
+
+register(
+    "text-steering-parsed",
+    [
+        F("query", "str", free_text=True, doc="The participant's text request."),
+        F("segments", "list", doc="Clauses the parser split the text into, with matches."),
+        F("cluster_adjustments", "dict", doc="Parsed adjustment per concept (values acting)."),
+        F("composition_mode", "str"),
+        F("implicit", "bool", doc="True when applied by Get Recommendations, not by the apply click."),
+        F("text_evidence", "any", required=False, doc="The text map that grounded the match."),
+        F("features", "list", required=False, doc="Matched concepts: id, label, weight, match_score."),
+    ],
+    description="A text request was parsed into concept adjustments.",
+    group="steering",
+)
+register(
+    "feature-search",
+    [
+        F("query", "str", free_text=True, doc="Concept search typed by the participant."),
+        F("result_count", "int"),
+        F("hits", "list", required=False, doc="Ranked hits (id, label, score)."),
+    ],
+    description="The participant searched the concept catalogue.",
+    group="steering",
+)
+register(
+    "example-steering-applied",
+    [
+        F("movie_ids", "list"),
+        F("example_strength", "num", required=False),
+        F("example_top_k", "int", required=False),
+        F("movies", "list", required=False),
+    ],
+    description="Steering from example movies was applied.",
+    group="steering",
+)
+register(
+    "global-reset",
+    [F("trigger", "str", required=False), F("scope", "str")],
+    description="The participant reset the steering state.",
+    group="steering",
+)
+register(
+    "feature-adjustment",
+    [
+        F("raw_cluster_adjustments", "dict", doc="Values sent by the controls (per concept)."),
+        F("previous_neuron_adjustments", "dict", required=False),
+        F("resulting_neuron_adjustments", "dict", doc="Cumulative values acting after the step."),
+        F("recommendation_neuron_adjustments", "dict", required=False, doc="Values used for ranking."),
+        F("selected_movie_example_neuron_adjustments", "dict", required=False),
+        F("selected_movie_example_metadata", "dict", required=False),
+        F("cluster_details", "list", required=False, doc="Concept ids, labels, members."),
+        F("liked_movie_ids", "list", required=False),
+        F("search_context", "dict", required=False),
+        F("control_state", "list", required=False, doc="Per control: id, label, before, after, delta, source."),
+        F("strategy", "str", required=False, doc="Reranking strategy of the approach."),
+    ],
+    description="A steering step was applied (sliders, toggles, text, examples).",
+    group="steering",
+)
+register(
+    "preferences-approved",
+    [F("liked_movies", "list"), F("is_final_confirmation", "bool")],
+    description="The participant approved the current selection.",
+    group="steering",
+)
+
+# --- lists and feedback (server) ----------------------------------------------------------------
+
+register(
+    "recommendations-shown",
+    [
+        F("recommendation_set_id", "int"),
+        F("movie_count", "int"),
+        F("list_id", "str"),
+        F("steering_mode", "str", required=False),
+        F("items", "list", doc="Shown list in rank order: rank, movie_id, title, genres, scores."),
+        F("debug", "dict", required=False, doc="Strategy, beta, matcher and other run details."),
+    ],
+    description="A recommendation list was shown to the participant.",
+    group="lists",
+)
+register(
+    "movie-feedback",
+    [
+        F("movie_id", "int"),
+        F("action", "str", doc="like or neutral"),
+        F("rank", "int", required=False, doc="Position in the list (1-based)."),
+        F("list_id", "str"),
+        F("recommendation_set_id", "int"),
+    ],
+    description="The participant selected or unselected a movie.",
+    group="lists",
+)
+
+# --- questionnaires and autosave (server) -----------------------------------------------------------
+
+for _name in ("approach-questionnaire", "final-questionnaire"):
+    register(
+        _name,
+        [
+            F("response_id", "int"),
+            F("answer_count", "int"),
+            F("questionnaire_file", "str", required=False),
+            F("answers", "dict", free_text=True, doc="Answers; may contain free-text comments."),
+            F("attention_check_passed", "bool", required=False),
+        ],
+        description="Questionnaire answers were submitted.",
+        group="questionnaire",
+    )
+register(
+    "autosave",
+    [
+        F("trigger", "str", required=False),
+        F("liked_movies", "list", required=False),
+        F("feature_adjustments", "dict", required=False),
+        F("activity_snapshot", "dict", required=False),
+        F("client_timestamp", "str", required=False),
+    ],
+    description="Periodic snapshot of the client state.",
+    source="both",
+    group="system",
+)
+
+# --- browser events (client) ---------------------------------------------------------------------------
+
+_UI_OPEN = dict(allow_extra=True, source="both", group="ui")
+register(
+    "ui-event",
+    [
+        F("action", "str", required=False),
+        F("source", "str", required=False),
+        F("found_via_query", "str", required=False, free_text=True),
+        F("suggestions", "list", required=False),
+    ],
+    description="Open-ended interface event (extra fields allowed, e.g. suggestion clicks).",
+    **_UI_OPEN
+)
+register(
+    "slider-adjusted",
+    [F("feature_id", "any", required=False), F("label", "str", required=False), F("value", "num", required=False)],
+    description="A slider was moved.",
+    **_UI_OPEN
+)
+register(
+    "slider-restored-from-history",
+    [F("feature_id", "any", required=False), F("label", "str", required=False), F("value", "num", required=False)],
+    description="A slider was restored from the activity history.",
+    **_UI_OPEN
+)
+register(
+    "ui.click",
+    [
+        F("control", "str", doc="Control kind, e.g. slider, text-apply, suggestion-chip, search, reset, like."),
+        F("element_id", "str", required=False, doc="DOM id of the control."),
+        F("label", "str", required=False, doc="Visible label of the control (not user input)."),
+        F("value", "any", required=False, doc="Value at click time (slider position, toggle state)."),
+        F("details", "dict", required=False),
+    ],
+    description="Every click on a control.",
+    source="client",
+    group="ui",
+)
+register(
+    "net.request",
+    [
+        F("request_id", "str", doc="Joins the request to its net.response."),
+        F("method", "str"),
+        F("path", "str", doc="URL path; the query string is dropped."),
+        F("query_length", "int", required=False, doc="Length of the dropped query string."),
+        F("attempt", "int", required=False),
+    ],
+    description="The page sent a request to the server.",
+    source="client",
+    group="network",
+)
+register(
+    "net.response",
+    [
+        F("request_id", "str"),
+        F("status", "int", required=False),
+        F("ok", "bool"),
+        F("duration_ms", "num"),
+        F("error", "str", required=False),
+    ],
+    description="The answer (or failure) of a request.",
+    source="client",
+    group="network",
+)
+register(
+    "page.lifecycle",
+    [
+        F("state", "str", doc="load, visible, hidden, pagehide, online, offline"),
+        F("path", "str"),
+    ],
+    description="Page became visible, hidden, was left, or the network changed.",
+    source="client",
+    group="ui",
+)
+register(
+    "client.error",
+    [
+        F("message", "str"),
+        F("source", "str", required=False),
+        F("line", "int", required=False),
+        F("col", "int", required=False),
+    ],
+    description="A JavaScript error in the page.",
+    source="client",
+    group="ui",
+)
+register(
+    "client.queue-overflow",
+    [F("dropped", "int", doc="Events dropped because the offline queue was full.")],
+    description="The browser queue was full; oldest events were dropped.",
+    source="client",
+    group="ui",
+)
+register(
+    "goal-text",
+    [F("text", "str", free_text=True, doc="Goal the participant stated."), F("field", "str", required=False)],
+    description="Free-text goal entered by the participant (emitted where a goal field exists).",
+    source="client",
+    group="ui",
+)
+
+REQUIRED_PER_APPROACH = ("recommendations-shown",)

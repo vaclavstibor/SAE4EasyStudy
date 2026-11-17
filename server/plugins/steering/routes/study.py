@@ -1,11 +1,8 @@
 """Participation flow and phase transition endpoints."""
 
-import datetime
-
 from flask import abort, redirect, render_template, request, session, url_for
 
-from server.platform.persistence.base_models import Participation, UserStudy
-from server.platform.persistence.db import db
+from server.platform.persistence.base_models import UserStudy
 from server.platform.shared.common import (
     get_tr,
     load_user_study_config,
@@ -99,12 +96,8 @@ def _finalize_study_completion() -> None:
     participation_id = session.get("participation_id")
     if participation_id is None:
         return
+    # Run, participation.time_finished and the study-complete event commit together.
     audit.complete_study_run(participation_id)
-    Participation.query.filter(
-        Participation.id == participation_id,
-        Participation.time_finished.is_(None),
-    ).update({"time_finished": datetime.datetime.utcnow()})
-    db.session.commit()
 
 
 @bp.route("/join", methods=["GET"])

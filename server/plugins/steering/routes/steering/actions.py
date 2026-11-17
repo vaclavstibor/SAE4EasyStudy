@@ -1,9 +1,10 @@
 """Steering action endpoints."""
 
-import traceback
+import logging
 
 from flask import jsonify, request, session
 
+from server.platform.eventlog import EventValidationError
 from server.platform.shared.common import load_user_study_config
 
 from ...approach_state import set_approach_movie_set
@@ -31,14 +32,25 @@ from ...study_config import (
 )
 
 
+LOG = logging.getLogger(__name__)
+
+
+def _audit_error_response(name, exc):
+    """Answer a failed audit write loudly: a log entry and a 4xx/5xx, never a fake "ok"."""
+    if isinstance(exc, (AuditContractError, EventValidationError)):
+        LOG.warning("[%s] rejected: %s", name, exc)
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    LOG.exception("[%s] audit write failed", name)
+    return jsonify({"status": "error", "message": "audit write failed"}), 500
+
+
 @bp.route("/adjust-features", methods=["POST"])
 def adjust_features():
     try:
         data = request.get_json(force=True) or {}
         return jsonify(apply_feature_adjustment_iteration(data))
     except Exception as exc:
-        print(f"Error in adjust_features: {exc}")
-        traceback.print_exc()
+        LOG.exception("adjust_features failed")
         return jsonify(
             {
                 "status": "error",
@@ -234,8 +246,7 @@ def steering_suggestions():
             )
         return jsonify({"status": "ok", "suggestions": rows})
     except Exception as exc:
-        print(f"[steering-suggestions] Error: {exc}")
-        traceback.print_exc()
+        LOG.exception("[steering-suggestions] failed")
         return jsonify({"status": "error", "message": str(exc), "suggestions": []}), 200
 
 
@@ -369,12 +380,8 @@ def log_movie_feedback():
                 iteration=int(session.get("iteration", 1)),
             )
         return jsonify({"status": "ok"})
-    except AuditContractError as exc:
-        print(f"[log_movie_feedback] Contract error: {exc}")
-        return jsonify({"status": "error", "message": str(exc)}), 400
     except Exception as exc:
-        print(f"[log_movie_feedback] Error: {exc}")
-        return jsonify({"status": "error", "message": str(exc)}), 200
+        return _audit_error_response("log_movie_feedback", exc)
 
 
 @bp.route("/log-ui-event", methods=["POST"])
@@ -400,8 +407,7 @@ def log_ui_event():
         )
         return jsonify({"status": "ok"})
     except Exception as exc:
-        print(f"[log_ui_event] Error: {exc}")
-        return jsonify({"status": "error", "message": str(exc)}), 200
+        return _audit_error_response("log_ui_event", exc)
 
 
 @bp.route("/reset", methods=["POST"])
@@ -451,12 +457,8 @@ def reset_steering():
             set(), active_sae_id, like_weight=like_weight, like_cap=10
         )
         return jsonify({"status": "ok", "scope": scope})
-    except AuditContractError as exc:
-        return jsonify({"status": "error", "message": str(exc)}), 400
     except Exception as exc:
-        print(f"[reset] Error: {exc}")
-        traceback.print_exc()
-        return jsonify({"status": "error", "message": str(exc)}), 500
+        return _audit_error_response("reset", exc)
 
 
 @bp.route("/autosave", methods=["POST"])
@@ -473,5 +475,4 @@ def autosave():
         )
         return jsonify({"status": "ok"})
     except Exception as exc:
-        print(f"[autosave] Error: {exc}")
-        return jsonify({"status": "error", "message": str(exc)}), 200
+        return _audit_error_response("autosave", exc)

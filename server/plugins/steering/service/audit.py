@@ -1,16 +1,20 @@
 """Strict typed audit persistence for SAE steering studies.
 
-Every user action lands in one or more typed domain tables and one minimal
-``SaeSteeringEvent`` envelope row. The typed rows carry the data; the event
-envelope carries only ids + timestamps for timeline ordering.
+Every user action lands in one or more typed domain tables, one ``SaeSteeringEvent``
+envelope row (legacy timeline, still read by the results pages) and one row of the
+append-only ``study_event`` log, which is the complete, ordered record. All of them are
+written in ONE transaction (see ``transactional``): either everything commits or, on a
+database error, the event goes to the outbox file and is replayed later.
 """
 
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 from typing import Any, Iterable, List, Optional
 
+from server.platform.eventlog import build_envelope, stage, transaction
 from server.platform.persistence.base_models import Participation, UserStudy
 from server.platform.persistence.db import db
 from server.platform.shared.common import load_user_study_config
@@ -35,6 +39,7 @@ from server.plugins.steering.persistence.models import (
 )
 from server.plugins.utils.data_loading import load_ml_dataset
 
+from . import event_types  # noqa: F401  (registers the steering event schemas)
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID
 from ..recommendation.semantic_registry import (
     expand_feature_adjustments,
@@ -51,6 +56,21 @@ SCHEMA_VERSION = 1
 
 class AuditContractError(RuntimeError):
     """Raised when a committee-critical audit row would be incomplete."""
+
+
+def transactional(fn):
+    """Run ``fn`` in one transaction: its rows and events commit together or not at all.
+
+    Nested calls join the outermost transaction. A database error sends the staged
+    events to the outbox (see ``server.platform.eventlog.writer.transaction``).
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with transaction():
+            return fn(*args, **kwargs)
+
+    return wrapper
 
 
 def utcnow() -> datetime.datetime:
@@ -148,6 +168,54 @@ def _approach_order(conf: dict, raw_order: Optional[list] = None) -> tuple[list,
     return list(raw_order), effective_names
 
 
+def _order_slot(participation: Participation) -> Optional[int]:
+    try:
+        extra = json.loads(participation.extra_data) if participation.extra_data else {}
+    except ValueError:
+        return None
+    slot = extra.get("assignment_slot") if isinstance(extra, dict) else None
+    return int(slot) if isinstance(slot, int) else None
+
+
+def _stage_event(
+    event_type: str,
+    payload: dict,
+    participation: Participation,
+    *,
+    approach_run: Optional[SaeApproachRun] = None,
+    approach_index: Optional[int] = None,
+    iteration: Optional[int] = None,
+    steering_mode: Optional[str] = None,
+):
+    """Stage the ``study_event`` row for an action in the open transaction.
+
+    Returns ``(row, envelope)``; the envelope may be updated with ``_attach_refs``
+    until the transaction commits.
+    """
+    env = build_envelope(
+        event_type,
+        payload,
+        participation_id=participation.id,
+        source="server",
+        study_id=participation.user_study_id,
+        approach_id=approach_run.approach_id if approach_run is not None else None,
+        condition=steering_mode or (approach_run.steering_mode if approach_run is not None else None),
+        order_slot=_order_slot(participation),
+        approach_index=approach_run.approach_index if approach_run is not None else approach_index,
+        iteration=iteration,
+    )
+    return stage(env), env
+
+
+def _attach_refs(event: Any, **refs: Any) -> None:
+    """Record the ids of the derived rows written with ``event`` in its log entry."""
+    row, env = event._study_event, event._study_envelope
+    clean = {key: value for key, value in refs.items() if value is not None}
+    env["payload"] = dict(env["payload"], refs=clean)
+    row.payload = env["payload"]
+
+
+@transactional
 def ensure_study_run(
     participation_id: int,
     *,
@@ -182,10 +250,16 @@ def ensure_study_run(
         status="active",
     )
     db.session.add(run)
-    db.session.commit()
+    db.session.flush()
+    _stage_event(
+        "study-started",
+        {"approach_order": list(raw_order), "effective_order": list(effective_names)},
+        participation,
+    )
     return run
 
 
+@transactional
 def ensure_approach_run(
     participation_id: int,
     *,
@@ -247,10 +321,26 @@ def ensure_approach_run(
         total_slider_changes=0,
     )
     db.session.add(run)
-    db.session.commit()
+    db.session.flush()
+    _stage_event(
+        "approach-started",
+        {
+            "approach_index": run.approach_index,
+            "approach_name": run.approach_name,
+            "steering_mode": run.steering_mode,
+            "enabled_modalities": list(run.enabled_modalities),
+            "sae_model_id": run.sae_model_id,
+            "base_model_id": run.base_model_id,
+            "composition_mode": run.composition_mode,
+            "reranking_strategy": run.reranking_strategy,
+        },
+        participation,
+        approach_run=run,
+    )
     return run
 
 
+@transactional
 def record_event(
     event_type: str,
     *,
@@ -264,8 +354,9 @@ def record_event(
     raw_payload: Optional[dict] = None,
     allow_no_approach: bool = False,
     approach_order: Optional[list] = None,
+    event_payload: Optional[dict] = None,
 ) -> SaeSteeringEvent:
-    """Append a minimal envelope row to the ``SaeSteeringEvent`` timeline.
+    """Append an envelope row to the ``SaeSteeringEvent`` timeline and to the event log.
 
     The envelope carries only ids, timestamps, and an optional ``raw_payload``
     for debugging; the actual data for each interaction lives in the typed
@@ -282,9 +373,11 @@ def record_event(
         allow_no_approach: Allow envelope rows that are not bound to an approach
             (e.g. for study-level events).
         approach_order: Optional approach permutation forwarded to ``ensure_*``.
+        event_payload: Payload for the ``study_event`` log if it should be richer than
+            ``raw_payload`` (which stays the legacy debug payload).
 
     Returns:
-        The persisted envelope row.
+        The envelope row; ``_study_event`` / ``_study_envelope`` hold its log entry.
     """
     participation = _participation(participation_id)
     conf = _conf(participation)
@@ -320,7 +413,16 @@ def record_event(
         created_at=utcnow(),
     )
     db.session.add(event)
-    db.session.commit()
+    db.session.flush()
+    event._study_event, event._study_envelope = _stage_event(
+        event_type,
+        (raw_payload or {}) if event_payload is None else event_payload,
+        participation,
+        approach_run=approach_run,
+        approach_index=approach_index,
+        iteration=iteration,
+        steering_mode=steering_mode,
+    )
     return event
 
 
@@ -357,6 +459,7 @@ def _cluster_details(
     return details
 
 
+@transactional
 def record_elicitation_completed(
     selected_movies: Iterable[int],
     *,
@@ -374,6 +477,7 @@ def record_elicitation_completed(
     )
 
 
+@transactional
 def record_elicitation_pick(
     movie_id: Any, action: str, *, participation_id: int
 ) -> SaeElicitationPick:
@@ -387,7 +491,12 @@ def record_elicitation_pick(
         created_at=utcnow(),
     )
     db.session.add(pick)
-    db.session.commit()
+    db.session.flush()
+    event_row, env = _stage_event(
+        "elicitation-pick",
+        {"movie_id": int(movie_id), "action": str(action), "refs": {"sae_elicitation_pick": pick.id}},
+        participation,
+    )
     return pick
 
 
@@ -405,6 +514,7 @@ def _resolve_text_match_direction(weight: Any) -> Optional[str]:
     return "neutral"
 
 
+@transactional
 def record_text_steering(
     query: str,
     resolved,
@@ -436,6 +546,23 @@ def record_text_steering(
             # The text map that grounded it (grounded text only).
             "text_evidence": resolved.metadata.get("text_evidence"),
         },
+        event_payload={
+            "query": query,
+            "segments": resolved.metadata.get("segments", []),
+            "cluster_adjustments": resolved.adjustments,
+            "composition_mode": composition_mode,
+            "implicit": bool(implicit),
+            "text_evidence": resolved.metadata.get("text_evidence"),
+            "features": [
+                {
+                    "id": row.get("id"),
+                    "label": row.get("label"),
+                    "weight": row.get("weight"),
+                    "match_score": row.get("match_score"),
+                }
+                for row in features
+            ],
+        },
     )
     query_row = SaeTextSteeringQuery(
         study_run_id=event.study_run_id,
@@ -465,10 +592,12 @@ def record_text_steering(
                 direction=_resolve_text_match_direction(weight),
             )
         )
-    db.session.commit()
+    db.session.flush()
+    _attach_refs(event, sae_steering_event=event.id, sae_text_steering_query=query_row.id)
     return query_row
 
 
+@transactional
 def record_feature_search(
     query: str,
     hits: Iterable[dict],
@@ -491,6 +620,19 @@ def record_feature_search(
         source="search",
         search_query=query,
         raw_payload={"query": query, "result_count": len(hit_list)},
+        event_payload={
+            "query": query,
+            "result_count": len(hit_list),
+            "hits": [
+                {
+                    "rank": rank,
+                    "id": str(hit.get("id") or hit.get("feature_id")),
+                    "label": hit.get("label"),
+                    "score": hit.get("match_score") or hit.get("score"),
+                }
+                for rank, hit in enumerate(hit_list, start=1)
+            ],
+        },
     )
     search_row = SaeFeatureSearch(
         study_run_id=event.study_run_id,
@@ -517,10 +659,12 @@ def record_feature_search(
                 rank=rank,
             )
         )
-    db.session.commit()
+    db.session.flush()
+    _attach_refs(event, sae_steering_event=event.id, sae_feature_search=search_row.id)
     return search_row
 
 
+@transactional
 def record_example_steering(
     *,
     participation_id: int,
@@ -549,6 +693,19 @@ def record_example_steering(
             "example_strength": example_strength,
             "example_top_k": example_top_k,
         },
+        event_payload={
+            "movie_ids": [
+                int(m.get("movie_id", m.get("id")))
+                for m in movie_list
+                if m.get("movie_id") or m.get("id")
+            ],
+            "example_strength": example_strength,
+            "example_top_k": example_top_k,
+            "movies": [
+                {"movie_id": m.get("movie_id", m.get("id")), "title": m.get("title")}
+                for m in movie_list
+            ],
+        },
     )
     example_row = SaeExampleSteering(
         study_run_id=event.study_run_id,
@@ -574,10 +731,12 @@ def record_example_steering(
                 rank=rank,
             )
         )
-    db.session.commit()
+    db.session.flush()
+    _attach_refs(event, sae_steering_event=event.id, sae_example_steering=example_row.id)
     return example_row
 
 
+@transactional
 def record_global_reset(
     *,
     participation_id: int,
@@ -608,10 +767,12 @@ def record_global_reset(
         created_at=utcnow(),
     )
     db.session.add(reset_row)
-    db.session.commit()
+    db.session.flush()
+    _attach_refs(event, sae_steering_event=event.id, sae_reset_action=reset_row.id)
     return reset_row
 
 
+@transactional
 def record_feature_adjustment(
     *,
     participation_id: int,
@@ -669,6 +830,19 @@ def record_feature_adjustment(
         event_source = "selected-movie-examples"
     else:
         event_source = "displayed-controls"
+    payload = {
+        "raw_cluster_adjustments": raw_adjustments,
+        "previous_neuron_adjustments": previous_adjustments,
+        "resulting_neuron_adjustments": resulting_adjustments,
+        "recommendation_neuron_adjustments": recommendation_adjustments,
+        "selected_movie_example_neuron_adjustments": example_adjustments,
+        "selected_movie_example_metadata": example_metadata,
+        "cluster_details": _cluster_details(
+            model_id, raw_adjustments, cluster_map=cluster_map or {}
+        ),
+        "liked_movie_ids": liked_movies,
+        "search_context": search_context,
+    }
     event = record_event(
         "feature-adjustment",
         participation_id=participation_id,
@@ -678,19 +852,14 @@ def record_feature_adjustment(
         steering_mode=active_model.get("steering_mode"),
         source=event_source,
         search_query="; ".join(search_queries) if search_queries else None,
-        raw_payload={
-            "raw_cluster_adjustments": raw_adjustments,
-            "previous_neuron_adjustments": previous_adjustments,
-            "resulting_neuron_adjustments": resulting_adjustments,
-            "recommendation_neuron_adjustments": recommendation_adjustments,
-            "selected_movie_example_neuron_adjustments": example_adjustments,
-            "selected_movie_example_metadata": example_metadata,
-            "cluster_details": _cluster_details(
-                model_id, raw_adjustments, cluster_map=cluster_map or {}
-            ),
-            "liked_movie_ids": liked_movies,
-            "search_context": search_context,
-        },
+        raw_payload=payload,
+        event_payload=dict(
+            payload,
+            control_state=normalized_control_state,
+            modality=modality,
+            source=event_source,
+            strategy=_conf(_participation(participation_id)).get("reranking_strategy"),
+        ),
     )
     now = utcnow()
     nonzero_rows = 0
@@ -722,10 +891,12 @@ def record_feature_adjustment(
                 approach_run.total_slider_changes = (
                     int(approach_run.total_slider_changes or 0) + nonzero_rows
                 )
-    db.session.commit()
+    _attach_refs(event, sae_steering_event=event.id, adjustment_rows=nonzero_rows)
+    db.session.flush()
     return event
 
 
+@transactional
 def record_recommendation_set(
     recommendations: list,
     *,
@@ -775,8 +946,8 @@ def record_recommendation_set(
                 raw_payload=dict(row),
             )
         )
-    db.session.commit()
-    record_event(
+    db.session.flush()
+    event = record_event(
         "recommendations-shown",
         participation_id=participation_id,
         approach_index=approach_run.approach_index,
@@ -788,7 +959,28 @@ def record_recommendation_set(
             "movie_count": len(recommendations or []),
             "list_id": list_id,
         },
+        event_payload={
+            "recommendation_set_id": rec_set.id,
+            "movie_count": len(recommendations or []),
+            "list_id": list_id,
+            "steering_mode": steering_mode,
+            "items": [
+                {
+                    "rank": rank,
+                    "movie_id": row.get("movie_idx", row.get("movie_id")),
+                    "title": row.get("title"),
+                    "genres": row.get("metadata", row.get("genres")),
+                    "score": row.get("score"),
+                    "cf_score": row.get("cf_score"),
+                    "genre_score": row.get("genre_score"),
+                    "steering_score": row.get("steering_score"),
+                }
+                for rank, row in enumerate(recommendations or [], start=1)
+            ],
+            "debug": debug_payload or {},
+        },
     )
+    _attach_refs(event, sae_steering_event=event.id, sae_recommendation_set=rec_set.id)
     return rec_set
 
 
@@ -821,6 +1013,7 @@ _COMPARISON_LIST_TO_APPROACH = {
 }
 
 
+@transactional
 def record_movie_feedback(
     data: dict,
     *,
@@ -895,10 +1088,12 @@ def record_movie_feedback(
         created_at=utcnow(),
     )
     db.session.add(feedback)
-    db.session.commit()
+    db.session.flush()
+    _attach_refs(event, sae_steering_event=event.id, sae_movie_feedback=feedback.id)
     return feedback
 
 
+@transactional
 def complete_approach_run(
     approach_index: int, *, participation_id: int, summary: dict
 ) -> SaeApproachRun:
@@ -913,7 +1108,7 @@ def complete_approach_run(
     if summary.get("total_slider_changes") is not None:
         approach_run.total_slider_changes = int(summary["total_slider_changes"])
     approach_run.summary = summary
-    db.session.commit()
+    db.session.flush()
     record_event(
         "approach-complete",
         participation_id=participation_id,
@@ -924,6 +1119,7 @@ def complete_approach_run(
     return approach_run
 
 
+@transactional
 def record_questionnaire_response(
     response_type: str,
     answers: dict,
@@ -956,8 +1152,8 @@ def record_questionnaire_response(
         ),
     )
     db.session.add(response)
-    db.session.commit()
-    record_event(
+    db.session.flush()
+    event = record_event(
         f"{response_type}-questionnaire",
         participation_id=participation_id,
         approach_index=response.approach_index,
@@ -967,11 +1163,20 @@ def record_questionnaire_response(
             "answer_count": len(answers),
             "questionnaire_file": questionnaire_file,
         },
+        event_payload={
+            "response_id": response.id,
+            "answer_count": len(answers),
+            "questionnaire_file": questionnaire_file,
+            "answers": answers,
+            "attention_check_passed": response.attention_check_passed,
+        },
         allow_no_approach=approach_run is None,
     )
+    _attach_refs(event, sae_steering_event=event.id, sae_questionnaire_response=response.id)
     return response
 
 
+@transactional
 def record_autosave_snapshot(
     data: dict, *, participation_id: int, iteration: int
 ) -> SaeSteeringEvent:
@@ -991,8 +1196,19 @@ def record_autosave_snapshot(
     )
 
 
+@transactional
 def complete_study_run(participation_id: int) -> None:
+    """Mark the study run and the participation finished, in one transaction with its event."""
+    participation = _participation(participation_id)
     run = ensure_study_run(participation_id)
-    run.finished_at = utcnow()
+    now = utcnow()
+    run.finished_at = now
     run.status = "completed"
-    db.session.commit()
+    if participation.time_finished is None:
+        participation.time_finished = now
+    db.session.flush()
+    _stage_event(
+        "study-complete",
+        {"status": "completed", "finished_at": now.isoformat()},
+        participation,
+    )
