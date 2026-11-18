@@ -16,9 +16,12 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from ..constants import (
+    DEFAULT_TEXT_BRIDGE,
     DEFAULT_TEXT_CENTROID,
     DEFAULT_TOPK_SAE_MODEL_ID,
+    TEXT_BRIDGE_KIND,
     TEXT_CENTROID_KIND,
+    default_latent_beta,
     is_latent_strategy,
 )
 from ..recommendation.latent_runtime import get_latent_runtime
@@ -37,11 +40,10 @@ def text_centroid_acts_as_vector(conf: dict, active_model: dict) -> bool:
     operator. Otherwise the read-back values act through the slider path (snap)."""
     cfg = (active_model or {}).get("text_centroid") or DEFAULT_TEXT_CENTROID
     strategy = str((conf or {}).get("reranking_strategy") or "").strip().lower()
-    return (
-        (active_model or {}).get("text_evidence") == TEXT_CENTROID_KIND
-        and not cfg.get("snap_to_sliders")
-        and strategy in STEP_OPERATORS
-    )
+    kind = (active_model or {}).get("text_evidence")
+    if kind == TEXT_BRIDGE_KIND:  # the bridge has no slider path: it always acts as a vector
+        return strategy in STEP_OPERATORS
+    return kind == TEXT_CENTROID_KIND and not cfg.get("snap_to_sliders") and strategy in STEP_OPERATORS
 
 
 def apply_text_centroid(query: str, *, active_model: dict, conf: dict) -> SteeringResult:
@@ -115,7 +117,55 @@ def apply_text_centroid(query: str, *, active_model: dict, conf: dict) -> Steeri
     )
 
 
+def apply_text_bridge(query: str, *, active_model: dict, conf: dict) -> SteeringResult:
+    """Text -> vector bridge -> SAE steering (docs/equations.md §17). The code's atoms are shown read-only
+    (``metadata["text_bridge"]``); the sliders are NOT set and no adjustments are returned: the step acts as a
+    vector (``text_centroid_acts_as_vector``, applied in the iteration controller)."""
+    if not text_centroid_acts_as_vector(conf, active_model):
+        raise ValueError("text-bridge needs reranking_strategy latent-centroid or latent-encoder (a step in ELSA space)")
+    model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    cfg = active_model.get("text_bridge") or DEFAULT_TEXT_BRIDGE
+    strategy = str(conf.get("reranking_strategy") or "").strip().lower()
+    out = runtime.text_bridge(query, cfg, default_latent_beta(strategy))
+    shown = [
+        {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4)} for c in out["shown"]
+    ]
+    segments = [
+        {"text": c["clause"], "direction": c["sign"], "kind": "text-bridge", "terms": c["query"].split(),
+         "clusters": {}, "evidence": [], "words": [], "intensity": 1.0, "negated": False}
+        for c in out["clauses"]
+    ]
+    return SteeringResult(
+        features=[],
+        adjustments={},
+        metadata={
+            "query": query,
+            "segments": segments,
+            "method": "text-bridge",
+            "text_evidence": TEXT_BRIDGE_KIND,
+            "matched": len(out["clauses"]),
+            "display_only": True,
+            "display_adjustments": {},
+            "text_bridge_shown": shown,
+            "text_bridge": {
+                "form": cfg["form"], "tau": cfg["tau"], "k": int(cfg["k"]), "dictionary": cfg["dictionary"],
+                "atom_kind": out["atom_kind"],
+                "clauses": [{"query": c["query"], "sign": c["sign"]} for c in out["clauses"]],
+                "code": [
+                    {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"])} for c in out["code"]
+                ],
+                "residual": round(float(out["residual"]), 6),
+                "step_norm": float(out["step_norm"]),
+                "latency_ms": {k: round(v, 3) for k, v in out["latency_ms"].items()},
+            },
+        },
+    )
+
+
 def apply_grounded_text(query: str, *, active_model: dict, conf: dict = None) -> SteeringResult:
+    if active_model.get("text_evidence") == TEXT_BRIDGE_KIND:
+        return apply_text_bridge(query, active_model=active_model, conf=conf or {})
     if active_model.get("text_evidence") == TEXT_CENTROID_KIND:
         return apply_text_centroid(query, active_model=active_model, conf=conf or {})
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)

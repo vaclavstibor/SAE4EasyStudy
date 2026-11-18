@@ -215,7 +215,9 @@ TEXT_EVIDENCE_KINDS = ("t0", "t1", "t2")
 #: Design A of the thesis (docs/equations.md §16): the request picks example movies, not
 #: concepts. Not a concept map, so it is not in TEXT_MAP_KINDS (no grounder is built for it).
 TEXT_CENTROID_KIND = "text-centroid"
-TEXT_EVIDENCE_CHOICES = TEXT_MAP_KINDS + (TEXT_CENTROID_KIND,)
+#: The text -> vector bridge -> SAE steering line (docs/equations.md §17). Also not a concept map.
+TEXT_BRIDGE_KIND = "text-bridge"
+TEXT_EVIDENCE_CHOICES = TEXT_MAP_KINDS + (TEXT_CENTROID_KIND, TEXT_BRIDGE_KIND)
 #: Placeholder defaults of ``text_centroid`` until the thesis gate (PLAN_AMENDMENTS A8) freezes them.
 DEFAULT_TEXT_CENTROID = {
     "k": 20,  # movies a phrase picks
@@ -229,6 +231,22 @@ DEFAULT_TEXT_CENTROID = {
     "snap_to_sliders": False,  # True: the read-back values act through the centroid step
     "readback_top": 5,  # concepts shown as read-only slider values
     "evidence_movies": 5,  # evidence movies shown per phrase
+}
+#: PLACEHOLDER defaults of ``text_bridge`` until the thesis freeze (bench-taste/out/text_bridge_freeze.txt,
+#: PLAN_AMENDMENTS A11) fixes them on dev data; nothing here is tuned.
+TEXT_BRIDGE_FORMS = ("linear", "kernel")
+TEXT_BRIDGE_DICTIONARIES = ("unit", "concept", "decoder", "dense")  # dense = ablation, no SAE
+DEFAULT_TEXT_BRIDGE = {
+    "form": "linear",  # PLACEHOLDER: "linear" | "kernel"
+    "tau": 20.0,  # PLACEHOLDER: kernel softmax temperature (f = sum softmax(tau <x, q>) e_i - ebar)
+    "k": 5,  # PLACEHOLDER: OMP sparsity (atoms in the code)
+    "dictionary": "concept",  # PLACEHOLDER: "unit" | "concept" | "decoder" | "dense"
+    "step_norm": None,  # PLACEHOLDER: None = one full slider step (median of beta * ||delta_c||)
+    "top_n": 5,  # concepts shown read-only
+    "stoplist": (
+        "i", "id", "want", "give", "show", "me", "some", "any", "please", "something",
+        "movie", "movies", "film", "films", "the", "a", "an", "of", "with", "to", "for",
+    ),
 }
 DEFAULT_TEXT_MAP = "fusion"
 

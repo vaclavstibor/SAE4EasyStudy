@@ -1182,6 +1182,32 @@ added to the sliders' step in ELSA space and decoded as one edit (`rank(..., tex
 
 **The artifact and the configuration.** One file per encoder, `data/text_centroid_<encoder>.npz`, built offline by `bench-taste/build_text_centroid_artifact.py` (numpy, seconds) from the existing embeddings: `movie_ids`, `vectors` (unit rows), `neutral`, `source` (`reviews`: movies with reviews; `doc`: title, genres, plot, tags) and `encoder`. The runtime refuses an artifact whose encoder differs from `STEERING_TEXT_ENCODER`. The config key `text_centroid` (study level; `models[*].text_centroid` over it) holds `k` (20), `source` (`reviews`), `weights` (`uniform`), `softmax_tau` (0.05), `stoplist`, `snap_to_sliders` (false), `readback_top` (5), `evidence_movies` (5); `source` names the artifact the study expects: the runtime refuses an artifact of the other source. The `text-steering-parsed` event logs `text_evidence = "text-centroid"` and `text_centroid` (source, k, weights, whether the read-back acted, the read-back values and their fidelity, per phrase the coefficient and the evidence movie ids).
 
+## 17. Text-bridge: sentence, vector, bridge, SAE steering (`text_evidence = "text-bridge"`)
+
+The thesis text line (PLAN_AMENDMENTS A11): one closed-form vector operation, no retrieval of concepts, no intensity tuning, no generative model at request time. The method and its knobs are **frozen by the thesis** (`bench-taste/out/text_bridge_freeze.txt`, chosen on development data only) and carried by the artifact; the config keys only select the form and may override for ablations.
+
+Source: `recommendation/text_bridge.py` (the maths, numpy only), `LatentRuntime.text_bridge` (`recommendation/latent_runtime.py`), `modalities/text_grounded.py` (`apply_text_bridge`), `service/iteration_controller.py` (`_with_text_vector`). Artifact: `data/text_bridge_<encoder>.npz`, written by `bench-taste/build_text_bridge_artifact.py` from the freeze; the builder checks that the app's step equals the thesis benchmark's step (parity, cosine 1.000000 on 40 phrases).
+
+**Clauses.** The request is split by the grounded text's parser into signed clauses ($\sigma_k = \pm 1$ from English cue words such as *less, no, not, without*); intensity words are removed and ignored (every clause has weight 1). The words left are read by a Unicode-aware tokenizer (so non-English words survive; cue words stay English).
+
+**Request vector per clause.** $\tilde q_k = (\mathrm{enc}(q_k) - \bar q)/\lVert \mathrm{enc}(q_k) - \bar q \rVert$ with $\bar q$ the artifact's neutral mean (the mean of the 668 concept labels embedded the same way). The frozen bridge embeds the clause **like a document** (`query_prompt = false`: no query prompt).
+
+**The bridge** $f$ maps the text space into the recommender's user space (512-d). Both forms are a difference in means with sentence-chosen weights:
+
+$$\text{kernel (frozen): } f(\tilde q) = \sum_i \mathrm{softmax}_i\big(\beta\, z_i(\tilde q)\big)\, e_i - c,\qquad z_i = \frac{\langle \tilde x_i, \tilde q\rangle - \mathrm{mean}}{\mathrm{sd}},$$
+
+over every artifact row (the 6,666 movies with user reviews, $\tilde x_i$ their centred Qwen3 review means; no top-$k$ cut), $c$ the mean of those movies' embeddings (`centre`), $\beta = 1$; **linear**: $f(\tilde q) = W^\top \tilde q$ (a spectral filter of the centred review-text matrix). Either form may project out a popularity direction $p$ (`popularity`, if stored): $f \leftarrow f - (f\cdot p)p$.
+
+**SAE code, per clause.** With a dictionary $\hat D$ of unit-norm atoms $d_j$ (`atom_kind`: decoder rows `decoder` (frozen), per-unit centroids `unit`, per-concept centroids `concept`), each clause gets its own code $a_k = \mathrm{OMP}_K(\hat D, f(\tilde q_k))$ (frozen: signed, $K = 20$; `nonneg` selects non-negative OMP with NNLS refits). The logged **residual** is $\lVert f_k - \hat D a_k\rVert / \lVert f_k\rVert$: what the SAE cannot express of the clause.
+
+**The step.** Every clause moves $h$ by one full slider step along its coded direction, with its sign:
+
+$$h' = h + s \sum_k \sigma_k\, \frac{\hat D a_k}{\lVert \hat D a_k\rVert}, \qquad s = \texttt{step\_norm} = \beta_{\text{slider}} \cdot \mathrm{median}_c \lVert \delta_c\rVert = 0.2645 .$$
+
+The step is added in ELSA space and decoded as one edit; `rank(..., text_vector=...)` receives step$/\beta$, so that its $\beta \cdot$ `text_vector` equals the step. `dictionary = "dense"` is the ablation without the SAE ($f_k$ in place of $\hat D a_k$). Needs a step operator (`latent-centroid` or `latent-encoder`); there is no slider path.
+
+**Interface.** The sentence does **not** set the sliders and is not combined with them. The concepts it moved are shown read-only: the top `top_n` atoms by $|a_j|$ as labelled signed bars (an atom's label is the slider concept that holds its SAE unit). **Logged** (text-steering event, `text_bridge`): form, $\beta$, $K$, dictionary and atom kind, per clause the query, sign, code (atom id, label, signed coefficient) and residual, the step norm and the latency in ms of embedding, bridge and OMP.
+
 ---
 
 ## Appendix: What is configurable

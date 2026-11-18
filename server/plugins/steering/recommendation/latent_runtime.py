@@ -42,6 +42,7 @@ from ..constants import (
     DEFAULT_TOPK_SAE_MODEL_ID,
     LATENT_STRATEGIES,
     SLIDER_AMPLIFICATION,
+    TEXT_BRIDGE_KIND,
     TEXT_CENTROID_KIND,
     TEXT_EVIDENCE_CHOICES,
     TEXT_EVIDENCE_KINDS,
@@ -69,6 +70,15 @@ from .latent_steering import (
     user_concept_gram,
 )
 from .semantic_registry import load_semantic_clusters
+from .text_bridge import (
+    ARTIFACT_BUILDER as TEXT_BRIDGE_BUILDER,
+    TextBridgeArtifact,
+    artifact_path as text_bridge_artifact_path,
+    check_artifact as check_text_bridge_artifact,
+    default_step_norm as text_bridge_default_step_norm,
+    request_step as text_bridge_request_step,
+    top_shown as text_bridge_top_shown,
+)
 from .text_centroid import (
     ARTIFACT_BUILDER as TEXT_CENTROID_BUILDER,
     TextCentroidArtifact,
@@ -111,6 +121,22 @@ def text_evidence_info(
     if encoder is None:
         encoder = os.environ.get("STEERING_TEXT_ENCODER", "").strip()
     info = {"kind": kind, "encoder": encoder or None}
+    if kind == TEXT_BRIDGE_KIND:
+        path = text_bridge_artifact_path(data_dir, encoder or "")
+        info.update(sources=["text-bridge"], artifact=os.path.basename(path))
+        if not encoder or not os.path.exists(path):
+            info["available"] = False
+            info["message"] = (
+                "STEERING_TEXT_ENCODER is not set (text-bridge needs the artifact's encoder)."
+                if not encoder
+                else f"Missing {info['artifact']}: build it with {TEXT_BRIDGE_BUILDER} after the thesis freeze."
+            )
+            return info
+        art = TextBridgeArtifact.load(path)
+        info.update(forms=art.forms(), dictionary=art.atom_kind, n_atoms=int(len(art.atoms)), available=art.encoder == encoder)
+        if not info["available"]:
+            info["message"] = f"The artifact was built with {art.encoder}; the server encodes with {encoder}."
+        return info
     if kind == TEXT_CENTROID_KIND:
         path = text_centroid_artifact_path(data_dir, encoder or "")
         info.update(sources=["text-centroid"], artifact=os.path.basename(path))
@@ -199,6 +225,7 @@ class LatentRuntime:
         self._grounders: Dict[str, TextGrounder] = {}
         self._embed_fn = None
         self._text_centroid = None  # (artifact, item_rows), loaded on first use
+        self._text_bridge = None  # (artifact, item_rows or None), loaded on first use
         self._suggestions: Optional[SuggestionEngine] = None
         self._titles: Optional[Dict[int, str]] = None
         self._lock = threading.Lock()
@@ -492,6 +519,37 @@ class LatentRuntime:
             art = TextCentroidArtifact.load(path)
             self._text_centroid = (art, check_text_centroid_artifact(art, self.text_encoder, self.item_ids))
         return self._text_centroid
+
+    def _text_bridge_artifact(self):
+        if self._text_bridge is None:
+            if not self.text_encoder:
+                raise ValueError("text-bridge needs STEERING_TEXT_ENCODER (the artifact's encoder)")
+            path = text_bridge_artifact_path(self.text_map_cache_dir, self.text_encoder)
+            if not os.path.exists(path):
+                raise FileNotFoundError(f"text-bridge needs {path}; build it with {TEXT_BRIDGE_BUILDER}")
+            art = TextBridgeArtifact.load(path)
+            rows = check_text_bridge_artifact(art, self.text_encoder, self.item_ids, self.steering.items.shape[1])
+            self._text_bridge = (art, rows)
+        return self._text_bridge
+
+    def text_bridge(self, text: str, cfg: dict, beta: float) -> dict:
+        """Text -> vector bridge -> SAE steering (docs/equations.md §17): the request's step in ELSA space
+        (``out["step"]``, norm ``step_norm``), the code and everything logged. ``beta`` is the operator's beta,
+        used only for the default step norm (one full slider step)."""
+        art, item_rows = self._text_bridge_artifact()
+        query_prefix, doc_prefix = encoder_prefixes(self.text_encoder)
+        if not art.query_prompt:  # the frozen bridge embeds the clause like a document (no query prompt)
+            query_prefix = doc_prefix
+        embed = self._embedder()
+        step_norm = cfg.get("step_norm")
+        if step_norm is None:
+            step_norm = art.step_norm or text_bridge_default_step_norm(self.steering.centroids, beta)
+        out = text_bridge_request_step(
+            text, lambda q: embed([q], query_prefix)[0], art, self.steering.items, item_rows, cfg, step_norm
+        )
+        out["shown"] = text_bridge_top_shown(out["code"], int(cfg.get("top_n", 5)))
+        out["atom_kind"] = art.atom_kind
+        return out
 
     @property
     def text_map_cache_dir(self) -> str:

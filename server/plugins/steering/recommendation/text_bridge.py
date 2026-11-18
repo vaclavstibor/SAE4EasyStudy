@@ -1,0 +1,352 @@
+"""Text -> vector bridge -> SAE steering (``text_evidence = "text-bridge"``, docs/equations.md §17). numpy only.
+
+One closed-form chain per request, no retrieval of concepts and no generative model:
+
+    clause -> q~ = unit(enc(clause) - qbar)  -> f(q~) in the recommender's user space  -> a = OMP_k(Dhat, f)
+           -> D = sum_j a_j d_j  ->  h' = h + step_norm * D / ||D||.
+
+The bridge f has two forms of one family (a difference in means with sentence-chosen weights):
+
+    linear:  f(q) = W^T q~   (W = V g(S) U^T Y, a spectral filter of the centred review-text matrix)
+    kernel:  f(q) = sum_i softmax_i(beta z_i(q)) e_i - centre   over all rows of the artifact (no top-k cut),
+             z = the per-query z-score of the cosines <x~_i, q~>, centre = the mean of the keyed movies
+    then f <- f - (f . p) p when a popularity direction p is stored.
+
+Each clause k (sign s_k = +-1 from cue words; intensity words are ignored: no intensity tuning) is coded on its
+own, a_k = OMP_k(Dhat, f(q~_k)) (non-negative when the artifact says so: "more of these concepts"), and moves h by
+one full slider step: step = sum_k s_k * step_norm * unit(Dhat^T a_k). The dictionary Dhat has unit-norm atoms
+(per-unit centroids, per-concept centroids or decoder rows); ``dense`` (the ablation without the SAE) uses f itself.
+The thesis freeze (bench-taste/out/text_bridge_freeze.txt) fixes the form and the knobs; the artifact carries them.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional, Sequence
+
+import numpy as np
+
+import re
+
+from .latent_steering import _NEGATIVE_CUES, _POSITIVE_CUES, parse_request, read_intensity
+
+ARTIFACT_BUILDER = "bench-taste/build_text_bridge_artifact.py"
+ATOM_KINDS = ("unit", "concept", "decoder")
+
+
+def artifact_path(data_dir: str, encoder: str) -> str:
+    """data/text_bridge_<encoder>.npz (the encoder's last path part)."""
+    return os.path.join(data_dir, f"text_bridge_{(encoder or '').split('/')[-1]}.npz")
+
+
+def _unit(x: np.ndarray) -> np.ndarray:
+    return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-12)
+
+
+@dataclass
+class TextBridgeArtifact:
+    """Everything the bridge and the dictionary need. ``linear`` fields (``W``) and ``kernel`` fields
+    (``x``, ``movie_ids``) are each optional; at least one form is present."""
+
+    encoder: str
+    neutral: np.ndarray  # (d_text,) qbar, the query-side centre
+    atoms: np.ndarray  # (m, d_item) unit rows
+    atom_kind: str  # one of ATOM_KINDS
+    atom_ids: np.ndarray  # (m,) str
+    atom_labels: np.ndarray  # (m,) str
+    W: Optional[np.ndarray] = None  # (d_text, d_item) linear bridge
+    popularity: Optional[np.ndarray] = None  # (d_item,) unit popularity direction, or None
+    x: Optional[np.ndarray] = None  # (n, d_text) unit rows, kernel bridge
+    movie_ids: Optional[np.ndarray] = None  # (n,) catalogue movie id of each row of x
+    centre: Optional[np.ndarray] = None  # (d_item,) kernel: the mean the attention mean is taken against
+    beta: float = 0.0  # kernel: attention sharpness on z-scored cosines
+    nonneg: bool = False  # non-negative OMP
+    k: int = 0  # OMP atoms (0 = take it from the config)
+    query_prompt: bool = True  # False: the clause is embedded like a document (no query prompt)
+    step_norm: float = 0.0  # one full slider step (0 = compute it from the runtime's centroids)
+    meta: str = ""  # free text: the freeze the artifact was built from
+
+    def forms(self) -> List[str]:
+        return [f for f, ok in (("linear", self.W is not None), ("kernel", self.x is not None)) if ok]
+
+    def validate(self) -> None:
+        if self.atom_kind not in ATOM_KINDS:
+            raise ValueError(f"atom_kind must be one of {ATOM_KINDS}, got {self.atom_kind!r}")
+        if not self.forms():
+            raise ValueError("the artifact holds neither a linear nor a kernel bridge")
+        m = len(self.atoms)
+        if not (len(self.atom_ids) == m == len(self.atom_labels)):
+            raise ValueError("atoms, atom_ids and atom_labels differ in length")
+        if self.W is not None and self.W.shape != (len(self.neutral), self.atoms.shape[1]):
+            raise ValueError("W must be d_text x d_item")
+        if self.x is not None and (self.movie_ids is None or len(self.movie_ids) != len(self.x)):
+            raise ValueError("the kernel rows x need one movie id each")
+
+    def save(self, path: str) -> None:
+        self.validate()
+        fields = dict(
+            encoder=np.array(self.encoder), neutral=self.neutral, atoms=self.atoms,
+            atom_kind=np.array(self.atom_kind), atom_ids=np.asarray(self.atom_ids, dtype=str),
+            atom_labels=np.asarray(self.atom_labels, dtype=str), meta=np.array(self.meta),
+        )
+        for name in ("W", "popularity", "x", "movie_ids", "centre"):
+            if getattr(self, name) is not None:
+                fields[name] = getattr(self, name)
+        for name in ("beta", "nonneg", "k", "query_prompt", "step_norm"):
+            fields[name] = np.array(getattr(self, name))
+        np.savez(path, **fields)
+
+    @classmethod
+    def load(cls, path: str) -> "TextBridgeArtifact":
+        with np.load(path) as d:
+            opt = lambda k, dt: np.asarray(d[k], dtype=dt) if k in d.files else None
+            art = cls(
+                encoder=str(d["encoder"]),
+                neutral=np.asarray(d["neutral"], dtype=np.float64),
+                atoms=_unit(np.asarray(d["atoms"], dtype=np.float64)),
+                atom_kind=str(d["atom_kind"]),
+                atom_ids=np.asarray(d["atom_ids"]).astype(str),
+                atom_labels=np.asarray(d["atom_labels"]).astype(str),
+                W=opt("W", np.float64),
+                popularity=opt("popularity", np.float64),
+                x=opt("x", np.float32),
+                movie_ids=opt("movie_ids", np.int64),
+                centre=opt("centre", np.float64),
+                beta=float(d["beta"]) if "beta" in d.files else 0.0,
+                nonneg=bool(d["nonneg"]) if "nonneg" in d.files else False,
+                k=int(d["k"]) if "k" in d.files else 0,
+                query_prompt=bool(d["query_prompt"]) if "query_prompt" in d.files else True,
+                step_norm=float(d["step_norm"]) if "step_norm" in d.files else 0.0,
+                meta=str(d["meta"]) if "meta" in d.files else "",
+            )
+        art.validate()
+        return art
+
+
+# -- the bridge -------------------------------------------------------------------------------
+
+
+def centre_query(embedding: np.ndarray, neutral: np.ndarray) -> np.ndarray:
+    """q~ = unit(enc(q) - qbar)."""
+    return _unit(np.asarray(embedding, dtype=np.float64) - neutral)
+
+
+def bridge_linear(q: np.ndarray, art: TextBridgeArtifact) -> np.ndarray:
+    """f(q) = W^T q~, with the popularity direction projected out when the artifact stores one."""
+    f = art.W.T @ q
+    if art.popularity is not None:
+        p = _unit(art.popularity)
+        f = f - (f @ p) * p
+    return f
+
+
+def bridge_kernel(
+    q: np.ndarray, art: TextBridgeArtifact, items: np.ndarray, item_rows: np.ndarray, beta: Optional[float] = None
+) -> np.ndarray:
+    """f(q) = sum_i softmax_i(beta z_i) e_i - centre over every artifact row that is in the catalogue
+    (``item_rows[i]`` = catalogue row of row i, -1 if absent); z = the z-scored cosines; centre = the artifact's
+    centre (the keyed movies' mean) or, if absent, the mean of the attended rows' embeddings."""
+    usable = np.flatnonzero(item_rows >= 0)
+    s = art.x[usable].astype(np.float64) @ q
+    b = float(art.beta if beta is None else beta)
+    z = b * (s - s.mean()) / max(float(s.std()), 1e-12)
+    w = np.exp(z - z.max())
+    w /= w.sum()
+    rows = np.asarray(items[item_rows[usable]], dtype=np.float64)
+    centre = art.centre if art.centre is not None else rows.mean(axis=0)
+    f = w @ rows - centre
+    if art.popularity is not None:
+        p = _unit(art.popularity)
+        f = f - (f @ p) * p
+    return f
+
+
+# -- the SAE code -----------------------------------------------------------------------------
+
+
+def omp(atoms: np.ndarray, f: np.ndarray, k: int, tol: float = 1e-12) -> dict:
+    """Orthogonal matching pursuit: greedy choice of the atom with the largest |<r, d_j>| (ties by index), then a
+    least-squares refit of all chosen coefficients; stops at ``k`` atoms or when the residual is 0.
+
+    Returns ``support`` (atom rows in selection order), ``coef`` (aligned), ``residual`` (vector) and
+    ``residual_norms`` (||r|| after 0, 1, ... steps, non-increasing)."""
+    f = np.asarray(f, dtype=np.float64)
+    D = np.asarray(atoms, dtype=np.float64)
+    support: List[int] = []
+    coef = np.zeros(0)
+    r = f.copy()
+    norms = [float(np.linalg.norm(r))]
+    f_norm = norms[0]
+    for _ in range(max(0, min(int(k), len(D)))):
+        if norms[-1] <= tol * max(f_norm, 1.0) or f_norm == 0.0:
+            break
+        corr = np.abs(D @ r)
+        corr[support] = -1.0
+        j = int(np.argmax(corr))
+        if corr[j] <= 0.0:
+            break
+        support.append(j)
+        coef, *_ = np.linalg.lstsq(D[support].T, f, rcond=None)
+        r = f - D[support].T @ coef
+        norms.append(float(np.linalg.norm(r)))
+    return {"support": support, "coef": coef, "residual": r, "residual_norms": norms}
+
+
+def nnls(A: np.ndarray, y: np.ndarray, iters: int = 200, tol: float = 1e-12) -> np.ndarray:
+    """min ||A x - y|| with x >= 0 (Lawson and Hanson's active set), for the small supports of OMP."""
+    A = np.asarray(A, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    m = A.shape[1]
+    x, P = np.zeros(m), np.zeros(m, dtype=bool)
+    w = A.T @ (y - A @ x)
+    for _ in range(iters):
+        if P.all() or w[~P].max() <= tol:
+            break
+        P[int(np.argmax(np.where(P, -np.inf, w)))] = True
+        while True:
+            z = np.zeros(m)
+            z[P] = np.linalg.lstsq(A[:, P], y, rcond=None)[0]
+            if (z[P] > tol).all():
+                x = z
+                break
+            neg = P & (z <= tol)
+            a = np.min(x[neg] / np.maximum(x[neg] - z[neg], 1e-300))
+            x = x + a * (z - x)
+            P &= x > tol
+        w = A.T @ (y - A @ x)
+    return x
+
+
+def omp_nonneg(atoms: np.ndarray, f: np.ndarray, k: int, tol: float = 1e-10) -> dict:
+    """Non-negative OMP (the bench's text_bridge_core.omp_nonneg): the atom with the largest POSITIVE correlation
+    to the residual, then NNLS on the support; atoms whose coefficient ends at 0 are dropped."""
+    f = np.asarray(f, dtype=np.float64)
+    D = np.asarray(atoms, dtype=np.float64)
+    support: List[int] = []
+    coef = np.zeros(0)
+    r = f.copy()
+    f_norm = max(float(np.linalg.norm(f)), 1e-300)
+    norms = [float(np.linalg.norm(r))]
+    for _ in range(max(0, min(int(k), len(D)))):
+        c = D @ r
+        if support:
+            c[support] = -np.inf
+        j = int(np.argmax(c))
+        if c[j] <= tol * f_norm:
+            break
+        support.append(j)
+        coef = nnls(D[support].T, f)
+        r = f - D[support].T @ coef
+        norms.append(float(np.linalg.norm(r)))
+    keep = [i for i, c in enumerate(coef) if c > 0]
+    return {"support": [support[i] for i in keep], "coef": np.asarray([coef[i] for i in keep]), "residual": r,
+            "residual_norms": norms}
+
+
+# -- the request ------------------------------------------------------------------------------
+
+_UTOKEN_RE = re.compile(r"[^\W_]+")  # letters and digits in any script; equals [a-z0-9]+ on ASCII lower case
+
+
+def parse_clauses(text: str, stoplist: Sequence[str] = ()) -> List[dict]:
+    """The grounded text's clauses and signs (``parse_phrases``), with the embedded words re-read by a
+    Unicode-aware tokenizer, so that "méně násilí" is not cut to "m n n sil" (cue words are English only)."""
+    stop = {str(w).lower() for w in stoplist}
+    out = []
+    for clause, sign in parse_request(text):
+        clean, _mult, negated = read_intensity(clause)  # intensity words are removed and ignored
+        if negated:
+            sign = -1
+        words = [w for w in _UTOKEN_RE.findall(clean.lower()) if w not in _NEGATIVE_CUES and w not in _POSITIVE_CUES
+                 and w not in stop]
+        if words:
+            out.append({"phrase": clause, "query": " ".join(words), "sign": int(sign)})
+    return out
+
+
+def request_step(
+    text: str,
+    embed: Callable[[str], np.ndarray],
+    art: TextBridgeArtifact,
+    items: np.ndarray,
+    item_rows: Optional[np.ndarray],
+    cfg: dict,
+    step_norm: float,
+) -> dict:
+    """The request's step in ELSA space and everything logged about it.
+
+    ``embed(clause)`` returns the sentence embedding (query prompt or not, as ``art.query_prompt`` says; the
+    caller decides). Each clause is bridged, coded on its own and moves h by ``step_norm`` along its coded
+    direction, with its sign: step = sum_k s_k step_norm unit(D a_k). Returns ``f`` (sum_k s_k f(q~_k)),
+    ``D`` (= step / step_norm), ``step``, ``clauses`` (query, sign, residual, code), ``code`` (all clauses' atoms,
+    coefficients signed by the clause), ``residual`` (median over clauses of ||f_k - D a_k|| / ||f_k||; 0.0 for
+    the dense ablation), ``step_norm`` and ``latency_ms`` (embed, bridge, omp)."""
+    form, dictionary = cfg["form"], cfg["dictionary"]
+    if form not in art.forms():
+        raise ValueError(f"the artifact has no {form} bridge (it holds {art.forms()}); rebuild with {ARTIFACT_BUILDER}")
+    if dictionary != "dense" and dictionary != art.atom_kind:
+        raise ValueError(f"text_bridge.dictionary is {dictionary!r}, but the artifact's atoms are {art.atom_kind!r}")
+    k = int(cfg.get("k") or art.k)
+    nonneg = bool(cfg.get("nonneg", art.nonneg))
+    t_embed = t_bridge = t_omp = 0.0
+    f = np.zeros(art.atoms.shape[1], dtype=np.float64)
+    step = np.zeros_like(f)
+    clauses, code, residuals = [], [], []
+    for p in parse_clauses(text, cfg.get("stoplist", ())):
+        t0 = time.perf_counter()
+        q = centre_query(embed(p["query"]), art.neutral)
+        t1 = time.perf_counter()
+        fk = bridge_linear(q, art) if form == "linear" else bridge_kernel(q, art, items, item_rows, cfg.get("beta"))
+        t2 = time.perf_counter()
+        if dictionary == "dense":
+            dk, ck, rk = fk, [], 0.0
+        else:
+            res = (omp_nonneg if nonneg else omp)(art.atoms, fk, k)
+            dk = art.atoms[res["support"]].T @ res["coef"] if len(res["support"]) else np.zeros_like(fk)
+            ck = [{"atom_id": str(art.atom_ids[j]), "label": str(art.atom_labels[j]), "coef": float(p["sign"] * c)}
+                  for j, c in zip(res["support"], res["coef"])]
+            fn = float(np.linalg.norm(fk))
+            rk = float(np.linalg.norm(res["residual"]) / fn) if fn > 0 else 0.0
+        t3 = time.perf_counter()
+        t_embed, t_bridge, t_omp = t_embed + t1 - t0, t_bridge + t2 - t1, t_omp + t3 - t2
+        f += p["sign"] * fk  # intensity words are ignored: every clause has weight 1
+        dn = float(np.linalg.norm(dk))
+        if dn > 1e-12:
+            step += p["sign"] * float(step_norm) * dk / dn
+        code += ck
+        residuals.append(rk)
+        clauses.append({"clause": p["phrase"], "query": p["query"], "sign": int(p["sign"]), "residual": rk,
+                        "code": ck})
+    s_norm = float(np.linalg.norm(step))
+    return {
+        "f": f, "D": step / float(step_norm) if step_norm else step, "step": step, "clauses": clauses, "code": code,
+        "residual": float(np.median(residuals)) if residuals else 0.0, "step_norm": s_norm,
+        "latency_ms": {"embed": 1e3 * t_embed, "bridge": 1e3 * t_bridge, "omp": 1e3 * t_omp},
+    }
+
+
+def top_shown(code: Sequence[dict], n: int) -> List[dict]:
+    """The ``n`` code entries with the largest |coefficient|, for the read-only display."""
+    return sorted(code, key=lambda c: -abs(c["coef"]))[: int(n)]
+
+
+def default_step_norm(centroids: np.ndarray, beta: float) -> float:
+    """One full slider step: the median over concepts of beta * ||delta_c||."""
+    return float(beta) * float(np.median(np.linalg.norm(np.asarray(centroids, dtype=np.float64), axis=1)))
+
+
+def check_artifact(art: TextBridgeArtifact, encoder: Optional[str], item_ids: Sequence[int], d_item: int) -> Optional[np.ndarray]:
+    """Validate against the server; returns ``item_rows`` for the kernel rows (None without a kernel)."""
+    if art.encoder != (encoder or ""):
+        raise ValueError(f"the text-bridge artifact was built with {art.encoder}, but STEERING_TEXT_ENCODER is {encoder}")
+    if art.atoms.shape[1] != d_item:
+        raise ValueError(f"the artifact's atoms have dimension {art.atoms.shape[1]}, the item embeddings {d_item}")
+    if art.x is None:
+        return None
+    index_of: Dict[int, int] = {int(m): i for i, m in enumerate(item_ids)}
+    rows = np.array([index_of.get(int(m), -1) for m in art.movie_ids], dtype=np.int64)
+    if not (rows >= 0).any():
+        raise ValueError(f"no movie of the text-bridge artifact is in the catalogue; rebuild it with {ARTIFACT_BUILDER}")
+    return rows

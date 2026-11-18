@@ -121,6 +121,14 @@ register(
             doc="Design A (text-centroid) only: source, k, weights, whether the read-back values act "
             "(snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids.",
         ),
+        F(
+            "text_bridge",
+            "any",
+            required=False,
+            doc="Text-bridge only: form, tau, k, dictionary, atom kind, per clause the query and sign, the code "
+            "(atom id, label, coefficient), the relative residual (the part of the request vector the code cannot express), the step norm and the "
+            "latency in ms of embedding, bridge and OMP.",
+        ),
         F("features", "list", required=False, doc="Matched concepts: id, label, weight, match_score."),
     ],
     description="A text request was parsed into concept adjustments.",

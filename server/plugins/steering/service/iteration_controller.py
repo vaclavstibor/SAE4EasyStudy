@@ -66,12 +66,23 @@ def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str) -> 
 
     if not query or not text_centroid_acts_as_vector(conf, model_cfg):
         return params
-    from ..constants import DEFAULT_TEXT_CENTROID, DEFAULT_TOPK_SAE_MODEL_ID as default_sae
+    from ..constants import (
+        DEFAULT_TEXT_BRIDGE,
+        DEFAULT_TEXT_CENTROID,
+        TEXT_BRIDGE_KIND,
+        latent_beta,
+        DEFAULT_TOPK_SAE_MODEL_ID as default_sae,
+    )
     from ..recommendation.latent_runtime import get_latent_runtime
     from ..recommendation.sae_recommender import get_sae_recommender
 
     model_id = model_cfg.get("sae", default_sae)
     runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    if model_cfg.get("text_evidence") == TEXT_BRIDGE_KIND:
+        # §17: the step has a norm of its own; rank() adds beta * text_vector, so hand it step / beta.
+        beta = latent_beta(conf.get("reranking_strategy"), params)
+        out = runtime.text_bridge(query, model_cfg.get("text_bridge") or DEFAULT_TEXT_BRIDGE, beta)
+        return {**params, "text_vector": [float(x) / beta for x in out["step"]]}
     out = runtime.text_centroid(query, model_cfg.get("text_centroid") or DEFAULT_TEXT_CENTROID)
     return {**params, "text_vector": [float(x) for x in out["vector"]]}
 

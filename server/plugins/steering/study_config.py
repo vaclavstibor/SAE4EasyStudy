@@ -16,6 +16,7 @@ from .constants import (
     DEFAULT_SELECTION_SIGNAL_WEIGHT,
     DEFAULT_SELECTION_SIGNAL_WEIGHT_WITH_FEATURE_CONTROLS,
     DEFAULT_STEERING_MODE,
+    DEFAULT_TEXT_BRIDGE,
     DEFAULT_TEXT_CENTROID,
     DEFAULT_TEXT_COMPOSITION_MODE,
     DEFAULT_TOPK_SAE_MODEL_ID,
@@ -24,6 +25,8 @@ from .constants import (
     SUPPORTED_RERANKING_STRATEGIES,
     SUPPORTED_STEERING_MODES,
     SUPPORTED_TEXT_COMPOSITION_MODES,
+    TEXT_BRIDGE_DICTIONARIES,
+    TEXT_BRIDGE_FORMS,
     TEXT_EVIDENCE_CHOICES,
     Modalities,
     default_text_map,
@@ -168,6 +171,50 @@ def normalize_text_centroid(raw, default=None) -> dict:
     return base
 
 
+def normalize_text_bridge(raw, default=None) -> dict:
+    """The knobs of ``text_evidence = "text-bridge"``: ``raw`` over ``default`` (the study's value for an
+    approach) over DEFAULT_TEXT_BRIDGE (all PLACEHOLDERS until the thesis freeze). Bad values fall back one level."""
+    base = dict(DEFAULT_TEXT_BRIDGE)
+    for layer in (default, raw):
+        if not isinstance(layer, dict):
+            continue
+        for key in base:
+            if key not in layer:
+                continue
+            value = layer[key]
+            try:
+                if key in ("k", "top_n"):
+                    value = int(value)
+                    if value < 1:
+                        continue
+                elif key == "tau":
+                    value = float(value)
+                    if not value > 0:
+                        continue
+                elif key == "step_norm":
+                    if value is not None:
+                        value = float(value)
+                        if not value > 0:
+                            continue
+                elif key == "form":
+                    value = str(value).strip().lower()
+                    if value not in TEXT_BRIDGE_FORMS:
+                        continue
+                elif key == "dictionary":
+                    value = str(value).strip().lower()
+                    if value not in TEXT_BRIDGE_DICTIONARIES:
+                        continue
+                elif key == "stoplist":
+                    if isinstance(value, str):
+                        value = value.replace(",", " ").split()
+                    value = tuple(str(w).strip().lower() for w in value if str(w).strip())
+            except (TypeError, ValueError):
+                continue
+            base[key] = value
+    base["stoplist"] = tuple(base["stoplist"])
+    return base
+
+
 def normalize_reranking_strategy(strategy) -> str:
     strategy = str(strategy or DEFAULT_RERANKING_STRATEGY).strip().lower()
     if strategy in SUPPORTED_RERANKING_STRATEGIES:
@@ -254,6 +301,7 @@ def normalize_study_config(conf):
     conf["reranking_strategy"] = normalize_reranking_strategy(conf.get("reranking_strategy"))
     conf["text_evidence"] = normalize_text_evidence(conf.get("text_evidence"))
     conf["text_centroid"] = normalize_text_centroid(conf.get("text_centroid"))
+    conf["text_bridge"] = normalize_text_bridge(conf.get("text_bridge"))
 
     legacy_mode = normalize_steering_mode(conf.get("steering_mode", DEFAULT_STEERING_MODE))
     conf["enabled_modalities"] = derive_enabled_modalities(
@@ -319,6 +367,7 @@ def normalize_study_config(conf):
         model["text_centroid"] = normalize_text_centroid(
             model.get("text_centroid"), conf["text_centroid"]
         )
+        model["text_bridge"] = normalize_text_bridge(model.get("text_bridge"), conf["text_bridge"])
         models.append(model)
 
     conf["models"] = models

@@ -185,6 +185,8 @@ def parse_text_steering():
         # Design A: the vector acts, the sliders only show where it moved the concepts.
         "display_only": bool(meta.get("display_only", False)),
         "display_adjustments": meta.get("display_adjustments", {}),
+        # Text bridge: the concepts the sentence moved, read-only (the sliders are not touched).
+        "text_bridge_shown": meta.get("text_bridge_shown"),
     }
     if matched == 0:
         # NFR-12: ambiguous input degrades gracefully; UI shows a hint, audit row is written.

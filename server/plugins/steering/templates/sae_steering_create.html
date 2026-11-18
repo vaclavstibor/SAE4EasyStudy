@@ -250,6 +250,7 @@
                                 <option value="" selected>Server default (STEERING_TEXT_MAP, else fusion)</option>
                                 <option value="fusion">Fusion (catalogue documents + tag words)</option>
                                 <option value="text-centroid">Design A: text picks example movies</option>
+                                <option value="text-bridge">Text bridge: sentence to vector to SAE steering</option>
                                 <option value="t0">T0: concept names</option>
                                 <option value="t1">T1: names + genres, plot, tags</option>
                                 <option value="t2">T2: T1 + reviews</option>
@@ -474,6 +475,7 @@
             ['', 'Server default'],
             ['fusion', 'Fusion (catalogue documents + tag words)'],
             ['text-centroid', 'Design A: text picks example movies (text-centroid)'],
+            ['text-bridge', 'Text bridge: sentence to vector to SAE steering (text-bridge)'],
             ['t0', 'T0: concept names'],
             ['t1', 'T1: names + genres, plot, tags'],
             ['t2', 'T2: T1 + reviews'],
@@ -490,6 +492,11 @@
                 return info.available
                     ? `Design A: ${formatCount(info.n_movies)} movies with ${info.source} embeddings (encoder ${info.encoder}); needs latent-centroid or latent-encoder to act as a vector. Knobs: the text_centroid config.`
                     : `Design A: not available on this server. ${info.message || ''}`;
+            }
+            if (info.kind === 'text-bridge') {
+                return info.available
+                    ? `Text bridge: forms ${(info.forms || []).join(', ')}; dictionary ${info.dictionary} (${formatCount(info.n_atoms)} atoms); encoder ${info.encoder}; needs latent-centroid or latent-encoder to act as a vector. Knobs (placeholders until the thesis freeze): the text_bridge config.`
+                    : `Text bridge: not available on this server. ${info.message || ''}`;
             }
             const evidence = ['t0', 't1', 't2'].includes(info.kind);
             const name = evidence ? info.kind.toUpperCase() : info.kind.charAt(0).toUpperCase() + info.kind.slice(1);

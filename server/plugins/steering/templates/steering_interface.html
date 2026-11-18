@@ -342,6 +342,12 @@
             color: #555;
             margin-top: 4px;
         }
+        .text-bridge-row { display: flex; align-items: center; gap: 8px; font-size: 0.78em; margin-top: 2px; }
+        .text-bridge-label { flex: 0 0 45%; color: #333; }
+        .text-bridge-track { position: relative; flex: 1; height: 8px; background: #eee; border-radius: 4px; }
+        .text-bridge-bar { position: absolute; top: 0; height: 8px; border-radius: 4px; }
+        .text-bridge-bar.pos { background: #198754; }
+        .text-bridge-bar.neg { background: #dc3545; }
         .text-evidence-phrase {
             font-weight: 600;
             color: #333;
@@ -1801,12 +1807,25 @@
                             </div>
                         `;
                         }).join('');
+                    // Text bridge: the concepts the sentence moved, read-only signed bars (no slider is set).
+                    const shownAtoms = Array.isArray(data.text_bridge_shown) ? data.text_bridge_shown : [];
+                    const maxCoef = Math.max(1e-9, ...shownAtoms.map(a => Math.abs(Number(a.coef))));
+                    const bridgeBars = shownAtoms.length ? `
+                        <div class="text-bridge-bars" aria-label="Concepts moved by your sentence (read-only)">
+                            ${shownAtoms.map(a => {
+                                const pct = Math.round(50 * Math.abs(Number(a.coef)) / maxCoef);
+                                const neg = Number(a.coef) < 0;
+                                return `<div class="text-bridge-row"><span class="text-bridge-label">${esc(a.label)}</span>
+                                    <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
+                                        style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
+                            }).join('')}
+                        </div>` : '';
                     container.innerHTML = features.map(feature => `
                         <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1"
                               title="${feature.phrase ? `from &quot;${String(feature.phrase).replace(/"/g, '&quot;')}&quot;` : ''}">
                             ${feature.label} ${feature.weight >= 0 ? '+' : ''}${Number(feature.weight).toFixed(2)}
                         </span>
-                    `).join('') + evidence;
+                    `).join('') + evidence + bridgeBars;
                 }
                 appliedTextQuery = query;
                 if (data.status === 'no-match') {
