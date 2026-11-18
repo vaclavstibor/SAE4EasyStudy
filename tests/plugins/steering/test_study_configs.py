@@ -38,10 +38,14 @@ def test_study_config_is_the_frozen_design():
     assert conf["interaction_mode"] == "cumulative"
     assert conf["num_iterations"] == 3 and conf["num_recommendations"] == 20
     s, t = conf["models"]
-    # S: sliders + concept search; T: text only, matched on the concept names (T0), read-only sliders
+    # S: sliders + concept search; T: text only, the text bridge (A11, frozen), read-only atom bars
     assert s["steering_mode"] == "sliders" and s["enabled_modalities"] == ["sliders", "reset"]
     assert t["steering_mode"] == "text" and t["enabled_modalities"] == ["text"]
-    assert t["text_evidence"] == "t0" and t["text_composition_mode"] == "replace"
+    assert t["text_evidence"] == "text-bridge" and t["text_composition_mode"] == "replace"
+    # the frozen text-bridge knobs (bench-taste/out/text_bridge_freeze.txt); beta and step_norm come from the artifact
+    tb = t["text_bridge"]
+    assert (tb["form"], tb["k"], tb["nonneg"], tb["dictionary"], tb["top_n"]) == ("kernel", 20, False, "decoder", 5)
+    assert tb["beta"] is None and tb["step_norm"] is None
     # the selection weight is 0.25 in both (the text-only default would be 0.5: A-9)
     assert s["selection_signal_weight"] == t["selection_signal_weight"] == 0.25
     assert conf["require_goal"] is True and conf["questionnaire_file"].endswith("final_questionnaire.html")

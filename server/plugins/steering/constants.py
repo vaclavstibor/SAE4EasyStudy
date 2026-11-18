@@ -232,17 +232,19 @@ DEFAULT_TEXT_CENTROID = {
     "readback_top": 5,  # concepts shown as read-only slider values
     "evidence_movies": 5,  # evidence movies shown per phrase
 }
-#: PLACEHOLDER defaults of ``text_bridge`` until the thesis freeze (bench-taste/out/text_bridge_freeze.txt,
-#: PLAN_AMENDMENTS A11) fixes them on dev data; nothing here is tuned.
+#: Frozen knobs of ``text_bridge`` (bench-taste/out/text_bridge_freeze.txt, PLAN_AMENDMENTS A11; the primary test
+#: bench-taste/out/text_bridge_primary.txt passed). Frozen method: kernel bridge (beta 1, clause embedded like a
+#: document) + signed OMP, k 20, over the SAE decoder rows. beta and step_norm are read from the artifact (None).
 TEXT_BRIDGE_FORMS = ("linear", "kernel")
 TEXT_BRIDGE_DICTIONARIES = ("unit", "concept", "decoder", "dense")  # dense = ablation, no SAE
 DEFAULT_TEXT_BRIDGE = {
-    "form": "linear",  # PLACEHOLDER: "linear" | "kernel"
-    "tau": 20.0,  # PLACEHOLDER: kernel softmax temperature (f = sum softmax(tau <x, q>) e_i - ebar)
-    "k": 5,  # PLACEHOLDER: OMP sparsity (atoms in the code)
-    "dictionary": "concept",  # PLACEHOLDER: "unit" | "concept" | "decoder" | "dense"
-    "step_norm": None,  # PLACEHOLDER: None = one full slider step (median of beta * ||delta_c||)
-    "top_n": 5,  # concepts shown read-only
+    "form": "kernel",  # frozen: "linear" | "kernel"
+    "beta": None,  # kernel attention sharpness on z-scored cosines; None = the artifact's (frozen: 1.0)
+    "k": 20,  # frozen: OMP sparsity (atoms per clause)
+    "nonneg": False,  # frozen: signed OMP
+    "dictionary": "decoder",  # frozen: "unit" | "concept" | "decoder" | "dense"
+    "step_norm": None,  # None = the artifact's (frozen: 0.264525 = one full slider step); else a float
+    "top_n": 5,  # atoms shown read-only
     "stoplist": (
         "i", "id", "want", "give", "show", "me", "some", "any", "please", "something",
         "movie", "movies", "film", "films", "the", "a", "an", "of", "with", "to", "for",

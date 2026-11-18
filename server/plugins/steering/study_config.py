@@ -173,7 +173,7 @@ def normalize_text_centroid(raw, default=None) -> dict:
 
 def normalize_text_bridge(raw, default=None) -> dict:
     """The knobs of ``text_evidence = "text-bridge"``: ``raw`` over ``default`` (the study's value for an
-    approach) over DEFAULT_TEXT_BRIDGE (all PLACEHOLDERS until the thesis freeze). Bad values fall back one level."""
+    approach) over DEFAULT_TEXT_BRIDGE (the frozen values). Bad values fall back one level."""
     base = dict(DEFAULT_TEXT_BRIDGE)
     for layer in (default, raw):
         if not isinstance(layer, dict):
@@ -187,9 +187,13 @@ def normalize_text_bridge(raw, default=None) -> dict:
                     value = int(value)
                     if value < 1:
                         continue
-                elif key == "tau":
-                    value = float(value)
-                    if not value > 0:
+                elif key == "beta":
+                    if value is not None:
+                        value = float(value)
+                        if not value > 0:
+                            continue
+                elif key == "nonneg":
+                    if not isinstance(value, bool):
                         continue
                 elif key == "step_norm":
                     if value is not None:

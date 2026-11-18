@@ -129,7 +129,7 @@ def text_evidence_info(
             info["message"] = (
                 "STEERING_TEXT_ENCODER is not set (text-bridge needs the artifact's encoder)."
                 if not encoder
-                else f"Missing {info['artifact']}: build it with {TEXT_BRIDGE_BUILDER} after the thesis freeze."
+                else f"Missing {info['artifact']}: build it with {TEXT_BRIDGE_BUILDER}."
             )
             return info
         art = TextBridgeArtifact.load(path)

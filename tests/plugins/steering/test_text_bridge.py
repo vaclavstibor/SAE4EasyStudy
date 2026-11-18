@@ -18,7 +18,7 @@ from tests.plugins.steering.test_latent_steering import _steering
 
 N_ITEMS, D_ITEM, D_TEXT, N_ATOMS = 30, 8, 6, 14
 ITEM_IDS = list(range(1000, 1000 + N_ITEMS))
-CFG = {"form": "linear", "tau": 5.0, "k": 3, "dictionary": "unit", "step_norm": None, "top_n": 2,
+CFG = {"form": "linear", "beta": None, "nonneg": False, "k": 3, "dictionary": "unit", "step_norm": None, "top_n": 2,
        "stoplist": ("movies", "please", "of")}
 
 
@@ -210,9 +210,11 @@ def test_step_has_the_requested_norm_and_the_code_direction():
     ss, art, rows = _setup()
     table = _table(art)
     out = _step("more space", art, ss, rows, table, step_norm=2.5)
-    D = sum(c["coef"] * art.atoms[int(c["atom_id"][1:])] for c in out["code"])
+    D = sum(c["coef_raw"] * art.atoms[int(c["atom_id"][1:])] for c in out["code"])  # the OMP code of f
+    unit_step = sum(c["coef"] * art.atoms[int(c["atom_id"][1:])] for c in out["code"])  # the displayed weights
     assert np.linalg.norm(out["step"]) == pytest.approx(2.5)  # one clause = one full slider step
     assert np.allclose(out["step"], 2.5 * D / np.linalg.norm(D))
+    assert np.allclose(out["step"], 2.5 * unit_step)  # the bars are the atoms' shares of the applied step
     assert len(out["code"]) == CFG["k"]
     res = np.linalg.norm(out["f"] - D) / np.linalg.norm(out["f"])
     assert out["residual"] == pytest.approx(res) and 0 < out["residual"] < 1
@@ -228,8 +230,37 @@ def test_step_has_the_requested_norm_and_the_code_direction():
 
 
 def test_top_shown_is_by_absolute_coefficient():
-    code = [{"coef": 0.1}, {"coef": -2.0}, {"coef": 1.0}]
+    code = [{"atom_id": "a", "coef": 0.1}, {"atom_id": "b", "coef": -2.0}, {"atom_id": "c", "coef": 1.0}]
     assert [c["coef"] for c in tb.top_shown(code, 2)] == [-2.0, 1.0]
+
+
+def test_top_shown_adds_an_atom_coded_by_two_clauses():
+    code = [{"atom_id": "a", "coef": 1.0}, {"atom_id": "b", "coef": 0.5}, {"atom_id": "a", "coef": -0.25}]
+    got = tb.top_shown(code, 5)
+    assert [(c["atom_id"], c["coef"]) for c in got] == [("a", 0.75), ("b", 0.5)]
+
+
+def test_clauses_are_coded_each_on_their_own_and_the_code_is_clause_signed():
+    ss, art, rows = _setup()
+    table = _table(art)
+    out = _step("more space but less romance", art, ss, rows, table, {"form": "kernel", "beta": 1.0})
+    assert [c["sign"] for c in out["clauses"]] == [1, -1]
+    assert out["code"] == out["clauses"][0]["code"] + out["clauses"][1]["code"]
+    solo = _step("romance", art, ss, rows, table, {"form": "kernel", "beta": 1.0})["clauses"][0]["code"]
+    assert [(c["atom_id"], -c["coef"]) for c in out["clauses"][1]["code"]] == [(c["atom_id"], c["coef"]) for c in solo]
+    assert out["beta"] == 1.0 and out["k"] == CFG["k"] and out["nonneg"] is False
+
+
+def test_the_frozen_defaults_are_the_freeze():
+    from server.plugins.steering.constants import DEFAULT_TEXT_BRIDGE as d
+
+    assert (d["form"], d["dictionary"], d["k"], d["nonneg"], d["top_n"]) == ("kernel", "decoder", 20, False, 5)
+    assert d["beta"] is None and d["step_norm"] is None  # both come from the artifact
+    art = Path(lr.__file__).resolve().parents[1] / "data" / "text_bridge_Qwen3-Embedding-0.6B.npz"
+    if art.exists():
+        a = tb.TextBridgeArtifact.load(str(art))
+        assert (a.beta, a.k, a.nonneg, a.atom_kind, a.query_prompt) == (1.0, 20, False, "decoder", False)
+        assert a.step_norm == pytest.approx(0.264525)
 
 
 def test_artifact_save_load_round_trip(tmp_path):
@@ -284,14 +315,14 @@ def test_config_validation(monkeypatch):
     from server.plugins.steering.study_config import normalize_study_config, normalize_text_bridge
 
     assert normalize_text_bridge(None) == {**DEFAULT_TEXT_BRIDGE, "stoplist": tuple(DEFAULT_TEXT_BRIDGE["stoplist"])}
-    got = normalize_text_bridge({"form": " Kernel ", "tau": "7", "k": "4", "dictionary": "Decoder", "step_norm": "0.5",
+    got = normalize_text_bridge({"form": " Kernel ", "beta": "7", "nonneg": True, "k": "4", "dictionary": "Decoder", "step_norm": "0.5",
                                  "top_n": 3, "stoplist": "The, Movies please", "unknown": 1})
-    assert got["form"] == "kernel" and got["tau"] == 7.0 and got["k"] == 4 and got["dictionary"] == "decoder"
+    assert got["form"] == "kernel" and got["beta"] == 7.0 and got["nonneg"] is True and got["k"] == 4 and got["dictionary"] == "decoder"
     assert got["step_norm"] == 0.5 and got["top_n"] == 3 and got["stoplist"] == ("the", "movies", "please") and "unknown" not in got
-    bad = normalize_text_bridge({"form": "x", "tau": -1, "k": 0, "dictionary": "y", "step_norm": 0, "top_n": "a"})
+    bad = normalize_text_bridge({"form": "x", "beta": -1, "nonneg": "yes", "k": 0, "dictionary": "y", "step_norm": 0, "top_n": "a"})
     d = DEFAULT_TEXT_BRIDGE
-    assert (bad["form"], bad["tau"], bad["k"], bad["dictionary"], bad["step_norm"], bad["top_n"]) == (
-        d["form"], d["tau"], d["k"], d["dictionary"], d["step_norm"], d["top_n"])
+    assert (bad["form"], bad["beta"], bad["nonneg"], bad["k"], bad["dictionary"], bad["step_norm"], bad["top_n"]) == (
+        d["form"], d["beta"], d["nonneg"], d["k"], d["dictionary"], d["step_norm"], d["top_n"])
     assert normalize_text_bridge({"step_norm": None})["step_norm"] is None
     conf = normalize_study_config(
         {"text_evidence": "text-bridge", "text_bridge": {"k": 8, "form": "kernel"},
@@ -377,6 +408,7 @@ def test_apply_shows_the_code_read_only_and_logs_the_required_fields(monkeypatch
     assert len(log["code"]) == CFG["k"] * len(log["clauses"]) and {"atom_id", "label", "coef"} <= set(log["code"][0])
     assert 0 < log["residual"] < 1 and log["step_norm"] > 0 and set(log["latency_ms"]) == {"embed", "bridge", "omp"}
     assert log["form"] == "linear" and log["dictionary"] == "unit" and log["k"] == CFG["k"]
+    assert log["beta"] is None and log["nonneg"] is False  # the linear form has no beta
     shown = meta["text_bridge_shown"]
     assert len(shown) == CFG["top_n"] and {"id", "label", "coef"} == set(shown[0])
     assert abs(shown[0]["coef"]) >= abs(shown[1]["coef"])
@@ -403,23 +435,28 @@ def test_info_and_kind_are_known(tmp_path):
     assert lr.text_evidence_info("text-bridge", data_dir=str(tmp_path), encoder="other")["available"] is False
 
 
-def test_the_builder_writes_what_the_app_reads_and_refuses_without_the_freeze(tmp_path):
+def test_the_builder_is_the_one_the_app_names():
+    """The builder was rewritten for the freeze (build(B, out), parity(...)): it reads the bench's frozen files and
+    writes the .npz the app loads. Its output is checked by test_the_frozen_defaults_are_the_freeze (shipped artifact)."""
     path = Path(__file__).resolve().parents[4] / "bench-taste" / "build_text_bridge_artifact.py"
     if not path.exists():
         pytest.skip("the thesis repo's bench-taste is not next to the app")
-    spec = importlib.util.spec_from_file_location("build_text_bridge_artifact", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    art = _artifact()
-    out = str(tmp_path / "a.npz")
-    mod.write_artifact(out, encoder=art.encoder, neutral=art.neutral, atoms=art.atoms * 3, atom_kind="unit",
-                       atom_ids=art.atom_ids, atom_labels=art.atom_labels, W=art.W, popularity=art.popularity,
-                       x=art.x, movie_ids=art.movie_ids, meta="toy")
-    got = tb.TextBridgeArtifact.load(out)  # atoms are normalised by the builder
-    assert np.allclose(got.atoms, art.atoms) and np.allclose(got.W, art.W) and got.forms() == ["linear", "kernel"]
-    with pytest.raises(SystemExit, match="does not exist yet"):
-        mod.read_freeze(str(tmp_path / "missing.txt"))
-    freeze = tmp_path / "freeze.txt"
-    freeze.write_text("form = linear  # dev choice\nk = 5\n")
-    choices, digest = mod.read_freeze(str(freeze))
-    assert choices == {"form": "linear", "k": "5"} and len(digest) == 64
+    assert path.name == Path(tb.ARTIFACT_BUILDER).name
+    src = path.read_text()
+    assert "def build(" in src and "def parity(" in src
+
+
+def test_the_study_config_t_condition_is_the_frozen_text_bridge(monkeypatch):
+    """qa/configs/study_s_vs_t.json: T = text-bridge with the frozen knobs (test_study_configs.py needs Flask)."""
+    import json
+
+    _flask_stub(monkeypatch)
+    from server.plugins.steering.study_config import normalize_study_config
+
+    path = Path(lr.__file__).resolve().parents[4] / "qa" / "configs" / "study_s_vs_t.json"
+    conf = normalize_study_config(json.loads(path.read_text(encoding="utf-8")))
+    t = [m for m in conf["models"] if m["id"] == "t"][0]
+    tbk = t["text_bridge"]
+    assert t["text_evidence"] == "text-bridge" and t["enabled_modalities"] == ["text"]
+    assert (tbk["form"], tbk["k"], tbk["nonneg"], tbk["dictionary"], tbk["top_n"]) == ("kernel", 20, False, "decoder", 5)
+    assert tbk["beta"] is None and tbk["step_norm"] is None

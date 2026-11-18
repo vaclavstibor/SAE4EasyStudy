@@ -280,7 +280,7 @@ def request_step(
     ``embed(clause)`` returns the sentence embedding (query prompt or not, as ``art.query_prompt`` says; the
     caller decides). Each clause is bridged, coded on its own and moves h by ``step_norm`` along its coded
     direction, with its sign: step = sum_k s_k step_norm unit(D a_k). Returns ``f`` (sum_k s_k f(q~_k)),
-    ``D`` (= step / step_norm), ``step``, ``clauses`` (query, sign, residual, code), ``code`` (all clauses' atoms,
+    ``D`` (= step / step_norm), ``step``, ``beta`` (kernel only), ``k``, ``nonneg`` (the values used), ``clauses`` (query, sign, residual, code), ``code`` (all clauses' atoms,
     coefficients signed by the clause), ``residual`` (median over clauses of ||f_k - D a_k|| / ||f_k||; 0.0 for
     the dense ablation), ``step_norm`` and ``latency_ms`` (embed, bridge, omp)."""
     form, dictionary = cfg["form"], cfg["dictionary"]
@@ -305,7 +305,11 @@ def request_step(
         else:
             res = (omp_nonneg if nonneg else omp)(art.atoms, fk, k)
             dk = art.atoms[res["support"]].T @ res["coef"] if len(res["support"]) else np.zeros_like(fk)
-            ck = [{"atom_id": str(art.atom_ids[j]), "label": str(art.atom_labels[j]), "coef": float(p["sign"] * c)}
+            dn_k = float(np.linalg.norm(dk)) or 1.0
+            # coef = the atom's weight in the clause's unit step (what is actually applied, times step_norm);
+            # coef_raw = the OMP coefficient on f_k. Both carry the clause's sign.
+            ck = [{"atom_id": str(art.atom_ids[j]), "label": str(art.atom_labels[j]),
+                   "coef": float(p["sign"] * c / dn_k), "coef_raw": float(p["sign"] * c)}
                   for j, c in zip(res["support"], res["coef"])]
             fn = float(np.linalg.norm(fk))
             rk = float(np.linalg.norm(res["residual"]) / fn) if fn > 0 else 0.0
@@ -323,13 +327,19 @@ def request_step(
     return {
         "f": f, "D": step / float(step_norm) if step_norm else step, "step": step, "clauses": clauses, "code": code,
         "residual": float(np.median(residuals)) if residuals else 0.0, "step_norm": s_norm,
+        "beta": float(cfg.get("beta") or art.beta) if form == "kernel" else None, "k": k, "nonneg": nonneg,
         "latency_ms": {"embed": 1e3 * t_embed, "bridge": 1e3 * t_bridge, "omp": 1e3 * t_omp},
     }
 
 
 def top_shown(code: Sequence[dict], n: int) -> List[dict]:
-    """The ``n`` code entries with the largest |coefficient|, for the read-only display."""
-    return sorted(code, key=lambda c: -abs(c["coef"]))[: int(n)]
+    """The ``n`` atoms with the largest |coefficient|, for the read-only display. An atom coded by several clauses
+    appears once, with the clause-signed coefficients added (so "more X, less X" shows their net)."""
+    merged: Dict[str, dict] = {}
+    for c in code:
+        m = merged.setdefault(c["atom_id"], {**c, "coef": 0.0})
+        m["coef"] += float(c["coef"])
+    return sorted(merged.values(), key=lambda c: -abs(c["coef"]))[: int(n)]
 
 
 def default_step_norm(centroids: np.ndarray, beta: float) -> float:

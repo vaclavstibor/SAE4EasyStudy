@@ -149,9 +149,13 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict) -> Steering
             "display_adjustments": {},
             "text_bridge_shown": shown,
             "text_bridge": {
-                "form": cfg["form"], "tau": cfg["tau"], "k": int(cfg["k"]), "dictionary": cfg["dictionary"],
+                "form": cfg["form"], "beta": out["beta"], "k": out["k"], "nonneg": out["nonneg"],
+                "dictionary": cfg["dictionary"],
                 "atom_kind": out["atom_kind"],
-                "clauses": [{"query": c["query"], "sign": c["sign"]} for c in out["clauses"]],
+                "clauses": [
+                    {"query": c["query"], "sign": c["sign"], "residual": round(float(c["residual"]), 6), "code": c["code"]}
+                    for c in out["clauses"]
+                ],
                 "code": [
                     {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"])} for c in out["code"]
                 ],

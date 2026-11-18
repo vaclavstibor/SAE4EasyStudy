@@ -40,9 +40,15 @@
         "text"
       ],
       "feature_selection_algorithm": "personalized_grouped_topk",
-      "text_steering_top_k": 6,
       "text_composition_mode": "replace",
-      "text_evidence": "t0",
+      "text_evidence": "text-bridge",
+      "text_bridge": {
+        "form": "kernel",
+        "k": 20,
+        "nonneg": false,
+        "dictionary": "decoder",
+        "top_n": 5
+      },
       "selection_signal_weight": 0.25,
       "phase_questionnaire_file": "sae_interface_study_block_questionnaire.html"
     }

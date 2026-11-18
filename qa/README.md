@@ -168,7 +168,7 @@ in both, a goal before each block (`require_goal`), the after-block questionnair
 | id | Name (not shown to the participant) | Controls | `text_evidence` |
 | --- | --- | --- | --- |
 | `s` | Sliders + concept search | sliders + reset + search | none |
-| `t` | Text only | text; read-only sliders show the values the text set | `t0` |
+| `t` | Text only | text; read-only signed bars show the SAE atoms the text moved | `text-bridge` (frozen knobs; server needs `STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B`) |
 
 The participant sees "Approach A" and "Approach B" only; the mapping to `s` and `t` is stored
 per participant and the export maps the forced choices back (`forced_choice_conditions`).

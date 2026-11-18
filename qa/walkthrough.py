@@ -843,8 +843,27 @@ class Walkthrough:
         )
         page.locator("#detected-tags-container").scroll_into_view_if_needed()
         server = self.check_sliders_match_text(page, label, data, read_only, previous)
+        if data.get("text_bridge_shown") is not None:
+            self.check_text_bridge_bars(page, label, data, server)
         self.shoot(page, f"{label}_it1_{shot}")
         return server
+
+    def check_text_bridge_bars(self, page, label, data, server):
+        """Text bridge (thesis A11): the concepts the sentence moved are read-only signed bars; no slider is set."""
+        shown = data.get("text_bridge_shown") or []
+        rows = page.evaluate("""() => Array.from(document.querySelectorAll('#detected-tags-container .text-bridge-row'))
+            .map(r => ({label: r.querySelector('.text-bridge-label')?.textContent.trim(),
+                        neg: !!r.querySelector('.text-bridge-bar.neg')}))""")
+        if server:
+            self.issue("the text bridge set slider values", json.dumps(server))
+        if len(rows) != len(shown):
+            self.issue(f"{len(shown)} text-bridge atoms returned but {len(rows)} bars drawn")
+        for r, a in zip(rows, shown):
+            if r["label"] != str(a.get("label")):
+                self.issue(f"bar shows {r['label']!r}, the server returned {a.get('label')!r}")
+            if r["neg"] != (float(a.get("coef", 0)) < 0):
+                self.issue(f"bar sign of {r['label']!r} differs from the coefficient {a.get('coef')}")
+        self.api("text bridge bars", None, {"shown": shown, "drawn": rows})
 
     # ---------------------------------------------------------- questionnaire
 

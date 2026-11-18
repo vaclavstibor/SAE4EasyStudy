@@ -495,7 +495,7 @@
             }
             if (info.kind === 'text-bridge') {
                 return info.available
-                    ? `Text bridge: forms ${(info.forms || []).join(', ')}; dictionary ${info.dictionary} (${formatCount(info.n_atoms)} atoms); encoder ${info.encoder}; needs latent-centroid or latent-encoder to act as a vector. Knobs (placeholders until the thesis freeze): the text_bridge config.`
+                    ? `Text bridge: forms ${(info.forms || []).join(', ')}; dictionary ${info.dictionary} (${formatCount(info.n_atoms)} atoms); encoder ${info.encoder}; needs latent-centroid or latent-encoder to act as a vector. Knobs: the text_bridge config (defaults = the thesis freeze).`
                     : `Text bridge: not available on this server. ${info.message || ''}`;
             }
             const evidence = ['t0', 't1', 't2'].includes(info.kind);
