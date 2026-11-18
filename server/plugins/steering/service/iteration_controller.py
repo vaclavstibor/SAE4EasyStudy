@@ -81,6 +81,8 @@ def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str) -> 
     if model_cfg.get("text_evidence") == TEXT_BRIDGE_KIND:
         # §17: the step has a norm of its own; rank() adds beta * text_vector, so hand it step / beta.
         beta = latent_beta(conf.get("reranking_strategy"), params)
+        if not beta or beta <= 0:
+            raise ValueError("text-bridge needs a step operator with beta > 0 (latent-centroid or latent-encoder)")
         out = runtime.text_bridge(query, model_cfg.get("text_bridge") or DEFAULT_TEXT_BRIDGE, beta)
         return {**params, "text_vector": [float(x) / beta for x in out["step"]]}
     out = runtime.text_centroid(query, model_cfg.get("text_centroid") or DEFAULT_TEXT_CENTROID)

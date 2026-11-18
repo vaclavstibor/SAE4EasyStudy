@@ -129,7 +129,8 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict) -> Steering
     strategy = str(conf.get("reranking_strategy") or "").strip().lower()
     out = runtime.text_bridge(query, cfg, default_latent_beta(strategy))
     shown = [
-        {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4)} for c in out["shown"]
+        {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4), "atoms": list(c.get("atoms", []))}
+        for c in out["shown"]
     ]
     segments = [
         {"text": c["clause"], "direction": c["sign"], "kind": "text-bridge", "terms": c["query"].split(),
@@ -157,10 +158,12 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict) -> Steering
                     for c in out["clauses"]
                 ],
                 "code": [
-                    {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"])} for c in out["code"]
+                    {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"]),
+                     "coef_raw": float(c.get("coef_raw", c["coef"]))} for c in out["code"]
                 ],
                 "residual": round(float(out["residual"]), 6),
                 "step_norm": float(out["step_norm"]),
+                "step_norm_clause": float(out.get("step_norm_clause", 0.0)),
                 "latency_ms": {k: round(v, 3) for k, v in out["latency_ms"].items()},
             },
         },

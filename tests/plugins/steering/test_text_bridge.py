@@ -410,7 +410,7 @@ def test_apply_shows_the_code_read_only_and_logs_the_required_fields(monkeypatch
     assert log["form"] == "linear" and log["dictionary"] == "unit" and log["k"] == CFG["k"]
     assert log["beta"] is None and log["nonneg"] is False  # the linear form has no beta
     shown = meta["text_bridge_shown"]
-    assert len(shown) == CFG["top_n"] and {"id", "label", "coef"} == set(shown[0])
+    assert len(shown) == CFG["top_n"] and {"id", "label", "coef", "atoms"} == set(shown[0])
     assert abs(shown[0]["coef"]) >= abs(shown[1]["coef"])
     assert mod.text_centroid_acts_as_vector(conf, model) is True
     # no step operator: the bridge refuses (there is no slider path)
@@ -460,3 +460,19 @@ def test_the_study_config_t_condition_is_the_frozen_text_bridge(monkeypatch):
     assert t["text_evidence"] == "text-bridge" and t["enabled_modalities"] == ["text"]
     assert (tbk["form"], tbk["k"], tbk["nonneg"], tbk["dictionary"], tbk["top_n"]) == ("kernel", 20, False, "decoder", 5)
     assert tbk["beta"] is None and tbk["step_norm"] is None
+
+
+def test_top_shown_merges_atoms_that_share_a_concept_label():
+    code = [{"atom_id": "u1", "label": "A", "coef": 0.4}, {"atom_id": "u2", "label": "A", "coef": 0.3},
+            {"atom_id": "u3", "label": "B", "coef": -0.5}, {"atom_id": "u4", "label": "C", "coef": 0.1}]
+    shown = tb.top_shown(code, 2)
+    assert [(c["label"], round(c["coef"], 6)) for c in shown] == [("A", 0.7), ("B", -0.5)]
+    assert shown[0]["atoms"] == ["u1", "u2"]
+
+
+def test_parse_clauses_drops_apostrophe_fragments_and_normalises_nfd():
+    import unicodedata
+    # no "t" fragment; the frozen method has no stoplist, so "i" stays (as in the thesis's illustrations)
+    assert [(c["query"], c["sign"]) for c in tb.parse_clauses("I don't want violence")] == [("i violence", -1)]
+    nfd = unicodedata.normalize("NFD", "méně násilí")
+    assert [c["query"] for c in tb.parse_clauses(nfd)] == ["méně násilí"]

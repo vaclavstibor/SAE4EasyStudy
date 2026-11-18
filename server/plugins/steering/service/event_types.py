@@ -125,7 +125,7 @@ register(
             "text_bridge",
             "any",
             required=False,
-            doc="Text-bridge only: form, tau, k, dictionary, atom kind, per clause the query and sign, the code "
+            doc="Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, per clause the query, sign, residual and code "
             "(atom id, label, coefficient), the relative residual (the part of the request vector the code cannot express), the step norm and the "
             "latency in ms of embedding, bridge and OMP.",
         ),

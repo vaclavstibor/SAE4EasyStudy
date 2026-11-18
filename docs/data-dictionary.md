@@ -265,7 +265,7 @@ A text request was parsed into concept adjustments.
 | `implicit` | bool | yes |  | True when applied by Get Recommendations, not by the apply click. |
 | `text_evidence` | any | no |  | The text map that grounded the match. |
 | `text_centroid` | any | no |  | Design A (text-centroid) only: source, k, weights, whether the read-back values act (snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids. |
-| `text_bridge` | any | no |  | Text-bridge only: form, tau, k, dictionary, atom kind, per clause the query and sign, the code (atom id, label, coefficient), the relative residual (the part of the request vector the code cannot express), the step norm and the latency in ms of embedding, bridge and OMP. |
+| `text_bridge` | any | no |  | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, per clause the query, sign, residual and code (atom id, label, coefficient), the relative residual (the part of the request vector the code cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), and the latency in ms of embedding, bridge and OMP. |
 | `features` | list | no |  | Matched concepts: id, label, weight, match_score. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 

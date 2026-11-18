@@ -29,6 +29,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 import numpy as np
 
 import re
+import unicodedata
 
 from .latent_steering import _NEGATIVE_CUES, _POSITIVE_CUES, parse_request, read_intensity
 
@@ -148,8 +149,14 @@ def bridge_kernel(
     """f(q) = sum_i softmax_i(beta z_i) e_i - centre over every artifact row that is in the catalogue
     (``item_rows[i]`` = catalogue row of row i, -1 if absent); z = the z-scored cosines; centre = the artifact's
     centre (the keyed movies' mean) or, if absent, the mean of the attended rows' embeddings."""
-    usable = np.flatnonzero(item_rows >= 0)
-    s = art.x[usable].astype(np.float64) @ q
+    key = id(item_rows)
+    cache = getattr(art, "_kernel_cache", None)
+    if cache is None or cache[0] != key:  # the float64 keys and the usable rows, built once per artifact and catalogue
+        usable_ = np.flatnonzero(item_rows >= 0)
+        cache = (key, usable_, art.x[usable_].astype(np.float64))
+        art._kernel_cache = cache
+    _, usable, x64 = cache
+    s = x64 @ q
     b = float(art.beta if beta is None else beta)
     z = b * (s - s.mean()) / max(float(s.std()), 1e-12)
     w = np.exp(z - z.max())
@@ -247,7 +254,8 @@ def omp_nonneg(atoms: np.ndarray, f: np.ndarray, k: int, tol: float = 1e-10) -> 
 
 # -- the request ------------------------------------------------------------------------------
 
-_UTOKEN_RE = re.compile(r"[^\W_]+")  # letters and digits in any script; equals [a-z0-9]+ on ASCII lower case
+_UTOKEN_RE = re.compile(r"[^\W_]+")
+_APOSTROPHE_RE = re.compile(r"['\u2019]")  # letters and digits in any script; equals [a-z0-9]+ on ASCII lower case
 
 
 def parse_clauses(text: str, stoplist: Sequence[str] = ()) -> List[dict]:
@@ -255,8 +263,10 @@ def parse_clauses(text: str, stoplist: Sequence[str] = ()) -> List[dict]:
     Unicode-aware tokenizer, so that "méně násilí" is not cut to "m n n sil" (cue words are English only)."""
     stop = {str(w).lower() for w in stoplist}
     out = []
+    text = unicodedata.normalize("NFC", text or "")  # pasted text may be decomposed (NFD); accents stay in the word
     for clause, sign in parse_request(text):
         clean, _mult, negated = read_intensity(clause)  # intensity words are removed and ignored
+        clean = _APOSTROPHE_RE.sub("", clean)  # "don't" -> "dont" (a cue word), "I'd" -> "id": no "t"/"d" fragments
         if negated:
             sign = -1
         words = [w for w in _UTOKEN_RE.findall(clean.lower()) if w not in _NEGATIVE_CUES and w not in _POSITIVE_CUES
@@ -327,18 +337,22 @@ def request_step(
     return {
         "f": f, "D": step / float(step_norm) if step_norm else step, "step": step, "clauses": clauses, "code": code,
         "residual": float(np.median(residuals)) if residuals else 0.0, "step_norm": s_norm,
+        "step_norm_clause": float(step_norm),
         "beta": float(cfg.get("beta") or art.beta) if form == "kernel" else None, "k": k, "nonneg": nonneg,
         "latency_ms": {"embed": 1e3 * t_embed, "bridge": 1e3 * t_bridge, "omp": 1e3 * t_omp},
     }
 
 
 def top_shown(code: Sequence[dict], n: int) -> List[dict]:
-    """The ``n`` atoms with the largest |coefficient|, for the read-only display. An atom coded by several clauses
-    appears once, with the clause-signed coefficients added (so "more X, less X" shows their net)."""
+    """The ``n`` concepts with the largest |net weight|, for the read-only display. Atoms with the same label (the
+    slider concept that holds their SAE units) and atoms coded by several clauses are merged: their clause-signed
+    weights add (so "more X, less X" shows the net, and a concept appears once)."""
     merged: Dict[str, dict] = {}
     for c in code:
-        m = merged.setdefault(c["atom_id"], {**c, "coef": 0.0})
+        m = merged.setdefault(str(c.get("label", c.get("atom_id"))), {**c, "coef": 0.0, "atoms": []})
         m["coef"] += float(c["coef"])
+        if c.get("atom_id") not in m["atoms"]:
+            m["atoms"].append(c.get("atom_id"))
     return sorted(merged.values(), key=lambda c: -abs(c["coef"]))[: int(n)]
 
 
