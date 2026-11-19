@@ -35,6 +35,7 @@ from ..study_config import (
     get_steering_guidance,
     get_steering_subtitle,
     get_study_dataset_variant,
+    model_page_control,
     normalize_study_config,
 )
 from . import audit
@@ -313,10 +314,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         print(f"[steering] Could not generate initial recs: {exc}")
         traceback.print_exc()
 
-    steering_mode = (
-        active_model.get("steering_mode", conf.get("steering_mode", DEFAULT_STEERING_MODE))
-        if is_sequential
-        else active_model_cfg.get("steering_mode", conf.get("steering_mode", DEFAULT_STEERING_MODE))
+    steering_mode, page_modalities = model_page_control(
+        conf, active_model if is_sequential else active_model_cfg
     )
 
     text_cfg = conf.get("text_steering") if isinstance(conf.get("text_steering"), dict) else {}
@@ -342,7 +341,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         "iteration": session.get("iteration", 1),
         "max_iterations": max_iterations,
         "steering_mode": steering_mode,
-        "enabled_modalities": active_model_cfg.get(
+        "enabled_modalities": page_modalities if is_sequential else active_model_cfg.get(
             "enabled_modalities", conf.get("enabled_modalities", [])
         ),
         "submit": tr("get_recommendations"),

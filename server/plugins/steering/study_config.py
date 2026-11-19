@@ -401,6 +401,18 @@ def normalize_study_config(conf):
     return conf
 
 
+def model_page_control(conf, model):
+    """(steering_mode, enabled_modalities) the steering page renders for one approach of a sequential study.
+
+    The single place both the steering page and the regression test (every approach renders its control:
+    sliders, or the text box) read the control from."""
+    conf = conf or {}
+    model = model or {}
+    mode = model.get("steering_mode", conf.get("steering_mode", DEFAULT_STEERING_MODE))
+    modalities = model.get("enabled_modalities", conf.get("enabled_modalities", []))
+    return mode, list(modalities or [])
+
+
 def get_active_model_config(conf, phase_idx=None):
     from .service.participation import get_effective_models
 

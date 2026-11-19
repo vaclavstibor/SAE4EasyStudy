@@ -154,6 +154,49 @@
         <p class="lead">Create a new SAE-based steering study</p>
 
         <form id="create-study-form">
+            <div class="card config-card" id="study-design-card">
+                <div class="card-header">
+                    <h5 class="mb-0">Study design</h5>
+                </div>
+                <div class="card-body">
+                    <div class="d-flex flex-column gap-2">
+                        <label class="form-check m-0">
+                            <input class="form-check-input" type="radio" name="study-design" value="interface-study" checked
+                                onchange="setStudyDesign(this.value)">
+                            <span class="form-check-label"><strong>Interface study: sliders vs text</strong>
+                                (as pre-registered; the frozen config, nothing to set)</span>
+                        </label>
+                        <label class="form-check m-0">
+                            <input class="form-check-input" type="radio" name="study-design" value="custom"
+                                onchange="setStudyDesign(this.value)">
+                            <span class="form-check-label">Custom design (every setting below; for demos and legacy studies)</span>
+                        </label>
+                    </div>
+                    <div class="hint-box mt-3" id="preset-summary">Loading the study config…</div>
+                </div>
+            </div>
+
+            <div class="card config-card" id="recruitment-card">
+                <div class="card-header">
+                    <h5 class="mb-0">Recruitment</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="prolific-code" class="form-label">Prolific completion code</label>
+                            <input type="text" class="form-control" id="prolific-code"
+                                placeholder="e.g. C123ABCD">
+                            <div class="form-text">
+                                From your Prolific study. Prolific participants are sent back with it when they finish.
+                                Leave empty if nobody comes from Prolific.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <details class="custom-design mb-4" id="custom-design">
+            <summary class="mb-3">Custom design and legacy settings</summary>
             <div class="card config-card">
                 <div class="card-header">
                     <h5 class="mb-0">Dataset</h5>
@@ -293,19 +336,6 @@
                         </div>
                     </div>
 
-                    <div class="row g-3 mt-1">
-                        <div class="col-md-6">
-                            <label for="prolific-code" class="form-label">Prolific Completion Code</label>
-                            <input type="text" class="form-control" id="prolific-code"
-                                placeholder="e.g. C123ABCD">
-                            <div class="form-text">
-                                The completion code from your Prolific study. Required if you want
-                                participants to be redirected back to Prolific (so you can pay them).
-                                Leave empty for a non-Prolific study.
-                            </div>
-                        </div>
-                    </div>
-
                     <div class="mt-3">
                         <label class="form-label">Approach Questionnaires (HTML files)</label>
                         <div class="form-text">One per approach, shown right after that approach. Pick a built-in template (implicit / explicit feedback) or upload a custom HTML &mdash; the choice is explicit and never auto-changed by the steering mode controls above.</div>
@@ -322,6 +352,7 @@
                     </div>
                 </div>
             </div>
+            </details>
 
             <div class="d-flex gap-2 mb-5">
                 <button type="submit" class="btn btn-primary btn-lg">{{ create }}</button>
@@ -457,10 +488,140 @@
             return 'Selected movies affect the base preference profile, but they are not converted into extra SAE feature boosts.';
         }
 
+        // Approach A = sliders, every other approach = text (the interface study's pair). 'none' (movie
+        // selection only) is never a default: it is a legacy control chosen explicitly (bug of 6bdaa5c:
+        // approach B defaulted to 'none' and the T block showed no text box).
         function defaultSteeringMode(index) {
-            if (index === 0) return 'sliders';
-            if (index === 1) return 'none';
-            return 'none';
+            return index === 0 ? 'sliders' : 'text';
+        }
+
+        const PRIMARY_CONTROLS = ['sliders', 'text'];
+        const PRIMARY_MODALITIES = { sliders: ['sliders', 'reset'], text: ['text'] };  // as in the study config
+        const LEGACY_CONTROLS = [
+            ['none', 'Movie selection only (no control)'],
+            ['toggles', 'Toggles'],
+            ['both', 'Sliders + text (hybrid)'],
+        ];
+
+        function legacyControlLabel(mode) {
+            const found = LEGACY_CONTROLS.find(([value]) => value === mode);
+            return found ? found[1] : mode;
+        }
+
+        function setPrimaryControl(index, mode) {
+            const approach = approaches[index];
+            approach.enabled_modalities = [...PRIMARY_MODALITIES[mode]];
+            approach.steering_mode = mode;
+            if (mode === 'text' && !approach.text_evidence) approach.text_evidence = 'text-bridge';
+            approach.selection_signal_weight = approach.selection_signal_weight ?? 0.25;
+            renderApproachCards();
+            renderApproachQuestionnaireStack();
+        }
+
+        function setLegacyControl(index, mode) {
+            if (!mode) {
+                setPrimaryControl(index, defaultSteeringMode(index));
+                return;
+            }
+            approaches[index].enabled_modalities = deriveEnabledModalities(mode);
+            normalizeApproachControls(approaches[index]);
+            renderApproachCards();
+            renderApproachQuestionnaireStack();
+        }
+
+        // One approach card -> one entry of config.models (pure; tested in node).
+        function approachToModel(approach, index) {
+            const normalized = normalizeApproachControls({ ...approach, enabled_modalities: [...(approach.enabled_modalities || [])] });
+            return {
+                id: normalized.id,
+                name: normalized.name || approachLabel(index),
+                base: normalized.base,
+                sae: normalized.sae || preferredTopKModelId(),
+                steering_mode: normalized.steering_mode,
+                enabled_modalities: normalized.enabled_modalities || deriveEnabledModalities(normalized.steering_mode),
+                feature_selection_algorithm: normalized.feature_selection_algorithm,
+                text_steering_top_k: normalized.text_steering_top_k || 6,
+                text_composition_mode: normalized.text_composition_mode || 'replace',
+                text_evidence: normalized.text_evidence || undefined,
+                example_selection_top_k: normalized.example_selection_top_k || 6,
+                use_selected_movies_as_examples: !!normalized.use_selected_movies_as_examples,
+                example_selection_weight: normalized.example_selection_weight ?? 0.65,
+                selection_signal_weight: normalized.selection_signal_weight ?? defaultSelectionSignalWeight(normalized.steering_mode),
+                toggle_default_weight: normalized.toggle_default_weight || 0.65,
+                phase_questionnaire_file: normalized.phase_questionnaire_file || undefined
+            };
+        }
+
+        // Approaches whose participants get no control at all (only an explicit legacy choice gives that).
+        function approachesWithoutControl(models) {
+            return models
+                .map((model, index) => ({ model, index }))
+                .filter(({ model }) => model.steering_mode === 'none')
+                .map(({ model, index }) => model.name || approachLabel(index));
+        }
+
+        // ---- Study design: the frozen interface-study config, or the custom form ----
+        let studyPresets = {};
+        let studyDesign = 'interface-study';
+
+        function presetSummaryHtml(preset) {
+            if (!preset) return 'The interface-study config is not available on this server; use the custom design.';
+            const conf = preset.config;
+            const controls = (conf.models || []).map((m, i) => {
+                const what = m.steering_mode === 'text'
+                    ? `text (${m.text_evidence || conf.text_evidence || 'study text method'})`
+                    : m.steering_mode;
+                return `${m.name || approachLabel(i)}: ${what}`;
+            }).join('; ');
+            return `<strong>${preset.name}</strong>. ${controls}. Steering step ${conf.reranking_strategy}; `
+                + `${conf.num_iterations} rounds of ${conf.num_recommendations} movies; goal before each block: `
+                + `${conf.require_goal ? 'yes' : 'no'}; order randomised: ${conf.randomize_approach_order ? 'yes' : 'no'}. `
+                + `<span class="text-muted">Source: ${preset.source}</span>`;
+        }
+
+        function setStudyDesign(value) {
+            studyDesign = value;
+            const custom = document.getElementById('custom-design');
+            if (custom) custom.open = value === 'custom';
+            document.getElementById('preset-summary').style.display = value === 'custom' ? 'none' : '';
+        }
+
+        async function loadStudyPresets() {
+            try {
+                const resp = await fetch('{{ url_for("sae_steering.study_presets") }}');
+                const list = await resp.json();
+                studyPresets = Object.fromEntries(list.map(p => [p.id, p]));
+            } catch (error) {
+                console.error('Could not load the study presets', error);
+                studyPresets = {};
+            }
+            const preset = studyPresets['interface-study'];
+            const summary = document.getElementById('preset-summary');
+            summary.innerHTML = presetSummaryHtml(preset);
+            if (preset && (preset.config.models || []).some(m => m.text_evidence === 'text-bridge')) {
+                // The study's T needs the Qwen3 encoder; a server started with another encoder answers every
+                // text request with an error (Mac log of 2026-11-19), so say it here, before anyone joins.
+                const line = document.createElement('div');
+                line.className = 'mt-2';
+                line.id = 'preset-text-bridge-status';
+                summary.appendChild(line);
+                fetchTextEvidence('text-bridge', preferredTopKModelId() || 'TopKSAE-1024').then(info => {
+                    line.textContent = describeTextEvidence(info);
+                    line.className = info && info.available ? 'mt-2 text-success' : 'mt-2 text-danger fw-semibold';
+                });
+            }
+            if (!preset) {
+                document.querySelector('input[name="study-design"][value="interface-study"]').disabled = true;
+                document.querySelector('input[name="study-design"][value="custom"]').checked = true;
+                setStudyDesign('custom');
+            }
+        }
+
+        // The frozen config plus the recruitment fields of this form (pure; tested in node).
+        function presetStudyConfig(preset, recruitment) {
+            const config = JSON.parse(JSON.stringify(preset.config));
+            if (recruitment.prolific_code) config.prolific_code = recruitment.prolific_code;
+            return config;
         }
 
         const TEXT_EVIDENCE_OPTIONS = [
@@ -557,15 +718,15 @@
                 base: 'elsa',
                 sae: preferredTopKModelId(),
                 steering_mode: mode,
-                enabled_modalities: deriveEnabledModalities(mode),
+                enabled_modalities: [...PRIMARY_MODALITIES[mode]],
                 feature_selection_algorithm: 'personalized_grouped_topk',
                 text_steering_top_k: 6,
                 text_composition_mode: 'replace',
-                text_evidence: '',
+                text_evidence: mode === 'text' ? 'text-bridge' : '',
                 example_selection_top_k: 6,
                 use_selected_movies_as_examples: false,
                 example_selection_weight: 0.65,
-                selection_signal_weight: defaultSelectionSignalWeight(mode),
+                selection_signal_weight: 0.25,
                 toggle_default_weight: 0.65,
                 phase_questionnaire_file: defaultPhaseQuestionnaire(mode),
             };
@@ -620,27 +781,24 @@
                         <input type="text" class="form-control" value="${approach.name}" onchange="updateApproachField(${index}, 'name', this.value)">
                     </div>
                     <div class="mb-3 approach-controls-panel">
-                        <label class="form-label">Participant controls</label>
+                        <label class="form-label">Participant control</label>
                         <div class="modality-grid">
                             ${[
-                                ['none', 'None'],
                                 ['sliders', 'Sliders'],
-                                ['toggles', 'Toggles']
+                                ['text', 'Text']
                             ].map(([value, label]) => `
                                 <label class="modality-chip">
-                                    <input type="radio" name="feature-control-${index}"
-                                        ${featureControlType(approach) === value ? 'checked' : ''}
-                                        onchange="setFeatureControlType(${index}, '${value}')">
+                                    <input type="radio" name="primary-control-${index}" value="${value}"
+                                        ${approach.steering_mode === value ? 'checked' : ''}
+                                        onchange="setPrimaryControl(${index}, '${value}')">
                                     <span>${label}</span>
                                 </label>
                             `).join('')}
                         </div>
-                        <div class="form-check form-switch mt-2">
-                            <input class="form-check-input" type="checkbox"
-                                ${approach.enabled_modalities?.includes('text') ? 'checked' : ''}
-                                onchange="toggleApproachModality(${index}, 'text', this.checked)">
-                            <label class="form-check-label">Text input (uses the study's text method)</label>
-                        </div>
+                        ${PRIMARY_CONTROLS.includes(approach.steering_mode) ? '' : `
+                        <div class="form-text text-warning-emphasis" data-legacy-control="${approach.steering_mode}">
+                            Legacy control: ${legacyControlLabel(approach.steering_mode)} (set under "Advanced and legacy settings").
+                        </div>`}
                         <div class="form-text">The interface study uses sliders in one approach and text in the other, never both.</div>
                     </div>
                     <div class="mb-3">
@@ -653,6 +811,15 @@
                     <details class="advanced-settings" ${openAdvanced.has(index) ? 'open' : ''}
                         ontoggle="this.open ? openAdvanced.add(${index}) : openAdvanced.delete(${index})">
                         <summary>Advanced and legacy settings</summary>
+                        <div class="mt-2">
+                            <label class="form-label">Legacy control</label>
+                            <select class="form-select" onchange="setLegacyControl(${index}, this.value)">
+                                <option value="" ${PRIMARY_CONTROLS.includes(approach.steering_mode) ? 'selected' : ''}>None: use the choice above</option>
+                                ${LEGACY_CONTROLS.map(([value, label]) => `
+                                    <option value="${value}" ${approach.steering_mode === value ? 'selected' : ''}>${label}</option>
+                                `).join('')}
+                            </select>
+                        </div>
                         <div class="row g-2 mt-1">
                             <div class="col-md-6">
                                 <label class="form-label">Base recommender</label>
@@ -993,28 +1160,20 @@
             const studyIntroText = document.getElementById('study-intro-text').value.trim();
             const timeEstimate = document.getElementById('time-estimate').value.trim();
             const prolificCode = document.getElementById('prolific-code').value.trim();
+            const recruitment = { prolific_code: prolificCode };
 
-            const models = approaches.map((approach, index) => {
-                const normalized = normalizeApproachControls({ ...approach, enabled_modalities: [...(approach.enabled_modalities || [])] });
-                return {
-                    id: normalized.id,
-                    name: normalized.name || approachLabel(index),
-                    base: normalized.base,
-                    sae: normalized.sae || preferredTopKModelId(),
-                    steering_mode: normalized.steering_mode,
-                    enabled_modalities: normalized.enabled_modalities || deriveEnabledModalities(normalized.steering_mode),
-                    feature_selection_algorithm: normalized.feature_selection_algorithm,
-                    text_steering_top_k: normalized.text_steering_top_k || 6,
-                    text_composition_mode: normalized.text_composition_mode || 'replace',
-                    text_evidence: normalized.text_evidence || undefined,
-                    example_selection_top_k: normalized.example_selection_top_k || 6,
-                    use_selected_movies_as_examples: !!normalized.use_selected_movies_as_examples,
-                    example_selection_weight: normalized.example_selection_weight ?? 0.65,
-                    selection_signal_weight: normalized.selection_signal_weight ?? defaultSelectionSignalWeight(normalized.steering_mode),
-                    toggle_default_weight: normalized.toggle_default_weight || 0.65,
-                    phase_questionnaire_file: normalized.phase_questionnaire_file || undefined
-                };
-            });
+            if (studyDesign === 'interface-study' && studyPresets['interface-study']) {
+                await submitStudyConfig(presetStudyConfig(studyPresets['interface-study'], recruitment));
+                return;
+            }
+
+            const models = approaches.map(approachToModel);
+            const noControl = approachesWithoutControl(models);
+            if (noControl.length && !confirm(
+                `${noControl.join(', ')}: participants get no control (movie selection only). Create the study anyway?`
+            )) {
+                return;
+            }
 
             const configData = {
                 dataset: document.getElementById('dataset-select').value,
@@ -1055,7 +1214,10 @@
             if (prolificCode) {
                 configData.prolific_code = prolificCode;
             }
+            await submitStudyConfig(configData);
+        });
 
+        async function submitStudyConfig(configData) {
             try {
                 const response = await fetch('/create-user-study', {
                     method: 'POST',
@@ -1085,9 +1247,10 @@
                 console.error('Error creating study:', error);
                 alert('Error creating study. Please try again.');
             }
-        });
+        }
 
         loadOptions();
+        loadStudyPresets();
     </script>
 </body>
 </html>

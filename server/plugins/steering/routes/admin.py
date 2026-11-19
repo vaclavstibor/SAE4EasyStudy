@@ -33,6 +33,15 @@ def create():
     return render_template("sae_steering_create.html", **params)
 
 
+@bp.route("/study-presets")
+@login_required
+def study_presets():
+    """The frozen study configs the create form offers as one click (study_presets.py)."""
+    from ..study_presets import load_study_presets
+
+    return jsonify(load_study_presets())
+
+
 @bp.route("/available-datasets")
 def available_datasets():
     return jsonify(
