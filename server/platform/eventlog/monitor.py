@@ -7,6 +7,7 @@ numbers are right with several worker processes.
 from __future__ import annotations
 
 import datetime
+import json
 from typing import Optional
 
 from sqlalchemy import func
@@ -18,6 +19,14 @@ from . import outbox
 from .models import StudyCompleteness, StudyEvent
 
 DROPOUT_AFTER = datetime.timedelta(hours=3)
+
+
+def _flagged(extra_data) -> bool:
+    try:
+        extra = json.loads(extra_data) if extra_data else {}
+    except ValueError:
+        return False
+    return isinstance(extra, dict) and bool(extra.get("test") or extra.get("withdrawn"))
 
 
 def snapshot(study_id: Optional[int] = None, now: Optional[datetime.datetime] = None) -> dict:
@@ -38,12 +47,16 @@ def snapshot(study_id: Optional[int] = None, now: Optional[datetime.datetime] = 
         last_q = last_q.filter(StudyEvent.study_id == study_id)
     last_ts = last_q.scalar()
 
-    parts = db.session.query(Participation.id, Participation.time_joined, Participation.time_finished)
+    parts = db.session.query(
+        Participation.id, Participation.time_joined, Participation.time_finished, Participation.extra_data
+    )
     if study_id is not None:
         parts = parts.filter(Participation.user_study_id == study_id)
     finished = in_progress = abandoned = 0
     ids = []
-    for pid, joined, done in parts:
+    for pid, joined, done, extra_data in parts:
+        if _flagged(extra_data):  # test and withdrawn participations are never counted
+            continue
         ids.append(pid)
         if done is not None:
             finished += 1

@@ -42,6 +42,39 @@ def study_presets():
     return jsonify(load_study_presets())
 
 
+@bp.route("/study-monitor/<guid>")
+@login_required
+def study_monitor_view(guid):
+    """Counts without test / withdrawn participations, slot fill by order and channel, incomplete
+    participations, preview links (service/study_monitor.py)."""
+    from ..service.study_monitor import study_monitor
+
+    try:
+        return jsonify(study_monitor(guid))
+    except LookupError:
+        return jsonify({"error": "Study not found"}), 404
+
+
+@bp.route("/participation/<int:participation_id>/flag", methods=["POST"])
+@login_required
+def flag_participation(participation_id):
+    """Mark a participation as a test or as withdrawn (or clear the mark); it then leaves every export and count."""
+    from server.platform.persistence.base_models import Participation
+    from server.platform.persistence.db import db
+
+    from ..service.study_monitor import FLAGS, set_flag
+
+    data = request.get_json(force=True, silent=True) or {}
+    flag = str(data.get("flag") or "")
+    if flag not in FLAGS:
+        return jsonify({"error": "flag must be one of %s" % ", ".join(FLAGS)}), 400
+    participation = db.session.get(Participation, participation_id)
+    if participation is None:
+        return jsonify({"error": "Participation not found"}), 404
+    extra = set_flag(participation, flag, bool(data.get("value", True)))
+    return jsonify({"status": "ok", "participation_id": participation_id, "flag": flag, "value": bool(extra.get(flag))})
+
+
 @bp.route("/available-datasets")
 def available_datasets():
     return jsonify(

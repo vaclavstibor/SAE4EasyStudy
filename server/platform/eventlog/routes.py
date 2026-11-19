@@ -189,6 +189,13 @@ def admin_status(guid):
             LOG.exception("completeness provider failed")
             return jsonify({"error": "completeness check failed"}), 500
     snap = monitor.snapshot(study.id)
+    # test and withdrawn participations are never counted (export.excluded_reason)
+    from .export import excluded_reason
+
+    flagged = {
+        p.id for p in Participation.query.filter(Participation.user_study_id == study.id) if excluded_reason(p)
+    }
+    rows = [r for r in rows if r["participation_id"] not in flagged]
     snap["participants"] = [
         {
             "participation_id": r["participation_id"],

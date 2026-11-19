@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections import Counter, defaultdict
 
-from sqlalchemy import func
+from sqlalchemy import func, true
 
 from server.platform.persistence.base_models import Participation, UserStudy
 from server.platform.persistence.db import db
@@ -31,6 +31,7 @@ from server.plugins.steering.persistence.models import (
 )
 
 from ..constants import PROLIFIC_BASE_URL
+from ..service.study_monitor import excluded_ids
 from ..study_config import approach_label, normalize_study_config
 
 # Canonical modality names that the dashboard knows how to render. The order
@@ -57,6 +58,14 @@ _PLACEHOLDER_CLUSTER_LIKE_PATTERNS = (
 )
 
 # Helpers
+
+
+def _counted(user_study_id):
+    """SQL condition: the study run is not of a test or withdrawn participation."""
+    from ..service.study_monitor import excluded_ids
+
+    ids = excluded_ids(user_study_id)
+    return SaeStudyRun.participation_id.notin_(ids) if ids else true()
 
 
 def safe_parse_json(raw):
@@ -135,7 +144,7 @@ def _selected_rank_distribution(user_study_id: int, config_models: list[dict]) -
         .join(SaeApproachRun, SaeMovieFeedback.approach_run_id == SaeApproachRun.id)
         .join(SaeStudyRun, SaeMovieFeedback.study_run_id == SaeStudyRun.id)
         .filter(
-            SaeStudyRun.user_study_id == user_study_id,
+            SaeStudyRun.user_study_id == user_study_id, _counted(user_study_id),
             SaeMovieFeedback.action == "like",
             SaeMovieFeedback.rank.isnot(None),
         )
@@ -174,7 +183,7 @@ def _approach_run_ids_by_approach(user_study_id: int) -> dict[str, list[int]]:
     rows = (
         db.session.query(SaeApproachRun.approach_id, SaeApproachRun.id)
         .join(SaeStudyRun, SaeApproachRun.study_run_id == SaeStudyRun.id)
-        .filter(SaeStudyRun.user_study_id == user_study_id)
+        .filter(SaeStudyRun.user_study_id == user_study_id, _counted(user_study_id))
         .all()
     )
     grouped: dict[str, list[int]] = defaultdict(list)
@@ -214,7 +223,7 @@ def _slider_movement_by_position(user_study_id: int, config_models: list[dict]) 
         .join(SaeApproachRun, SaeFeatureAdjustment.approach_run_id == SaeApproachRun.id)
         .join(SaeStudyRun, SaeApproachRun.study_run_id == SaeStudyRun.id)
         .filter(
-            SaeStudyRun.user_study_id == user_study_id,
+            SaeStudyRun.user_study_id == user_study_id, _counted(user_study_id),
             SaeFeatureAdjustment.cluster_label.isnot(None),
             SaeFeatureAdjustment.cluster_label != "",
             *placeholder_filters,
@@ -453,7 +462,7 @@ def _text_prompt_cluster_mappings(user_study_id: int) -> list[dict]:
         )
         .join(SaeApproachRun, SaeTextSteeringQuery.approach_run_id == SaeApproachRun.id)
         .join(SaeStudyRun, SaeTextSteeringQuery.study_run_id == SaeStudyRun.id)
-        .filter(SaeStudyRun.user_study_id == user_study_id)
+        .filter(SaeStudyRun.user_study_id == user_study_id, _counted(user_study_id))
         .group_by(
             SaeApproachRun.approach_id,
             SaeApproachRun.approach_name,
@@ -493,7 +502,7 @@ def _approach_overview(user_study_id: int, config_models: list[dict]) -> dict:
     overview: dict[str, dict] = {}
     approach_rows = (
         SaeApproachRun.query.join(SaeStudyRun, SaeApproachRun.study_run_id == SaeStudyRun.id)
-        .filter(SaeStudyRun.user_study_id == user_study_id)
+        .filter(SaeStudyRun.user_study_id == user_study_id, _counted(user_study_id))
         .all()
     )
     grouped: dict[str, list[SaeApproachRun]] = defaultdict(list)
@@ -580,7 +589,7 @@ def _selection_dynamics(user_study_id: int, config_models: list[dict]) -> dict:
         )
         .join(SaeStudyRun, SaeApproachRun.study_run_id == SaeStudyRun.id)
         .outerjoin(SaeMovieFeedback, SaeMovieFeedback.approach_run_id == SaeApproachRun.id)
-        .filter(SaeStudyRun.user_study_id == user_study_id)
+        .filter(SaeStudyRun.user_study_id == user_study_id, _counted(user_study_id))
         .group_by(
             SaeApproachRun.approach_id,
             SaeApproachRun.approach_name,
@@ -698,7 +707,7 @@ def _questionnaire_monitor(user_study_id: int) -> dict:
         SaeQuestionnaireResponse.query.join(
             SaeStudyRun, SaeQuestionnaireResponse.study_run_id == SaeStudyRun.id
         )
-        .filter(SaeStudyRun.user_study_id == user_study_id)
+        .filter(SaeStudyRun.user_study_id == user_study_id, _counted(user_study_id))
         .all()
     )
     groups: dict[tuple[str, object], dict] = {}
@@ -767,12 +776,17 @@ def build_results_payload(guid):
 
     study_config = normalize_study_config(load_user_study_config_by_guid(guid))
     config_models = list(study_config.get("models", []))
-    completed_participations = Participation.query.filter(
-        (Participation.time_finished.isnot(None)) & (Participation.user_study_id == user_study.id)
-    ).all()
-    all_participations = Participation.query.filter(
-        Participation.user_study_id == user_study.id
-    ).all()
+    # test and withdrawn participations are never counted (service/study_monitor.py)
+    flagged = set(excluded_ids(user_study.id))
+    completed_participations = [
+        p for p in Participation.query.filter(
+            (Participation.time_finished.isnot(None)) & (Participation.user_study_id == user_study.id)
+        ).all() if p.id not in flagged
+    ]
+    all_participations = [
+        p for p in Participation.query.filter(Participation.user_study_id == user_study.id).all()
+        if p.id not in flagged
+    ]
 
     approach_overview = _approach_overview(user_study.id, config_models)
     selection_dynamics = _selection_dynamics(user_study.id, config_models)
@@ -786,7 +800,7 @@ def build_results_payload(guid):
         db.session.query(SaeSteeringEvent.modality, func.count(SaeSteeringEvent.id))
         .join(SaeStudyRun, SaeSteeringEvent.study_run_id == SaeStudyRun.id)
         .filter(
-            SaeStudyRun.user_study_id == user_study.id,
+            SaeStudyRun.user_study_id == user_study.id, _counted(user_study.id),
             SaeSteeringEvent.modality.isnot(None),
         )
         .group_by(SaeSteeringEvent.modality)
@@ -799,19 +813,19 @@ def build_results_payload(guid):
     total_resets = (
         db.session.query(func.count(SaeResetAction.id))
         .join(SaeStudyRun, SaeResetAction.study_run_id == SaeStudyRun.id)
-        .filter(SaeStudyRun.user_study_id == user_study.id)
+        .filter(SaeStudyRun.user_study_id == user_study.id, _counted(user_study.id))
         .scalar()
     ) or 0
     total_text_queries = (
         db.session.query(func.count(SaeTextSteeringQuery.id))
         .join(SaeStudyRun, SaeTextSteeringQuery.study_run_id == SaeStudyRun.id)
-        .filter(SaeStudyRun.user_study_id == user_study.id)
+        .filter(SaeStudyRun.user_study_id == user_study.id, _counted(user_study.id))
         .scalar()
     ) or 0
     total_example_events = (
         db.session.query(func.count(SaeExampleSteering.id))
         .join(SaeStudyRun, SaeExampleSteering.study_run_id == SaeStudyRun.id)
-        .filter(SaeStudyRun.user_study_id == user_study.id)
+        .filter(SaeStudyRun.user_study_id == user_study.id, _counted(user_study.id))
         .scalar()
     ) or 0
     total_recommendation_impressions = (
@@ -821,14 +835,14 @@ def build_results_payload(guid):
             SaeRecommendationItem.recommendation_set_id == SaeRecommendationSet.id,
         )
         .join(SaeStudyRun, SaeRecommendationSet.study_run_id == SaeStudyRun.id)
-        .filter(SaeStudyRun.user_study_id == user_study.id)
+        .filter(SaeStudyRun.user_study_id == user_study.id, _counted(user_study.id))
         .scalar()
     ) or 0
     searched_then_adjusted = (
         db.session.query(func.count(SaeFeatureAdjustment.id))
         .join(SaeStudyRun, SaeFeatureAdjustment.study_run_id == SaeStudyRun.id)
         .filter(
-            SaeStudyRun.user_study_id == user_study.id,
+            SaeStudyRun.user_study_id == user_study.id, _counted(user_study.id),
             SaeFeatureAdjustment.applied_via == "search",
         )
         .scalar()

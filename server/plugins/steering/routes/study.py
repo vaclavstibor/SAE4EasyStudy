@@ -1,5 +1,7 @@
 """Participation flow and phase transition endpoints."""
 
+import json
+
 from flask import abort, redirect, render_template, request, session, url_for
 
 from server.platform.persistence.base_models import UserStudy
@@ -110,6 +112,10 @@ def join():
     guid = request.args.get("guid")
     conf = normalize_study_config(load_user_study_config_by_guid(guid))
     if conf.get("skip_participation_details", True):
+        if _preview_requested():
+            # A preview always starts a fresh (test) participation in this browser.
+            for key in PREVIEW_FRESH_KEYS:
+                session.pop(key, None)
         sync_prolific_session_from_request()
         outcome = ensure_participation_for_guid(guid, get_lang)
         if outcome in ("already-completed", "already-started"):
@@ -122,6 +128,7 @@ def join():
                 if outcome == "already-completed"
                 else None,
             )
+        _start_preview_if_requested(conf)
         return redirect(url_for(f"{PLUGIN_NAME}.on_joined", **request.args))
     return redirect(
         url_for(
@@ -130,6 +137,52 @@ def join():
             **request.args,
         )
     )
+
+
+PREVIEW_FRESH_KEYS = (
+    "participation_id", "uuid", "approach_order", "approach_order_logged", "approach_labels", "assignment_slot",
+    "user_study_id", "user_study_guid", "current_phase", "iteration", "goals_by_phase", "last_text_steering",
+    "PROLIFIC_PID", "PROLIFIC_STUDY_ID", "PROLIFIC_SESSION_ID", "channel", "participant_code",
+)
+
+
+def _preview_requested():
+    from flask_login import current_user
+
+    return request.args.get("preview") is not None and getattr(current_user, "is_authenticated", False)
+
+
+def _start_preview_if_requested(conf):
+    """Admin 'preview as participant' (join link with preview=<approach index>, logged-in admins only):
+    the participation is flagged as a test (left out of every export and count, holds no order slot)
+    and the previewed approach comes first."""
+    if not _preview_requested():
+        return
+    raw = request.args.get("preview")
+    models = conf.get("models") or []
+    try:
+        first = int(raw)
+    except (TypeError, ValueError):
+        return
+    if not 0 <= first < len(models):
+        return
+    from server.platform.persistence.base_models import Participation
+    from server.platform.persistence.db import db
+
+    participation = db.session.get(Participation, session.get("participation_id"))
+    if participation is None:
+        return
+    extra = channel.extra_of(participation)
+    extra.update({"test": True, "preview": True})
+    order = [first] + [i for i in range(len(models)) if i != first]
+    study = db.session.get(UserStudy, participation.user_study_id)
+    labels = assignment.label_mapping(len(models), study.guid if study else "", participation.id)
+    extra.update({"approach_order": order, "approach_labels": labels})
+    participation.extra_data = json.dumps(extra)
+    db.session.commit()
+    session["approach_order"] = order
+    session["approach_labels"] = labels
+    session.pop("approach_order_logged", None)
 
 
 @bp.route("/on-joined", methods=["GET", "POST"])

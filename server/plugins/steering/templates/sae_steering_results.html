@@ -204,6 +204,28 @@
             </table>
         </div>
 
+        <div class="section" id="monitor-panel">
+            <div class="section-header">
+                <h2>Study monitor</h2>
+                <div id="preview-links" title="Opens the study as a participant with this approach first; the participation is marked as a test."></div>
+            </div>
+            <p class="subtitle" id="monitor-totals">Loading…</p>
+            <table class="data-table" id="slot-table">
+                <thead><tr><th>Order</th><th>Channel</th><th>Completed</th><th>In progress</th><th>Abandoned (&gt;3 h)</th><th>Total</th></tr></thead>
+                <tbody id="slot-tbody"></tbody>
+            </table>
+            <h3 style="margin-top:14px;font-size:1em;">Incomplete participations</h3>
+            <table class="data-table" id="incomplete-table">
+                <thead><tr><th>Participation</th><th>Channel</th><th>Order</th><th>Joined (UTC)</th><th>Minutes</th><th>Status</th><th>Last event</th><th></th></tr></thead>
+                <tbody id="incomplete-tbody"></tbody>
+            </table>
+            <p class="subtitle" style="margin-top:8px;">Test and withdrawn participations are left out of every count and export.
+                Mark a participation by its id: <input id="flag-pid" type="number" min="1" style="width:7em;">
+                <button class="btn" data-flag="test">Mark as test</button>
+                <button class="btn" data-flag="withdrawn">Mark as withdrawn</button>
+                <span id="flag-status"></span></p>
+        </div>
+
         <div class="tabs">
             <button class="tab active" data-tab="overview">Overview</button>
             <button class="tab" data-tab="modalities">Modalities</button>
@@ -994,6 +1016,54 @@
                 console.error("recording status failed", err);
             }
         }
+        // ---- study monitor: slot fill by order and channel, incomplete, preview, flags (study_monitor.py) ----
+        const MONITOR_URL = "{{ url_for('sae_steering.study_monitor_view', guid=guid) }}";
+        const FLAG_URL = pid => `{{ url_for('sae_steering.flag_participation', participation_id=0) }}`.replace(/0\/flag$/, `${pid}/flag`);
+        async function loadMonitor() {
+            try {
+                const res = await fetch(MONITOR_URL, { credentials: "same-origin" });
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                const d = await res.json();
+                const t = d.totals;
+                document.getElementById("monitor-totals").textContent =
+                    `Started ${t.started} · completed ${t.completed} · in progress ${t.in_progress} · abandoned ${t.abandoned}`
+                    + ` · left out: ${t.test} test, ${t.withdrawn} withdrawn`;
+                document.getElementById("slot-tbody").innerHTML = d.slots.map(r => `<tr>
+                    <td>${escapeHtml(r.order)}</td><td>${escapeHtml(r.channel)}</td><td>${r.completed}</td>
+                    <td>${r.in_progress}</td><td>${r.abandoned}</td><td>${r.total}</td></tr>`).join("")
+                    || `<tr><td colspan="6">No participations yet.</td></tr>`;
+                document.getElementById("incomplete-tbody").innerHTML = d.incomplete.map(r => `<tr>
+                    <td>${r.participation_id}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.order)}</td>
+                    <td>${escapeHtml(r.joined || "")}</td><td>${r.minutes ?? ""}</td><td>${escapeHtml(r.status)}</td>
+                    <td>${escapeHtml(r.last_event || "")}</td>
+                    <td><button class="btn" data-flag="test" data-pid="${r.participation_id}">Mark as test</button></td></tr>`).join("")
+                    || `<tr><td colspan="8">None.</td></tr>`;
+                document.getElementById("preview-links").innerHTML = d.preview.map(p =>
+                    `<a class="btn" target="_blank" rel="noopener" href="${escapeHtml(p.url)}">Preview ${escapeHtml(p.name || p.id)} (${escapeHtml(p.steering_mode)})</a>`
+                ).join(" ");
+            } catch (err) {
+                document.getElementById("monitor-totals").textContent = "Could not load the monitor.";
+                console.error("monitor failed", err);
+            }
+        }
+        document.getElementById("monitor-panel").addEventListener("click", async event => {
+            const button = event.target.closest("button[data-flag]");
+            if (!button) return;
+            const pid = button.dataset.pid || document.getElementById("flag-pid").value;
+            if (!pid) return;
+            if (!confirm(`Mark participation ${pid} as ${button.dataset.flag}? It leaves every count and export.`)) return;
+            const res = await fetch(FLAG_URL(pid), {
+                method: "POST", credentials: "same-origin",
+                headers: { "Content-Type": "application/json", "X-CSRFToken": "{{ csrf_token() }}" },
+                body: JSON.stringify({ flag: button.dataset.flag, value: true })
+            });
+            document.getElementById("flag-status").textContent = res.ok ? `Participation ${pid} marked.` : `Failed (HTTP ${res.status}).`;
+            loadMonitor();
+            loadRecording(false);
+        });
+        loadMonitor();
+        setInterval(loadMonitor, 30000);
+
         document.getElementById("recheck-btn").addEventListener("click", () => loadRecording(true));
         loadRecording(false);
         setInterval(() => loadRecording(false), 15000);
