@@ -561,14 +561,17 @@
           @keydown.space.prevent="onSelectMovie($event, item)"
         >
           <div v-if="isMovieSelected(item)" class="selected-badge">Selected</div>
-          <img
-            @mouseenter="itemMouseEnter"
-            @mouseleave="itemMouseLeave"
-            class="movie-poster"
-            :id="item.movie.idx"
-            :src="item.movie.url"
-            :alt="item.displayTitle"
-          >
+          <div class="movie-poster-frame">{# a film icon shows through when the poster is missing #}
+            <img
+              @mouseenter="itemMouseEnter"
+              @mouseleave="itemMouseLeave"
+              @error="$event.target.classList.add('is-broken')"
+              class="movie-poster"
+              :id="item.movie.idx"
+              :src="item.movie.url"
+              :alt="item.displayTitle"
+            >
+          </div>
           <div class="movie-hover-info">
             <div class="movie-title">[[ item.displayTitle ]]</div>
             <div v-if="item.genreList.length" class="movie-genres">
@@ -595,6 +598,8 @@
 
     <div class="actions-card">
       <div class="actions-row">
+        {# progress towards the five movies needed to continue (visual only, no text) #}
+        <div class="dock-progress" :class="{ 'is-done': selected.length >= 5 }" aria-hidden="true"><span :style="{ width: Math.min(100, selected.length * 20) + '%' }"></span></div>
         <div class="actions-copy">
           Continue once you have selected at least five movies you like.
         </div>

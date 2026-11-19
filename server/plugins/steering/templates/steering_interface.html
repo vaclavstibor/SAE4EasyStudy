@@ -1012,6 +1012,8 @@
             {% endif %}
         </div>
         
+        {# two columns on wide screens: the list left, the two steps right and always in view (study.css section 9) #}
+        <div class="steering-layout{% if not enable_comparison %} is-split{% endif %}">
         <!-- Recommendations Section -->
         <div class="recommendations-section">
             <div class="recommendations-row {% if not enable_comparison %}single-model{% endif %}">
@@ -1062,6 +1064,7 @@
             </div>
         </div>
 
+        <aside class="control-column" aria-label="Your steps in this round">
         <div class="approval-card {% if preferences_approved %}approved{% endif %}" id="approval-card">
             <div class="approval-title">Step 1: Select movies you would consider watching in the near future.</div>
             <div class="approval-copy">
@@ -1163,7 +1166,7 @@
                 {% if text_suggestions_enabled %}
                 <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
                 {% endif %}
-                <button class="btn btn-sm btn-primary mt-2" id="parse-text-btn">
+                <button class="btn btn-outline-primary mt-2" id="parse-text-btn">
                     Apply Text Preferences
                 </button>
                 <div id="detected-tags-container" class="detected-tags"></div>
@@ -1269,6 +1272,8 @@
                 </div>
             </div>
             </div>
+        </div>
+        </aside>
         </div>
     </div>
     

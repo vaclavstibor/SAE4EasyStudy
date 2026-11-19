@@ -35,7 +35,7 @@
   <body>
     <!-- Our application root element -->
     <div id="app">
-      <b-container>
+      <b-container class="auth-page">
         <b-jumbotron header="Signing up">
           <!-- <p>For more information visit our website</p>
           <b-btn variant="primary" href="https://bootstrap-vue.org/">More Info</b-btn> -->
@@ -60,7 +60,7 @@
               <b-btn variant="warning" type="button" href="{{url_for('auth.login')}}">Go to login page</b-btn> -->
               <b-button type="submit" variant="primary">Submit</b-button>
               <b-button type="reset" variant="danger">Reset</b-button>
-              <b-button type="button" variant="warning" href="{{url_for('auth.login')}}">Go to login page</b-button>
+              <b-button type="button" variant="link" href="{{url_for('auth.login')}}">Go to login page</b-button>
           </b-form-group>
         </b-form>
 
