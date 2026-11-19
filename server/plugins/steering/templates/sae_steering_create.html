@@ -136,6 +136,8 @@
             background: #f8fafc;
             border: 1px solid #e5e9ef;
         }
+        .advanced-settings { border-top: 1px solid #e5e7eb; padding-top: .5rem; }
+        .advanced-settings > summary { cursor: pointer; font-size: .9rem; color: #4b5563; }
         .nested-config-row {
             margin-left: 38px;
             margin-top: 10px;
@@ -208,57 +210,33 @@
                 <div class="card-body">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label for="reranking-strategy" class="form-label">Reranking strategy</label>
-                            <select class="form-select" id="reranking-strategy">
-                                <option value="feature-conditioned" selected>Feature-conditioned (additive blend, default)</option>
-                                <option value="latent-perturbation">Latent perturbation (perturb seed; pure CF rank)</option>
-                                <option value="constrained-subset">Constrained subset (hard τ-filter, CF rank inside)</option>
-                                <option value="latent-share">Latent share (Knots-to-Knobs concept shares; grounded text + suggestions)</option>
-                                <option value="latent-additive">Latent additive (textbook z' = z + β·v·p edit of the SAE code; grounded text + suggestions)</option>
-                                <option value="latent-centroid">Latent centroid (step of the user's ELSA representation towards a concept's centroid; grounded text + suggestions)</option>
-                                <option value="latent-encoder">Latent encoder (step of the user's ELSA representation along the concept's centred encoder direction; grounded text + suggestions)</option>
+                            <label for="reranking-strategy" class="form-label">Steering step</label>
+                            <select class="form-select" id="reranking-strategy" onchange="refreshStrategyHelp()">
+                                <option value="latent-centroid" selected>Centroid step (thesis; interface study)</option>
+                                <option value="latent-encoder">Encoder step</option>
+                                <option value="latent-additive">Decoder step</option>
+                                <option value="feature-conditioned">Score blend (the earlier slider study)</option>
+                                <option value="latent-share">Concept shares (Knots to Knobs)</option>
+                                <optgroup label="Legacy (not described in the thesis)">
+                                    <option value="latent-perturbation">Latent perturbation</option>
+                                    <option value="constrained-subset">Constrained subset</option>
+                                </optgroup>
                             </select>
-                            <div class="form-text">
-                                How SAE feature steering is combined with the base recommender. See <code>docs/equations.md §10</code>.
-                                <strong>Feature-conditioned</strong> adds an adaptive γ·SAE score on top of CF (current production default).
-                                <strong>Latent perturbation</strong> decodes the SAE adjustment vector back to embedding space and adds α·direction to the user seed; ranking is pure CF on the rotated seed.
-                                <strong>Constrained subset</strong> keeps only items whose SAE score ≥ τ × max-positive-SAE, then ranks the survivors by base CF (falls back to base ranking if no item satisfies the constraint).
-                                <strong>Latent share</strong> edits the user's SAE code as concept shares (a slider moves up to α<sub>max</sub> of the profile towards a concept or away from it), decodes the edit back through the SAE and ELSA and ranks by ELSA only — no genre bonus, gain or clamp. Text prompts are grounded in the movies they describe and personalised steering suggestions are shown (<code>docs/equations.md §11</code>).
-                                <strong>Latent additive</strong> is the textbook latent steering edit: a slider adds β·v of activation to the concept's units of the user's SAE code (β is the same for every user — no rescaling by the profile, no caps), decodes the edit like latent share and ranks by ELSA only, with the same grounded text and suggestions (<code>docs/equations.md §12</code>).
-                                <strong>Latent centroid</strong> moves the user's ELSA representation by β·v times the concept's centroid step (the activation-weighted mean of its movies minus the catalogue mean; β = 2.15 by default, the same for every user) and ranks by ELSA only, with the same grounded text and suggestions (<code>docs/equations.md §13</code>).
-                                <strong>Latent encoder</strong> moves the user's ELSA representation by β·σ<sub>h</sub>·v times the concept's centred encoder direction (the minimum-norm input change that raises the concept's units by their prototype weights; β = 12.0123 by default, the same list change as α<sub>max</sub> = 0.2), ranks by ELSA only, with the same grounded text and suggestions (<code>docs/equations.md §15</code>).
-                            </div>
-                            <div class="mt-2" id="latent-encoder-beta-group">
-                                <label for="latent-encoder-beta" class="form-label">β for Latent encoder (optional)</label>
-                                <input type="number" class="form-control" id="latent-encoder-beta" placeholder="12.0123" min="0" step="any">
-                                <div class="form-text">Used only with the latent-encoder strategy; empty keeps the default 12.0123 (<code>latent_encoder_beta</code>).</div>
-                            </div>
+                            <div class="form-text" id="reranking-strategy-help"></div>
                         </div>
                         <div class="col-md-6">
-                            <label for="interaction-mode" class="form-label">Interaction History Mode</label>
-                            <select class="form-select" id="interaction-mode">
-                                <option value="cumulative" selected>Cumulative</option>
-                                <option value="reset">Reset each iteration</option>
-                            </select>
-                            <div class="form-text">Whether per-iteration steering signals (slider / toggle / text adjustments <em>and</em> liked-movie weighting of the ELSA seed) persist across iterations within an approach. In <strong>Reset</strong> mode every iteration starts from the original preference-elicitation profile; the audit database still records each iteration's actions. Reset between approaches is automatic in both modes.</div>
-                        </div>
-                    </div>
-                    <div class="row g-3 mt-1">
-                        <div class="col-md-6">
-                            <label for="text-evidence" class="form-label">Text evidence</label>
+                            <label for="text-evidence" class="form-label">Text method</label>
                             <select class="form-select" id="text-evidence" onchange="refreshTextEvidenceInfo()">
-                                <option value="" selected>Server default (STEERING_TEXT_MAP, else fusion)</option>
-                                <option value="fusion">Fusion (catalogue documents + tag words)</option>
-                                <option value="text-centroid">Design A: text picks example movies</option>
-                                <option value="text-bridge">Text bridge: sentence to vector to SAE steering</option>
-                                <option value="t0">T0: concept names</option>
-                                <option value="t1">T1: names + genres, plot, tags</option>
-                                <option value="t2">T2: T1 + reviews</option>
+                                <option value="text-bridge" selected>Text bridge (thesis; interface study)</option>
+                                <option value="t0">Names only (baseline)</option>
+                                <option value="text-centroid">Sentence-chosen examples (earlier method)</option>
+                                <optgroup label="Legacy (not described in the thesis)">
+                                    <option value="">Server default</option>
+                                    <option value="fusion">Fusion map</option>
+                                    <option value="t1">Names + genres, plot, tags</option>
+                                    <option value="t2">Names + genres, plot, tags, reviews</option>
+                                </optgroup>
                             </select>
-                            <div class="form-text">
-                                What a text prompt is matched against when the latent strategies ground text (<code>docs/equations.md §14</code>); each approach can override it.
-                                <strong>T0</strong>: concept names and descriptions only. <strong>T1</strong>: + genres, plot and tags of each concept's supporting movies. <strong>T2</strong>: + their reviews (Tag Genome 2021). <strong>Fusion</strong>: documents and tag words of the whole catalogue.
-                            </div>
                             <div class="form-text text-evidence-info" data-text-evidence-kind=""></div>
                         </div>
                     </div>
@@ -272,10 +250,24 @@
                             <input type="number" class="form-control" id="num-iterations" value="3" min="1" max="10">
                         </div>
                     </div>
-
-                    <div class="hint-box mt-3">
-                        Approach-specific steering controls (sliders, toggles, text prompts and their composition mode, examples, reset) are configured directly in each approach card above.
-                    </div>
+                    <details class="advanced-settings mt-3">
+                        <summary>Advanced settings</summary>
+                        <div class="row g-3 mt-1">
+                            <div class="col-md-6">
+                                <label for="interaction-mode" class="form-label">Interaction history</label>
+                                <select class="form-select" id="interaction-mode">
+                                    <option value="cumulative" selected>Cumulative (thesis)</option>
+                                    <option value="reset">Reset each iteration</option>
+                                </select>
+                                <div class="form-text">Cumulative keeps the steering and the liked movies of earlier iterations of the same approach.</div>
+                            </div>
+                            <div class="col-md-6" id="latent-encoder-beta-group">
+                                <label for="latent-encoder-beta" class="form-label">β of the encoder step</label>
+                                <input type="number" class="form-control" id="latent-encoder-beta" placeholder="12.0123" min="0" step="any">
+                                <div class="form-text">Empty keeps the default 12.0123.</div>
+                            </div>
+                        </div>
+                    </details>
                 </div>
             </div>
 
@@ -472,14 +464,31 @@
         }
 
         const TEXT_EVIDENCE_OPTIONS = [
-            ['', 'Server default'],
-            ['fusion', 'Fusion (catalogue documents + tag words)'],
-            ['text-centroid', 'Design A: text picks example movies (text-centroid)'],
-            ['text-bridge', 'Text bridge: sentence to vector to SAE steering (text-bridge)'],
-            ['t0', 'T0: concept names'],
-            ['t1', 'T1: names + genres, plot, tags'],
-            ['t2', 'T2: T1 + reviews'],
+            ['', 'Study setting'],
+            ['text-bridge', 'Text bridge (thesis)'],
+            ['t0', 'Names only (baseline)'],
+            ['text-centroid', 'Sentence-chosen examples (earlier)'],
+            ['fusion', 'Legacy: fusion map'],
+            ['t1', 'Legacy: names + genres, plot, tags'],
+            ['t2', 'Legacy: names + genres, plot, tags, reviews'],
         ];
+        // One line per steering step; the details are in docs/equations.md.
+        const STRATEGY_HELP = {
+            'latent-centroid': 'Moves the user vector towards the concept\'s movies: their mean minus the mean of all (β = 2.15). Thesis, Ch. 4; equations.md §13.',
+            'latent-encoder': 'Moves the user vector along the direction the SAE reads the concept with. Thesis, Ch. 4; equations.md §15.',
+            'latent-additive': 'Adds to the concept\'s units in the SAE code and decodes it. Thesis, Ch. 4; equations.md §12.',
+            'feature-conditioned': 'Blends an SAE score into the recommender\'s score; the mechanism of the earlier slider study. Thesis, Ch. 5; equations.md §10.',
+            'latent-share': 'Moves a share of the profile towards or away from a concept (Knots to Knobs). Equations.md §11.',
+            'latent-perturbation': 'Legacy: perturbs the seed with the decoded adjustment. Not used in the thesis.',
+            'constrained-subset': 'Legacy: keeps only items above an SAE-score threshold. Not used in the thesis.',
+        };
+        function refreshStrategyHelp() {
+            const value = document.getElementById('reranking-strategy')?.value || '';
+            const help = document.getElementById('reranking-strategy-help');
+            if (help) help.textContent = STRATEGY_HELP[value] || '';
+            const beta = document.getElementById('latent-encoder-beta-group');
+            if (beta) beta.style.display = value === 'latent-encoder' ? '' : 'none';
+        }
         const textEvidenceStats = {};
 
         function formatCount(n) {
@@ -490,16 +499,16 @@
             if (!info) return 'Loading…';
             if (info.kind === 'text-centroid') {
                 return info.available
-                    ? `Design A: ${formatCount(info.n_movies)} movies with ${info.source} embeddings (encoder ${info.encoder}); needs latent-centroid or latent-encoder to act as a vector. Knobs: the text_centroid config.`
-                    : `Design A: not available on this server. ${info.message || ''}`;
+                    ? `Sentence-chosen examples: ${formatCount(info.n_movies)} movies with ${info.source} embeddings (encoder ${info.encoder}); needs the centroid or encoder step.`
+                    : `Sentence-chosen examples: not available on this server. ${info.message || ''}`;
             }
             if (info.kind === 'text-bridge') {
                 return info.available
-                    ? `Text bridge: forms ${(info.forms || []).join(', ')}; dictionary ${info.dictionary} (${formatCount(info.n_atoms)} atoms); encoder ${info.encoder}; needs latent-centroid or latent-encoder to act as a vector. Knobs: the text_bridge config (defaults = the thesis freeze).`
-                    : `Text bridge: not available on this server. ${info.message || ''}`;
+                    ? `Text bridge: ready (encoder ${info.encoder}, ${formatCount(info.n_atoms)} SAE atoms); settings frozen by the thesis; needs the centroid or encoder step.`
+                    : `Text bridge: not available on this server. ${info.message || ''} It needs STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B and its artifact.`;
             }
             const evidence = ['t0', 't1', 't2'].includes(info.kind);
-            const name = evidence ? info.kind.toUpperCase() : info.kind.charAt(0).toUpperCase() + info.kind.slice(1);
+            const name = info.kind === 't0' ? 'Names only' : evidence ? info.kind.toUpperCase() : (info.kind ? info.kind.charAt(0).toUpperCase() + info.kind.slice(1) : 'Server default');
             if (!evidence) {
                 return info.available
                     ? `${name}: built from the whole catalogue on the first request (encoder ${info.encoder}).`
@@ -508,7 +517,7 @@
             if (!info.available) return `${name}: not available on this server. ${info.message || ''}`;
             const concepts = `${formatCount(info.concepts_with_20)} of ${formatCount(info.n_concepts)} concepts have 20 supporting movies (min ${info.min_supporting})`;
             if (info.kind === 't0') {
-                return `T0: the names and descriptions of ${formatCount(info.n_concepts)} concepts (encoder ${info.encoder}).`;
+                return `Names only: the names and descriptions of ${formatCount(info.n_concepts)} concepts (encoder ${info.encoder}).`;
             }
             if (info.kind === 't1') {
                 return `T1: genres, plot and tags of ${formatCount(info.n_supporting_movies)} supporting movies; ${concepts}.`;
@@ -599,6 +608,8 @@
                 : 'Only sequential is available for the current number of approaches.';
         }
 
+        const openAdvanced = new Set();  // approach cards whose advanced section stays open across re-renders
+
         function renderApproachCards() {
             const container = document.getElementById('approach-configs');
             container.innerHTML = approaches.map((approach, index) => `
@@ -608,29 +619,8 @@
                         <label class="form-label">Displayed name</label>
                         <input type="text" class="form-control" value="${approach.name}" onchange="updateApproachField(${index}, 'name', this.value)">
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label">Base recommender</label>
-                        <select class="form-select" onchange="updateApproachField(${index}, 'base', this.value)">
-                            ${['elsa'].map(option => `
-                                <option value="${option}" ${approach.base === option ? 'selected' : ''}>
-                                    ELSA
-                                </option>
-                            `).join('')}
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">SAE model</label>
-                        <select class="form-select" onchange="updateApproachField(${index}, 'sae', this.value)">
-                            ${saeModels.map(model => `
-                                <option value="${model.id}" ${approach.sae === model.id ? 'selected' : ''}>${model.name}</option>
-                            `).join('')}
-                        </select>
-                    </div>
                     <div class="mb-3 approach-controls-panel">
-                        <div class="approach-controls-title">
-                            <label class="form-label">Feature controls</label>
-                            <span class="text-muted small">Derived mode: ${steeringModeLabel(approach.steering_mode)}</span>
-                        </div>
+                        <label class="form-label">Participant controls</label>
                         <div class="modality-grid">
                             ${[
                                 ['none', 'None'],
@@ -645,16 +635,42 @@
                                 </label>
                             `).join('')}
                         </div>
-                        <div class="form-text">This controls whether participants see continuous sliders, discrete boost/suppress toggles, or no visible SAE feature controls.</div>
-                        <div class="control-settings-panel">
-                            <label class="form-label">Selection strength</label>
-                            <input type="number" class="form-control" min="0" max="1" step="0.05"
-                                value="${approach.selection_signal_weight ?? defaultSelectionSignalWeight(approach.steering_mode)}"
-                                onchange="updateApproachField(${index}, 'selection_signal_weight', parseFloat(this.value || '${defaultSelectionSignalWeight(approach.steering_mode)}'))">
-                            <div class="form-text">Base recommender influence of movies selected by the participant. This applies even when example-based steering is off.</div>
+                        <div class="form-check form-switch mt-2">
+                            <input class="form-check-input" type="checkbox"
+                                ${approach.enabled_modalities?.includes('text') ? 'checked' : ''}
+                                onchange="toggleApproachModality(${index}, 'text', this.checked)">
+                            <label class="form-check-label">Text input (uses the study's text method)</label>
                         </div>
-                        <div class="control-settings-panel" ${usesSliderSettings(approach.steering_mode) ? '' : 'style="display:none;"'}>
-                            <label class="form-label">Feature selection algorithm</label>
+                        <div class="form-text">The interface study uses sliders in one approach and text in the other, never both.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Selection strength</label>
+                        <input type="number" class="form-control" min="0" max="1" step="0.05"
+                            value="${approach.selection_signal_weight ?? defaultSelectionSignalWeight(approach.steering_mode)}"
+                            onchange="updateApproachField(${index}, 'selection_signal_weight', parseFloat(this.value || '${defaultSelectionSignalWeight(approach.steering_mode)}'))">
+                        <div class="form-text">How much the movies a participant selects pull the list (the thesis uses 0.25).</div>
+                    </div>
+                    <details class="advanced-settings" ${openAdvanced.has(index) ? 'open' : ''}
+                        ontoggle="this.open ? openAdvanced.add(${index}) : openAdvanced.delete(${index})">
+                        <summary>Advanced and legacy settings</summary>
+                        <div class="row g-2 mt-1">
+                            <div class="col-md-6">
+                                <label class="form-label">Base recommender</label>
+                                <select class="form-select" onchange="updateApproachField(${index}, 'base', this.value)">
+                                    <option value="elsa" selected>ELSA</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">SAE model</label>
+                                <select class="form-select" onchange="updateApproachField(${index}, 'sae', this.value)">
+                                    ${saeModels.map(model => `
+                                        <option value="${model.id}" ${approach.sae === model.id ? 'selected' : ''}>${model.name}</option>
+                                    `).join('')}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-2" ${usesSliderSettings(approach.steering_mode) ? '' : 'style="display:none;"'}>
+                            <label class="form-label">Which concepts are shown</label>
                             <select class="form-select" onchange="updateApproachField(${index}, 'feature_selection_algorithm', this.value)">
                                 ${featureSelectionAlgorithms.map(algorithm => `
                                     <option value="${algorithm.id}" ${approach.feature_selection_algorithm === algorithm.id ? 'selected' : ''}>
@@ -662,7 +678,6 @@
                                     </option>
                                 `).join('')}
                             </select>
-                            <div class="form-text">Used when the approach exposes slider or toggle feature controls.</div>
                             <div class="mt-2" ${usesToggleSettings(approach.steering_mode) ? '' : 'style="display:none;"'}>
                                 <label class="form-label">Toggle weight</label>
                                 <input type="number" class="form-control" min="0.1" max="1" step="0.05"
@@ -670,60 +685,47 @@
                                     onchange="updateApproachField(${index}, 'toggle_default_weight', parseFloat(this.value || '0.65'))">
                             </div>
                         </div>
-                    </div>
-                    <div class="form-check form-switch backend-behavior-panel">
-                        <input class="form-check-input" type="checkbox"
-                            ${approach.enabled_modalities?.includes('text') ? 'checked' : ''}
-                            onchange="toggleApproachModality(${index}, 'text', this.checked)">
-                        <label class="form-check-label">Enable text prompts</label>
-                        <div class="form-text">Optional participant text input. It can be combined with sliders, toggles, examples, or used alone.</div>
-                    </div>
-                    <div class="nested-config-row" ${approach.enabled_modalities?.includes('text') ? '' : 'style="display:none;"'}>
-                        <div class="row g-2">
-                            <div class="col-md-6">
-                                <label class="form-label">Text top-K</label>
-                                <input type="number" class="form-control" min="1" max="12"
-                                    value="${approach.text_steering_top_k || 6}"
-                                    onchange="updateApproachField(${index}, 'text_steering_top_k', parseInt(this.value || '6', 10))">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Text steering composition</label>
-                                <select class="form-select"
-                                    onchange="updateApproachField(${index}, 'text_composition_mode', this.value)">
-                                    <option value="replace" ${(approach.text_composition_mode || 'replace') === 'replace' ? 'selected' : ''}>Replace previous prompt</option>
-                                    <option value="add" ${approach.text_composition_mode === 'add' ? 'selected' : ''}>Add on top of previous prompt</option>
-                                    <option value="intersect" ${approach.text_composition_mode === 'intersect' ? 'selected' : ''}>Intersect with previous prompt</option>
-                                </select>
-                                <div class="form-text">How iteration N+1 combines with iteration N. Default is "replace".</div>
-                            </div>
-                            <div class="col-md-12">
-                                <label class="form-label">Text evidence</label>
-                                <select class="form-select"
-                                    onchange="updateApproachField(${index}, 'text_evidence', this.value); refreshTextEvidenceInfo()">
-                                    ${TEXT_EVIDENCE_OPTIONS.map(([value, label]) => `
-                                        <option value="${value}" ${(approach.text_evidence || '') === value ? 'selected' : ''}>${value ? label : 'Study setting'}</option>
-                                    `).join('')}
-                                </select>
-                                <div class="form-text text-evidence-info" data-text-evidence-kind="${approach.text_evidence || ''}" data-approach="${index}"></div>
+                        <div class="mt-2" ${approach.enabled_modalities?.includes('text') ? '' : 'style="display:none;"'}>
+                            <label class="form-label">Text method for this approach</label>
+                            <select class="form-select"
+                                onchange="updateApproachField(${index}, 'text_evidence', this.value); refreshTextEvidenceInfo()">
+                                ${TEXT_EVIDENCE_OPTIONS.map(([value, label]) => `
+                                    <option value="${value}" ${(approach.text_evidence || '') === value ? 'selected' : ''}>${label}</option>
+                                `).join('')}
+                            </select>
+                            <div class="form-text text-evidence-info" data-text-evidence-kind="${approach.text_evidence || ''}" data-approach="${index}"></div>
+                            <div class="row g-2 mt-1">
+                                <div class="col-md-6">
+                                    <label class="form-label">A second request</label>
+                                    <select class="form-select"
+                                        onchange="updateApproachField(${index}, 'text_composition_mode', this.value)">
+                                        <option value="replace" ${(approach.text_composition_mode || 'replace') === 'replace' ? 'selected' : ''}>Replaces the first (thesis)</option>
+                                        <option value="add" ${approach.text_composition_mode === 'add' ? 'selected' : ''}>Legacy: adds to the first</option>
+                                        <option value="intersect" ${approach.text_composition_mode === 'intersect' ? 'selected' : ''}>Legacy: intersects with the first</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Concepts per request (names only)</label>
+                                    <input type="number" class="form-control" min="1" max="12"
+                                        value="${approach.text_steering_top_k || 6}"
+                                        onchange="updateApproachField(${index}, 'text_steering_top_k', parseInt(this.value || '6', 10))">
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    <div class="form-check form-switch backend-behavior-panel">
-                        <input class="form-check-input" type="checkbox"
-                            ${approach.enabled_modalities?.includes('reset') ? 'checked' : ''}
-                            onchange="toggleApproachReset(${index}, this.checked)">
-                        <label class="form-check-label">Show global reset control</label>
-                        <div class="form-text">Participant utility control. It does not define the steering mode, but it records reset events when used.</div>
-                    </div>
-                    <div class="form-check form-switch backend-behavior-panel">
-                        <input class="form-check-input" type="checkbox"
-                            ${approach.use_selected_movies_as_examples ? 'checked' : ''}
-                            onchange="updateApproachField(${index}, 'use_selected_movies_as_examples', this.checked)">
-                        <label class="form-check-label">Use selected movies as example-based steering</label>
-                        <div class="form-text">${exampleSourceHelp(approach)}</div>
-                    </div>
-                    <div class="nested-config-row" ${approach.use_selected_movies_as_examples ? '' : 'style="display:none;"'}>
-                        <div class="row g-2">
+                        <div class="form-check form-switch mt-2">
+                            <input class="form-check-input" type="checkbox"
+                                ${approach.enabled_modalities?.includes('reset') ? 'checked' : ''}
+                                onchange="toggleApproachReset(${index}, this.checked)">
+                            <label class="form-check-label">Legacy: show a reset button</label>
+                        </div>
+                        <div class="form-check form-switch mt-2">
+                            <input class="form-check-input" type="checkbox"
+                                ${approach.use_selected_movies_as_examples ? 'checked' : ''}
+                                onchange="updateApproachField(${index}, 'use_selected_movies_as_examples', this.checked)">
+                            <label class="form-check-label">Legacy: selected movies steer as examples</label>
+                            <div class="form-text">${exampleSourceHelp(approach)}</div>
+                        </div>
+                        <div class="row g-2" ${approach.use_selected_movies_as_examples ? '' : 'style="display:none;"'}>
                             <div class="col-md-6">
                                 <label class="form-label">Example top-K</label>
                                 <input type="number" class="form-control" min="1" max="12"
@@ -737,7 +739,7 @@
                                     onchange="updateApproachField(${index}, 'example_selection_weight', parseFloat(this.value || '0.65'))">
                             </div>
                         </div>
-                    </div>
+                    </details>
                 </div>
             `).join('');
             refreshTextEvidenceInfo();
@@ -915,6 +917,7 @@
                 datasetSelect.value = fullMl ? fullMl.id : (datasets[0]?.id || '');
 
                 approaches = [createApproach(0), createApproach(1)];
+                refreshStrategyHelp();
                 ensureApproachCount();
                 renderFinalQuestionnaireStatus();
             } catch (error) {
@@ -1028,7 +1031,7 @@
                 num_recommendations: parseInt(document.getElementById('num-recommendations').value, 10),
                 num_iterations: parseInt(document.getElementById('num-iterations').value, 10),
                 text_steering: { max_query_chars: 200 },
-                reranking_strategy: document.getElementById('reranking-strategy')?.value || 'feature-conditioned',
+                reranking_strategy: document.getElementById('reranking-strategy')?.value || 'latent-centroid',
                 text_evidence: document.getElementById('text-evidence')?.value || undefined,
                 latent_encoder_beta: (document.getElementById('reranking-strategy')?.value === 'latent-encoder'
                     && parseFloat(document.getElementById('latent-encoder-beta')?.value) > 0)

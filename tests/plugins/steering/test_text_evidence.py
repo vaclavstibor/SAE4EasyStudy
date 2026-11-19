@@ -341,10 +341,15 @@ TEMPLATE = (
 
 def test_create_form_offers_latent_centroid_and_text_evidence():
     html = TEMPLATE.read_text(encoding="utf-8")
-    assert '<option value="latent-centroid">' in html
+    # the thesis's defaults come first; legacy options stay available in their own group
+    assert '<option value="latent-centroid" selected>' in html
+    assert '<option value="text-bridge" selected>' in html
     assert 'id="text-evidence"' in html
-    for kind in ("fusion", "t0", "t1", "t2"):
+    for kind in ("fusion", "t0", "t1", "t2", "text-centroid"):
         assert f'<option value="{kind}">' in html
+    for legacy in ("latent-perturbation", "constrained-subset", "fusion", "t1", "t2"):
+        assert html.index(f'<option value="{legacy}">') > html.index('<optgroup label="Legacy')
+    assert '<details class="advanced-settings' in html
     # Study level and per approach are sent with the study config.
     assert "text_evidence: document.getElementById('text-evidence')" in html
     assert "text_evidence: normalized.text_evidence" in html
