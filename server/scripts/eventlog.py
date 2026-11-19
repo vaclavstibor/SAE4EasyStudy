@@ -64,6 +64,7 @@ def cmd_export(args) -> int:
             anonymise=not args.raw,
             include_free_text=args.include_free_text,
             code_key=args.code_key,
+            id_map_path=args.id_map,
         )
     out = Path(args.out)
     out.write_bytes(zip_bytes(files))
@@ -115,6 +116,11 @@ def main(argv=None) -> int:
     p.add_argument("--raw", action="store_true", help="admin export with participant identifiers")
     p.add_argument("--include-free-text", action="store_true", help="only after a privacy review")
     p.add_argument("--code-key", help="HMAC key for stable participant codes (default: random per export)")
+    p.add_argument(
+        "--id-map",
+        help="write participant_code <-> Prolific ID / direct code of this export to this CSV (outside git only, "
+        "e.g. ../study/private/id_map.csv); only to link Prolific's demographic export",
+    )
     p.set_defaults(fn=cmd_export)
     p = sub.add_parser("replay")
     p.set_defaults(fn=cmd_replay)

@@ -1,0 +1,19 @@
+{% include 'header.html' %}
+
+<div class="container" style="max-width: 720px; margin-top: 40px;">
+    <div class="text-center mb-4">
+        <h1 id="refused-title">{{ title }}</h1>
+    </div>
+    {% if reason == 'already-completed' %}
+    <p id="refused-completed">You have already completed this study with this Prolific ID. Each person can take part once.</p>
+    {% if completion_url %}
+    <p class="text-center"><a class="btn btn-primary" id="refused-completion-link" href="{{ completion_url }}">Back to Prolific</a></p>
+    {% endif %}
+    {% else %}
+    <p id="refused-started">You have already started this study with this Prolific ID. Each person can take part once, so the study
+        cannot start again. Please continue in the browser window where you started it. If you closed it, please return
+        the study on Prolific.</p>
+    {% endif %}
+</div>
+</body>
+</html>

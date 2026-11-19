@@ -114,7 +114,8 @@ def test_export_has_block_times_and_the_exclusion_flag(app):
     assert "block_s" in files["participants.csv"].decode().splitlines()[0]
     by_blocks = {tuple(json.loads(r["block_s"])): r["time_excluded"] for r in _participants(files)}
     assert by_blocks == {(200.0, 45.0): "true", (100.0, 100.0): "true", (200.0, 150.0): "false"}
-    assert json.loads(files["manifest.json"])["columns"]["participants.csv"][-2:] == ["block_s", "time_excluded"]
+    cols = json.loads(files["manifest.json"])["columns"]["participants.csv"]
+    assert cols.index("time_excluded") == cols.index("block_s") + 1
 
 
 def test_every_boundary_event_exists_in_the_log_before_the_export(app):

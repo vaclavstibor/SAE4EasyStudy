@@ -7,9 +7,13 @@ schema version of every event type, the columns of every file and the row counts
 
 ## Privacy
 
-* Participant identifiers (participation id, uuid, e-mail, Prolific ids) are replaced by
-  random codes at export time. The mapping is never written. The raw export (admin only,
-  `raw=1`) keeps identifiers and stays outside git.
+* Participant identifiers (participation id, uuid, e-mail, Prolific ids, the direct participant
+  code) are replaced by random codes at export time. The map code <-> Prolific ID is written only
+  on request (`export --id-map PATH`, refused inside a git work tree unless ignored), only to link
+  Prolific's demographic export. The raw export (admin only, `raw=1`) keeps identifiers and stays
+  outside git.
+* Test participants and withdrawn participations are left out of every file; the manifest's
+  `left_out` counts them.
 * Fields marked **free text** may contain personal data typed by the participant (goal,
   text requests, comments, search queries). The anonymised export withholds them
   (`[withheld: free text]`) unless it is requested with `include_free_text` after a review.
@@ -21,7 +25,7 @@ schema version of every event type, the columns of every file and the row counts
 | File | Content |
 |---|---|
 | `events.csv`, `events.jsonl` | The complete ordered event log, one row per event. |
-| `participants.csv` | One row per participation: timings, order, labels, completeness. |
+| `participants.csv` | One row per participation: timings, order, labels, completeness, channel. |
 | `sae_approach_run.csv` | Derived table `sae_approach_run`. |
 | `sae_elicitation_pick.csv` | Derived table `sae_elicitation_pick`. |
 | `sae_example_steering.csv` | Derived table `sae_example_steering`. |
@@ -40,6 +44,15 @@ schema version of every event type, the columns of every file and the row counts
 | `sae_text_steering_match.csv` | Derived table `sae_text_steering_match`. |
 | `sae_text_steering_query.csv` | Derived table `sae_text_steering_query`. |
 | `manifest.json` | Version, schema versions, columns, counts, policy. |
+
+## Participant columns (`participants.csv`, besides the timing and order columns)
+
+| Column | Meaning |
+|---|---|
+| `channel` | Entry path: `prolific` (the link carried a Prolific ID) or `direct` (own recruitment). Exploratory covariate. |
+| `repeat_entry` | True when the same Prolific ID has an earlier participation in the study (exclusion 1 keeps the first). |
+| `block_s` | Seconds per block, from its first list to approach-complete. |
+| `time_excluded` | True when the pre-registered time rule excludes the participant (total < 5 min or a block < 1 min). |
 
 ## Event log columns (`events.csv`)
 
@@ -152,6 +165,7 @@ The study run was created (first server-side event of a participation).
 |---|---|---|---|---|
 | `approach_order` | list | yes |  | Raw order of the approach indices for this participant. |
 | `effective_order` | list | yes |  | Approach names in the order they are shown. |
+| `channel` | str | no |  | Entry path: 'prolific' (the link carried a Prolific ID) or 'direct' (own recruitment); exploratory covariate. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Preference elicitation
@@ -265,7 +279,7 @@ A text request was parsed into concept adjustments.
 | `implicit` | bool | yes |  | True when applied by Get Recommendations, not by the apply click. |
 | `text_evidence` | any | no |  | The text map that grounded the match. |
 | `text_centroid` | any | no |  | Design A (text-centroid) only: source, k, weights, whether the read-back values act (snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids. |
-| `text_bridge` | any | no |  | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, per clause the query, sign, residual and code (atom id, label, coefficient), the relative residual (the part of the request vector the code cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), and the latency in ms of embedding, bridge and OMP. |
+| `text_bridge` | any | no |  | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, per clause the query, sign, residual and code (atom id, label, coefficient), the relative residual (the part of the request vector the code cannot express), the step norm and the latency in ms of embedding, bridge and OMP. |
 | `features` | list | no |  | Matched concepts: id, label, weight, match_score. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 

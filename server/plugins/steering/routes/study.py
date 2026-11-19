@@ -13,7 +13,7 @@ from server.platform.shared.common import (
 from ..constants import PLUGIN_NAME
 from ..paths import ensure_questionnaire_cached
 from ..plugin import bp, get_lang, languages
-from ..service import assignment, audit, goals, recall
+from ..service import assignment, audit, channel, goals, recall
 from ..service.participation import (
     ensure_participation_for_guid,
     get_approach_labels,
@@ -111,7 +111,17 @@ def join():
     conf = normalize_study_config(load_user_study_config_by_guid(guid))
     if conf.get("skip_participation_details", True):
         sync_prolific_session_from_request()
-        ensure_participation_for_guid(guid, get_lang)
+        outcome = ensure_participation_for_guid(guid, get_lang)
+        if outcome in ("already-completed", "already-started"):
+            # One participation per Prolific ID (service/channel.py).
+            return render_template(
+                "participation_refused.html",
+                title="You have already taken part",
+                reason=outcome,
+                completion_url=channel.completion_url(conf.get("prolific_code"))
+                if outcome == "already-completed"
+                else None,
+            )
         return redirect(url_for(f"{PLUGIN_NAME}.on_joined", **request.args))
     return redirect(
         url_for(
@@ -180,6 +190,15 @@ def study_intro():
         "min_resolution_error": min_resolution_error,
         "steering_label_a": steering_label_a,
         "steering_label_b": steering_label_b,
+        # The two consent sentences that depend on the entry path (service/channel.py); the rest is shared.
+        "channel": session.get("channel") or channel.DIRECT,
+        "participant_code": session.get("participant_code") if session.get("channel") != channel.PROLIFIC else None,
+        "consent_compensation": channel.CONSENT_COMPENSATION[
+            channel.PROLIFIC if session.get("channel") == channel.PROLIFIC else channel.DIRECT
+        ],
+        "consent_withdrawal": channel.CONSENT_WITHDRAWAL[
+            channel.PROLIFIC if session.get("channel") == channel.PROLIFIC else channel.DIRECT
+        ],
         "notes": conf.get(
             "intro_notes",
             [

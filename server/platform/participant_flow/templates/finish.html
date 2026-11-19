@@ -135,6 +135,9 @@
                 {% endif %}
             </div>
 
+            {% if participant_code is defined and participant_code %}
+            <p class="participant-code-box" id="participant-code-box">Your participant code: <strong id="participant-code">{{ participant_code }}</strong></p>
+            {% endif %}
             {% if show_final_statistics == True or (finished_text_override is defined and finished_text_override is not none) or (prolific_pid is defined and prolific_pid is not none) %}
             <div class="finish-body">
                 {% if show_final_statistics == True %}
@@ -219,7 +222,7 @@
 <script>
     console.log("Redirecting in 15 seconds");
     window.setTimeout(function (){
-        window.location = "{{ prolific_url }}";
+        window.location = {{ prolific_url|tojson }};
     }, 15000);
 </script>
 {% endif %}
@@ -233,7 +236,7 @@
     },
     methods: {
         prolificRedirect() {
-            window.location = "{{ prolific_url }}";
+            window.location = {{ prolific_url|tojson }};
         }
     },
     mounted() {

@@ -16,20 +16,52 @@ from server.platform.persistence.db import db
 from server.plugins.steering.persistence.models import SaeOrderSlot
 
 from ..study_config import normalize_study_config
+from . import channel
 from .assignment import label_mapping, neutral_label, order_for_slot, pick_slot
 
 LOG = logging.getLogger(__name__)
 
 
 def sync_prolific_session_from_request():
-    if "PROLIFIC_PID" in request.args:
-        session["PROLIFIC_PID"] = request.args.get("PROLIFIC_PID")
-        session["PROLIFIC_STUDY_ID"] = request.args.get("STUDY_ID")
-        session["PROLIFIC_SESSION_ID"] = request.args.get("SESSION_ID")
-    else:
+    """Prolific ids of this entry into the session (channel.py). A request without them (a reload,
+    a direct link) clears them only when the session holds no participation yet, so a Prolific
+    participant who reloads the join link keeps the completion redirect."""
+    ids = channel.prolific_ids(request.args)
+    if ids is not None:
+        session["PROLIFIC_PID"] = ids["pid"]
+        session["PROLIFIC_STUDY_ID"] = ids["study_id"]
+        session["PROLIFIC_SESSION_ID"] = ids["session_id"]
+    elif not session.get("participation_id"):
         session.pop("PROLIFIC_PID", None)
         session.pop("PROLIFIC_STUDY_ID", None)
         session.pop("PROLIFIC_SESSION_ID", None)
+
+
+def _restore_channel_session(participation):
+    """channel, participant code and Prolific ids of ``participation`` into the session."""
+    extra = channel.extra_of(participation)
+    session["channel"] = channel.channel_of(participation)
+    if extra.get("participant_code"):
+        session["participant_code"] = extra["participant_code"]
+    else:
+        session.pop("participant_code", None)
+    if session["channel"] == channel.PROLIFIC and extra.get("PROLIFIC_PID"):
+        session["PROLIFIC_PID"] = extra["PROLIFIC_PID"]
+        session["PROLIFIC_STUDY_ID"] = extra.get("PROLIFIC_STUDY_ID")
+        session["PROLIFIC_SESSION_ID"] = extra.get("PROLIFIC_SESSION_ID")
+
+
+def prolific_participation(user_study_id, pid):
+    """The first participation of Prolific participant ``pid`` in the study, else None."""
+    if not pid:
+        return None
+    return (
+        Participation.query.filter(
+            Participation.user_study_id == user_study_id, Participation.participant_email == pid
+        )
+        .order_by(Participation.id.asc())
+        .first()
+    )
 
 
 def persist_approach_order_on_participation(raw_order, effective_names, model_names):
@@ -316,10 +348,22 @@ def phase_display_name(conf, phase_idx, fallback=None):
 
 
 def ensure_participation_for_guid(guid: str, get_lang):
+    """Create (or keep) the session's participation in study ``guid``.
+
+    Returns ``"ok"``, or for a Prolific PID that already has a participation in this study in another
+    session ``"already-completed"`` / ``"already-started"`` (one participation per PID; the caller shows
+    a page instead of the study)."""
     existing_id = session.get("participation_id")
     if existing_id and session.get("user_study_guid") == guid:
-        if Participation.query.filter(Participation.id == existing_id).first():
-            return
+        current = Participation.query.filter(Participation.id == existing_id).first()
+        pid = session.get("PROLIFIC_PID")
+        if current is not None and (not pid or current.participant_email == pid):
+            _restore_channel_session(current)
+            return "ok"
+        if current is not None:
+            # Another Prolific id in a browser that already holds a participation: treat it as a new entry.
+            print(f"[ensure_participation_for_guid] session holds participation {existing_id} of another PID")
+            current = None
         print(
             f"[ensure_participation_for_guid] Stale participation_id={existing_id} "
             "in session (row missing in DB); regenerating."
@@ -340,16 +384,29 @@ def ensure_participation_for_guid(guid: str, get_lang):
     if not user_study:
         raise ValueError(f"Unknown study guid: {guid}")
 
-    if "uuid" not in session:
-        session["uuid"] = secrets.token_urlsafe(16)
+    pid = session.get("PROLIFIC_PID")
+    earlier = prolific_participation(user_study.id, pid)
+    decision = channel.join_decision(earlier, session.get("participation_id"))
+    if decision == "resume":
+        _restore_channel_session(earlier)
+        return "ok"
+    if decision != "new":
+        LOG.info("Prolific join refused (%s) for an earlier participation %s", decision, earlier.id)
+        return decision
 
-    extra_data = {}
-    if "PROLIFIC_PID" in session:
-        extra_data["PROLIFIC_PID"] = session["PROLIFIC_PID"]
+    # A new participation gets a fresh uuid: the export code derives from it (hmac), so two
+    # participations of one browser never share a code.
+    session["uuid"] = secrets.token_urlsafe(16)
+
+    extra_data = {"channel": channel.PROLIFIC if pid else channel.DIRECT}
+    if pid:
+        extra_data["PROLIFIC_PID"] = pid
         extra_data["PROLIFIC_STUDY_ID"] = session.get("PROLIFIC_STUDY_ID")
         extra_data["PROLIFIC_SESSION_ID"] = session.get("PROLIFIC_SESSION_ID")
+    else:
+        extra_data["participant_code"] = channel.new_participant_code()
 
-    participant_email = session.get("PROLIFIC_PID") or ""
+    participant_email = pid or ""
     participation = Participation(
         participant_email=participant_email,
         user_study_id=user_study.id,
@@ -372,3 +429,7 @@ def ensure_participation_for_guid(guid: str, get_lang):
     session["user_study_id"] = user_study.id
     session["user_study_guid"] = guid
     session.pop("approach_order_logged", None)
+    for key in ("approach_order", "approach_labels", "assignment_slot"):
+        session.pop(key, None)
+    _restore_channel_session(participation)
+    return "ok"

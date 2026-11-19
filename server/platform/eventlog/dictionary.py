@@ -46,6 +46,14 @@ ENVELOPE = [
 ]
 
 
+PARTICIPANT_EXTRA = [
+    ("channel", "Entry path: `prolific` (the link carried a Prolific ID) or `direct` (own recruitment). Exploratory covariate."),
+    ("repeat_entry", "True when the same Prolific ID has an earlier participation in the study (exclusion 1 keeps the first)."),
+    ("block_s", "Seconds per block, from its first list to approach-complete."),
+    ("time_excluded", "True when the pre-registered time rule excludes the participant (total < 5 min or a block < 1 min)."),
+]
+
+
 def _cols(table) -> str:
     return ", ".join("`%s`" % c.name for c in table.columns)
 
@@ -65,9 +73,13 @@ def render() -> str:
     w("")
     w("## Privacy")
     w("")
-    w("* Participant identifiers (participation id, uuid, e-mail, Prolific ids) are replaced by")
-    w("  random codes at export time. The mapping is never written. The raw export (admin only,")
-    w("  `raw=1`) keeps identifiers and stays outside git.")
+    w("* Participant identifiers (participation id, uuid, e-mail, Prolific ids, the direct participant")
+    w("  code) are replaced by random codes at export time. The map code <-> Prolific ID is written only")
+    w("  on request (`export --id-map PATH`, refused inside a git work tree unless ignored), only to link")
+    w("  Prolific's demographic export. The raw export (admin only, `raw=1`) keeps identifiers and stays")
+    w("  outside git.")
+    w("* Test participants and withdrawn participations are left out of every file; the manifest's")
+    w("  `left_out` counts them.")
     w("* Fields marked **free text** may contain personal data typed by the participant (goal,")
     w("  text requests, comments, search queries). The anonymised export withholds them")
     w("  (`%s`) unless it is requested with `include_free_text` after a review." % export.WITHHELD)
@@ -79,10 +91,17 @@ def render() -> str:
     w("| File | Content |")
     w("|---|---|")
     w("| `events.csv`, `events.jsonl` | The complete ordered event log, one row per event. |")
-    w("| `participants.csv` | One row per participation: timings, order, labels, completeness. |")
+    w("| `participants.csv` | One row per participation: timings, order, labels, completeness, channel. |")
     for name, spec in sorted(export.registered_tables().items()):
         w("| `%s.csv` | Derived table `%s`. |" % (name, name))
     w("| `manifest.json` | Version, schema versions, columns, counts, policy. |")
+    w("")
+    w("## Participant columns (`participants.csv`, besides the timing and order columns)")
+    w("")
+    w("| Column | Meaning |")
+    w("|---|---|")
+    for col, doc in PARTICIPANT_EXTRA:
+        w("| `%s` | %s |" % (col, doc))
     w("")
     w("## Event log columns (`events.csv`)")
     w("")

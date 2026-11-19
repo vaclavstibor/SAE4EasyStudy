@@ -6,6 +6,7 @@ import html
 import os
 import re
 import secrets
+from urllib.parse import quote
 from pathlib import Path
 from typing import Optional
 
@@ -349,17 +350,20 @@ def finish():
     params["table_avg_rating"] = tr("finish_table_avg_rating")
     params["finish_user_study"] = tr("finish_finish_user_study")
 
-    prolific_code = conf.get("prolific_code")
-    if "PROLIFIC_PID" in flask.session:
+    prolific_code = (conf.get("prolific_code") or "").strip()
+    if flask.session.get("PROLIFIC_PID"):
         params["prolific_pid"] = flask.session["PROLIFIC_PID"]
         params["prolific_url"] = (
-            f"https://app.prolific.com/submissions/complete?cc={prolific_code}"
+            "https://app.prolific.com/submissions/complete?cc=" + quote(prolific_code, safe="")
             if prolific_code
             else None
         )
+        params["participant_code"] = None
     else:
         params["prolific_pid"] = None
         params["prolific_url"] = None
+        # Direct entry: the code the consent page named for a withdrawal request (steering plugin).
+        params["participant_code"] = flask.session.get("participant_code")
 
     auto_redirect_text = tr("finish_auto_redirect")
     if not auto_redirect_text or auto_redirect_text == "finish_auto_redirect":

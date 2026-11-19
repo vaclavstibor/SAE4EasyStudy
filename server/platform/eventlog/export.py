@@ -220,20 +220,89 @@ def _extra(participation: Participation) -> dict:
     return extra if isinstance(extra, dict) else {}
 
 
+def excluded_reason(participation: Participation) -> Optional[str]:
+    """'test' (a test participant) or 'withdrawn' (consent withdrawn): left out of every export and count."""
+    extra = _extra(participation)
+    if extra.get("withdrawn"):
+        return "withdrawn"
+    if extra.get("test"):
+        return "test"
+    return None
+
+
+def channel_of(participation: Participation) -> str:
+    extra = _extra(participation)
+    if extra.get("channel") in ("prolific", "direct"):
+        return extra["channel"]
+    return "prolific" if extra.get("PROLIFIC_PID") else "direct"
+
+
+def repeat_entries(parts: List[Participation]) -> Dict[int, bool]:
+    """participation id -> True when the same Prolific ID has an earlier participation in the study
+    (pre-registered exclusion 1 keeps the first). Direct entries cannot be matched: False."""
+    seen = set()
+    out = {}
+    for p in sorted(parts, key=lambda x: x.id):
+        pid = _extra(p).get("PROLIFIC_PID") if channel_of(p) == "prolific" else None
+        out[p.id] = bool(pid) and pid in seen
+        if pid:
+            seen.add(pid)
+    return out
+
+
+def check_outside_git(path: str) -> None:
+    """Refuse to write identifiers into a git work tree unless git ignores the path."""
+    import subprocess
+    from pathlib import Path
+
+    target = Path(path).resolve()
+    for parent in [target.parent, *target.parent.parents]:
+        if (parent / ".git").exists():
+            res = subprocess.run(
+                ["git", "-C", str(parent), "check-ignore", "-q", str(target)], capture_output=True
+            )
+            if res.returncode != 0:
+                raise ValueError(
+                    "%s is inside the git work tree %s and not ignored by git; write the ID map outside git"
+                    % (target, parent)
+                )
+            return
+
+
+ID_MAP_COLUMNS = [
+    "participant_code", "channel", "prolific_pid", "prolific_study_id", "prolific_session_id", "direct_code",
+]
+
+
 def build_export(
     guid: str,
     *,
     anonymise: bool = True,
     include_free_text: bool = False,
     code_key: Optional[str] = None,
+    id_map_path: Optional[str] = None,
 ) -> Dict[str, bytes]:
+    """The study's export as {filename: bytes}.
+
+    Test participants and withdrawn participations are left out (excluded_reason). With ``id_map_path``
+    (anonymised exports only) the map participant_code <-> Prolific ID / direct code of THIS export is
+    written to that file, which must be outside git (check_outside_git); it never enters the export."""
     study = UserStudy.query.filter(UserStudy.guid == guid).first()
     if study is None:
         raise LookupError("unknown study %r" % guid)
+    if id_map_path and not anonymise:
+        raise ValueError("an ID map only makes sense for an anonymised export")
+    if id_map_path:
+        check_outside_git(id_map_path)
     code_key = code_key if code_key is not None else os.environ.get("EXPORT_CODE_KEY")
     coder = _Coder(anonymise, code_key)
     redact = anonymise and not include_free_text
-    parts = Participation.query.filter(Participation.user_study_id == study.id).order_by(Participation.id).all()
+    all_parts = Participation.query.filter(Participation.user_study_id == study.id).order_by(Participation.id).all()
+    parts = [p for p in all_parts if excluded_reason(p) is None]
+    n_left_out = {
+        reason: sum(1 for p in all_parts if excluded_reason(p) == reason) for reason in ("test", "withdrawn")
+    }
+    repeats = repeat_entries(parts)
     by_id = {p.id: p for p in parts}
     codes = {p.id: coder.code(p) for p in parts}
     files: Dict[str, bytes] = {}
@@ -293,7 +362,7 @@ def build_export(
     p_cols = [
         "participant_code", "joined_at", "finished_at", "duration_s", "language", "age_group",
         "gender", "education", "ml_familiar", "order_slot", "approach_order", "approach_labels",
-        "complete", "missing", "n_events", "block_s", "time_excluded",
+        "complete", "missing", "n_events", "block_s", "time_excluded", "channel", "repeat_entry",
     ]
     if not anonymise:
         p_cols += ["participation_id", "uuid", "participant_email", "extra_data"]
@@ -318,6 +387,7 @@ def build_export(
             p.education, p.ml_familiar, extra.get("assignment_slot"), extra.get("approach_order"),
             extra.get("approach_labels"), chk.complete if chk else None, chk.missing if chk else None,
             n_events.get(codes[p.id], 0), block_list, time_excluded(dur, blocks, n_blocks),
+            channel_of(p), repeats.get(p.id, False),
         ]
         if not anonymise:
             row += [p.id, p.uuid, p.participant_email, p.extra_data]
@@ -328,7 +398,7 @@ def build_export(
     counts["participants"] = len(p_rows)
 
     # --- derived tables ----------------------------------------------------------------------
-    pids = select(Participation.id).where(Participation.user_study_id == study.id)
+    pids = list(by_id) or [-1]  # only the participations that are exported (no test, no withdrawn)
     for name, spec in sorted(_TABLES.items()):
         table = db.metadata.tables.get(name)
         if table is None:
@@ -370,12 +440,24 @@ def build_export(
         "event_schema_versions": {t.name: t.version for t in schema.all_types()},
         "event_counts_by_type": dict(sorted(type_counts.items())),
         "row_counts": counts,
+        "left_out": n_left_out,
         "columns": columns,
         "ordering": "events: sorted by participant_code, seq (seq = write order; use server_ts "
         "for time order, replayed=true marks events restored from the outbox)",
         "dictionary": "docs/data-dictionary.md",
     }
     files["manifest.json"] = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+    if id_map_path:
+        rows = []
+        for p in parts:
+            extra = _extra(p)
+            rows.append([
+                codes[p.id], channel_of(p), extra.get("PROLIFIC_PID"), extra.get("PROLIFIC_STUDY_ID"),
+                extra.get("PROLIFIC_SESSION_ID"), extra.get("participant_code"),
+            ])
+        rows.sort(key=lambda r: r[0])
+        with open(id_map_path, "wb") as fh:
+            fh.write(_csv_bytes(ID_MAP_COLUMNS, rows))
     return files
 
 

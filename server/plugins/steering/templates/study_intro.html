@@ -294,7 +294,7 @@
                     <h3>Informed consent</h3>
                     <p><strong>Please check the informed consent declaration and only continue with the study if you agree with it:</strong></p>
                     <ul>
-                        <li>I familiarized myself with the aim and targets of the research project and I do not mind to contribute on it (e.g., the research topic does not go against my beliefs etc.). I agree that authors of the project may utilize my (anonymous) responses and my demographic data while presenting research outcomes - e.g. in scientific papers. I do not require any further monetary compensation for my participation in the research beyond what has been offered via the Prolific.com service.</li>
+                        <li>I familiarized myself with the aim and targets of the research project and I do not mind to contribute on it (e.g., the research topic does not go against my beliefs etc.). I agree that authors of the project may utilize my (anonymous) responses and my demographic data while presenting research outcomes - e.g. in scientific papers. {{ consent_compensation }}</li>
                         <li>We (study authors) will never publish data that could breach your identity (we do not have such data anyway:-). We also neither share your contact details to third parties nor disclose it publicly. In the prospective paper, we would like to publish an anonymized dataset of user responses. The dataset should contain following information:
                             <ul>
                                 <li>randomly generated ID of the participant (i.e. UID = 468201)</li>
@@ -305,9 +305,12 @@
                         </li>
                         <li>In the released dataset, there will be no mapping between the ID of the user and their true identity (we do not have such data anyway).</li>
                         <li>You can stop your participation at any time (just close the browser window:-).</li>
-                        <li>You can always revert your consent to use your data - just write to us an email with your details (Prolific identifier, time when you started participation etc.).</li>
+                        <li>{{ consent_withdrawal }}</li>
                         <li>Any disputes (hopefully, none should arise:-) will be governed by the law and jurisdiction of Czech Republic.</li>
                     </ul>
+                    {% if participant_code %}
+                    <p class="participant-code-box" id="participant-code-box">Your participant code: <strong id="participant-code">{{ participant_code }}</strong></p>
+                    {% endif %}
                     <div class="consent-confirm">
                         <div class="consent-required-hint">Confirmation required before you can continue</div>
                         <br>

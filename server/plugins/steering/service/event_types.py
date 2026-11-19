@@ -16,6 +16,8 @@ register(
     [
         F("approach_order", "list", doc="Raw order of the approach indices for this participant."),
         F("effective_order", "list", doc="Approach names in the order they are shown."),
+        F("channel", "str", required=False,
+          doc="Entry path: 'prolific' (the link carried a Prolific ID) or 'direct' (own recruitment); exploratory covariate."),
     ],
     description="The study run was created (first server-side event of a participation).",
     group="flow",

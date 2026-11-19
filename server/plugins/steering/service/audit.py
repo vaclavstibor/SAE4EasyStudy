@@ -251,9 +251,15 @@ def ensure_study_run(
     )
     db.session.add(run)
     db.session.flush()
+    from .channel import channel_of
+
     _stage_event(
         "study-started",
-        {"approach_order": list(raw_order), "effective_order": list(effective_names)},
+        {
+            "approach_order": list(raw_order),
+            "effective_order": list(effective_names),
+            "channel": channel_of(participation),
+        },
         participation,
     )
     return run
