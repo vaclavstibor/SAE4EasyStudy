@@ -641,7 +641,8 @@ def test_parse_text_steering_no_match_returns_graceful_message(app_ctx, monkeypa
     assert body["status"] == "no-match"
     assert body["matched"] == 0
     assert body["adjustments"] == {}
-    assert "could not match" in body["message"].lower()
+    # app session 2026-11-19: the message names the text and says that nothing changed
+    assert "nothing found" in body["message"].lower() and "nothing changed" in body["message"].lower()
 
 
 # CSV export (FR-17) + admin authentication

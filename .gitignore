@@ -51,3 +51,6 @@ exports/
 study_*_raw_export*.zip
 *_raw.zip
 qa/*.log
+
+# simulated study (qa/simulate_study.py): test database, export, ID map; never in git
+qa/sim/

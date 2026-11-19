@@ -1,0 +1,209 @@
+"""Check a simulated study (qa/simulate_study.py) against its generator. Prints one PASS/FAIL line per criterion and
+exits 1 on any FAIL (app session 2026-11-19, step 6).
+
+    python qa/check_simulation.py [qa/sim]
+
+Criteria:
+ 1. the simulator ran every participant without an error;
+ 2. the admin counts equal the generator's: started, completed, by order, by channel (monitor and live status);
+ 3. the completeness check flags exactly the dropouts;
+ 4. the export holds no Prolific ID, session ID or direct code, and the ID map matches the generator;
+ 5. every event type has its expected count (from the generator's own action counts), nothing else is logged,
+    and the injected database error went to the outbox and was replayed (one replayed event, empty outbox);
+ 6. study/analysis on the export reproduces the generator: starts, duplicates, completers, dropout stages, and
+    for F1-F4 the exact number choosing S among the completers;
+ 7. every Prolific finisher was redirected with the study's completion code; every direct finisher saw their code.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import sys
+import zipfile
+from collections import Counter
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+THESIS = REPO.parent  # the thesis repository holds study/analysis
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(ok)
+    print("%s  %s%s" % ("PASS" if ok else "FAIL", name, ("  -- " + detail) if detail else ""), flush=True)
+
+
+def rows(blob):
+    return list(csv.DictReader(io.StringIO(blob.decode("utf-8"))))
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    sim = Path(argv[0] if argv else REPO / "qa" / "sim")
+    g = json.loads((sim / "generator.json").read_text(encoding="utf-8"))
+    monitor = json.loads((sim / "monitor.json").read_text(encoding="utf-8"))
+    status = json.loads((sim / "status.json").read_text(encoding="utf-8"))
+    completeness = json.loads((sim / "completeness.json").read_text(encoding="utf-8"))
+    files = {n: zipfile.ZipFile(sim / "export.zip").read(n) for n in zipfile.ZipFile(sim / "export.zip").namelist()}
+    id_map = rows((sim / "private" / "id_map.csv").read_bytes())
+    people = g["participants"]
+    res = [p["result"] for p in people if p.get("result")]
+    by_pid = {r["participation_id"]: r for r in res}
+    acts = Counter(g["actions"])
+    print("simulation: %d participants per channel, seed %s, fake recommender %s, %.0f s" % (
+        g["per_channel"], g["seed"], g["fake_recommender"], g["seconds"]))
+
+    # 1
+    check("1 every participant ran without an error", not g["errors"] and len(res) == len(people),
+          "; ".join("%s: %s" % (e["key"], e["error"]) for e in g["errors"][:5]))
+
+    # 2
+    started = len(res)
+    completed = sum(1 for r in res if r["completed"])
+    t = monitor["totals"]
+    check("2a admin: started and completed", (t["started"], t["completed"]) == (started, completed)
+          and (status["participations"], status["finished"]) == (started, completed),
+          "monitor %s/%s, live %s/%s, generator %s/%s" % (t["started"], t["completed"], status["participations"],
+                                                       status["finished"], started, completed))
+    model_ids = ["s", "t"]
+    want_order = Counter(" → ".join(model_ids[i] for i in r["approach_order"]) for r in res if r["approach_order"])
+    got_order = Counter()
+    got_channel = Counter()
+    for row in monitor["slots"]:
+        got_order[row["order"]] += row["total"]
+        got_channel[row["channel"]] += row["total"]
+    check("2b admin: by order", got_order == want_order and set(want_order) == {"s → t", "t → s"},
+          "monitor %s, generator %s" % (dict(got_order), dict(want_order)))
+    want_channel = Counter(r["channel"] for r in res)
+    check("2c admin: by channel", got_channel == want_channel, "monitor %s, generator %s" % (dict(got_channel), dict(want_channel)))
+    done_by_channel = Counter(r["channel"] for r in res if r["completed"])
+    got_done = Counter()
+    for row in monitor["slots"]:
+        got_done[row["channel"]] += row["completed"]
+    check("2d admin: completed by channel", got_done == done_by_channel, "%s vs %s" % (dict(got_done), dict(done_by_channel)))
+
+    # 3
+    flagged = {r["participation_id"] for r in completeness if not r["complete"]}
+    dropouts = {p["result"]["participation_id"] for p in people if p["dropout"] and p.get("result")}
+    check("3 completeness flags exactly the dropouts", flagged == dropouts,
+          "flagged %d, dropouts %d, extra %s, missed %s" % (len(flagged), len(dropouts), sorted(flagged - dropouts)[:5],
+                                                          sorted(dropouts - flagged)[:5]))
+
+    # 4
+    blob = b"".join(files.values())
+    secrets = [p["pid"] for p in people if p["pid"]] + [p["session_id"] for p in people if p["session_id"]]
+    secrets += [r["participant_code"] for r in res if r.get("participant_code")]
+    leaked = [s for s in secrets if s and s.encode() in blob]
+    check("4a export holds no Prolific ID, session ID or direct code", not leaked, "%d leaked" % len(leaked))
+    part_rows = {r["participant_code"]: r for r in rows(files["participants.csv"])}
+    ok_map, detail = True, []
+    map_by_pid = {r["prolific_pid"]: r for r in id_map if r["prolific_pid"]}
+    map_by_direct = {r["direct_code"]: r for r in id_map if r["direct_code"]}
+    for p in people:
+        r = p.get("result")
+        if not r:
+            continue
+        m = map_by_pid.get(p["pid"]) if p["channel"] == "prolific" else map_by_direct.get(r.get("participant_code"))
+        if m is None or m["participant_code"] not in part_rows:
+            ok_map = False
+            detail.append("%s: not in the map" % p["key"])
+            continue
+        row = part_rows[m["participant_code"]]
+        finished = bool((row.get("finished_at") or "").strip())
+        if row["channel"] != p["channel"] or finished != r["completed"] or (
+                p["channel"] == "prolific" and m["prolific_session_id"] != p["session_id"]):
+            ok_map = False
+            detail.append("%s: map row disagrees" % p["key"])
+    check("4b the ID map matches the generator (every participant, channel, completion, session id)",
+          ok_map and len(id_map) == len(res), "; ".join(detail[:5]) or "%d rows" % len(id_map))
+
+    # 5
+    events = rows(files["events.csv"])
+    got = Counter(e["type"] for e in events)
+    want = {
+        "study-started": acts["join"],
+        "approach-order-assigned": acts["join"],
+        "elicitation-completed": acts["elicitation"],
+        "approach-started": acts["block-start"],
+        "goal-text": acts["goal"],
+        "recommendations-shown": acts["steering-page"] + acts["adjust"],
+        "preferences-approved": acts["approve"],
+        "feature-adjustment": acts["adjust"],
+        "text-steering-parsed": acts["text-requests"],
+        "approach-complete": acts["next-phase"],
+        "approach-questionnaire": acts["block-questionnaire"],
+        "final-questionnaire": acts["final-questionnaire"],
+        "study-complete": acts["final-questionnaire"],
+        "completeness-checked": acts["final-questionnaire"],
+        "ui-event": acts["second-tab-ui-event"],
+    }
+    want = {k: v for k, v in want.items() if v}
+    diff = {k: (got.get(k, 0), v) for k, v in want.items() if got.get(k, 0) != v}
+    extra = {k: v for k, v in got.items() if k not in want}
+    check("5a every event type has its expected count", not diff and not extra,
+          "got vs want %s; unexpected %s" % (diff, extra))
+    no_match = sum(1 for e in events if e["type"] == "text-steering-parsed" and json.loads(e["payload"]).get("changed") is False)
+    check("5b requests that found nothing are logged as unchanged", no_match == acts["text-no-match"],
+          "%d vs %d" % (no_match, acts["text-no-match"]))
+    replayed = sum(1 for e in events if e["replayed"].lower() == "true")
+    dbe = g["db_error"]
+    check("5c the injected DB error went to the outbox and was replayed",
+          dbe["fired"] == 1 and dbe["outbox_backlog_before_replay"] >= 1 and dbe["replay"]["inserted"] >= 1
+          and replayed >= 1 and status["outbox_backlog"] == 0, "%s; replayed rows %d" % (dbe, replayed))
+    seq_ok = True
+    by_code = {}
+    for e in events:
+        by_code.setdefault(e["participant_code"], []).append(int(e["seq"]))
+    for seqs in by_code.values():
+        if sorted(seqs) != list(range(1, len(seqs) + 1)):
+            seq_ok = False
+    check("5d no lost writes: every participant's event sequence is gap-free (two tabs included)", seq_ok)
+
+    # 6
+    sys.path.insert(0, str(THESIS))
+    try:
+        from study.analysis import analyse, load
+    except ImportError as exc:
+        check("6 study/analysis is importable", False, str(exc))
+    else:
+        data = load.parse(files)
+        valid, completers, lines, counts = analyse.population(data["participants"], ("s", "t"), {})
+        finishers = [p for p in people if p["dropout"] is None]
+        check("6a analysis: starts, duplicates, completers",
+              (counts["starts"], counts["dups"], counts["completers"]) == (started, 0, len(finishers)),
+              "analysis %s, generator starts %d completers %d" % (counts, started, len(finishers)))
+        want_stage = Counter(g["stage_of_dropout"][p["dropout"]] for p in people if p["dropout"])
+        got_stage = Counter(analyse.dropout_stage(p) for p in data["participants"] if not p.finished)
+        check("6b analysis: dropout by stage", got_stage == want_stage, "%s vs %s" % (dict(got_stage), dict(want_stage)))
+        rows6 = analyse.make_rows(completers)
+        res6 = analyse.confirmatory(rows6)
+        k1 = sum(1 for r in rows6 if r["forced"]["f1_preference"] == "s")
+        got_k = {f: v["k"] for f, v in res6.items()}
+        got_k["f1_preference"] = k1
+        want_k = {f: sum(1 for p in finishers if p["choose_s"][f]) for f in g["shares"]}
+        check("6c analysis: exact S counts per forced choice (all completers)", got_k == want_k,
+              "analysis %s, generator %s (n = %d)" % (got_k, want_k, len(rows6)))
+        shares = {f: round(want_k[f] / len(finishers), 3) for f in want_k}
+        check("6d generator shares are the planned ones", all(abs(shares[f] - g["shares"][f]) <= 0.5 / len(finishers) + 1e-9
+                                                              for f in shares), str(shares))
+        print("INFO  valid participants in the primary population: %d (the time rule excludes simulated participants: "
+              "they finish in seconds)" % counts["valid"])
+
+    # 7
+    pro = [r for r in res if r["completed"] and r["channel"] == "prolific"]
+    direct = [r for r in res if r["completed"] and r["channel"] == "direct"]
+    check("7a the Prolific redirect carries the completion code", pro and all(r.get("finish_redirect") for r in pro),
+          "%d of %d" % (sum(1 for r in pro if r.get("finish_redirect")), len(pro)))
+    check("7b direct finishers see their participant code and no Prolific redirect",
+          direct and all(r.get("finish_shows_code") and not r.get("finish_redirect") for r in direct),
+          "%d of %d" % (sum(1 for r in direct if r.get("finish_shows_code")), len(direct)))
+
+    n_fail = results.count(False)
+    print("SIMULATION CHECK: %s (%d of %d criteria passed)" % ("PASS" if not n_fail else "FAIL", len(results) - n_fail, len(results)))
+    return 1 if n_fail else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -375,6 +375,8 @@ class Walkthrough:
 
             with self.step("create study"):
                 conf = json.loads(Path(self.args.config).read_text(encoding="utf-8"))
+                if self.args.prolific_code:
+                    conf["prolific_code"] = self.args.prolific_code
                 before = {
                     s["id"] for s in page.request.get(self.url("/existing-user-studies")).json()
                 }
@@ -416,6 +418,8 @@ class Walkthrough:
     # ------------------------------------------------------------- participant
 
     def participate(self, browser, join_url):
+        if self.args.prolific_pid:  # the Prolific entry path: the ids Prolific appends to the study URL
+            join_url += "&PROLIFIC_PID=%s&STUDY_ID=walkstudy&SESSION_ID=walksession" % self.args.prolific_pid
         context = browser.new_context(viewport=DRIVE_VIEWPORT)
         page = context.new_page()
         page.set_default_timeout(self.args.action_timeout * 1000)
@@ -498,6 +502,15 @@ class Walkthrough:
                 with self.step("finish"):
                     self.settle(page)
                     self.shoot(page, "finish")
+                    html = page.content()
+                    if self.args.prolific_pid:
+                        want = "submissions/complete?cc=%s" % (self.args.prolific_code or "")
+                        if not self.args.prolific_code or want not in html:
+                            self.issue("the final page does not redirect to Prolific with the completion code", want)
+                    elif page.locator("#participant-code").count() != 1:
+                        self.issue("the final page does not show the direct participant code")
+                    self.api("finish", None, {"prolific": bool(self.args.prolific_pid),
+                                              "code_shown": page.locator("#participant-code").count()})
                 return
             else:
                 self.step_name = "walk"
@@ -572,25 +585,39 @@ class Walkthrough:
             self.approve(page)
 
         has_text = page.locator("#text-input").count() > 0
-        if has_text:
+        # the text bridge (study T) has no slider grid at all (preregistration section 3)
+        bridge = has_text and page.locator("#sliders-container").count() == 0
+        if has_text and page.locator("#text-suggestions").count():
             with self.step(f"{label} suggestions"):
                 self.suggestions(page, label)
 
         read_only = page.locator("#slider-readonly-note").count() > 0
-        self.check_mode_surface(page, label, has_text, read_only)
+        self.check_mode_surface(page, label, has_text, read_only, bridge)
+        with self.step(f"{label} shared features"):
+            self.check_shared_features(page, label)
 
         with self.step(f"{label} sliders"):
-            if read_only:
+            if bridge:
+                self.api("slider grid", None, {"sliders": page.locator("input.slider-control").count()})
+                if page.locator("input.slider-control").count():
+                    self.issue("the text-bridge block shows sliders")
+            elif read_only:
                 self.check_read_only_sliders(page, label)
             else:
                 self.move_sliders(page, label)
+                self.check_undo_slider(page, label)
 
         if has_text:
             with self.step(f"{label} text request"):
                 first = self.text_request(page, label, TEXT_REQUEST, read_only)
-                if read_only:
-                    # a second request in the same iteration replaces the first (A-18)
-                    self.text_request(page, label, TEXT_REQUEST_2, read_only, previous=first, shot="text2")
+                if read_only or bridge:
+                    # a second request in the same iteration replaces the first (A-18); Enter applies it
+                    self.text_request(page, label, TEXT_REQUEST_2, read_only, previous=first, shot="text2",
+                                      via_enter=True)
+                if bridge:
+                    self.check_request_in_force(page, label, TEXT_REQUEST_2)
+                    self.check_nothing_found(page, label)
+                    self.check_undo_and_remove_request(page, label)
 
         with self.step(f"{label} get recommendations"):
             if self.apply(page):
@@ -721,12 +748,21 @@ class Walkthrough:
         self.api("sliders (DOM)", None, moved)
         self.shoot(page, f"{label}_it1_sliders")
 
-    def check_mode_surface(self, page, label, has_text, read_only):
-        """The step instructions and controls match the mode (A-37, A-8)."""
+    def check_mode_surface(self, page, label, has_text, read_only, bridge=False):
+        """The step instructions and controls match the mode (A-37, A-8; the text bridge: bars, no sliders)."""
         with self.step(f"{label} mode surface"):
             text = page.inner_text(".steering-instructions").lower()
             has_search = page.locator("#feature-search-input").count() > 0
-            if read_only:
+            if bridge:
+                if "slider" in text or "double-click" in text or "search" in text:
+                    self.issue("text-bridge instructions mention sliders, double-click or search", text[:160])
+                if "bars" not in text:
+                    self.issue("text-bridge instructions do not say what the bars show", text[:160])
+                if has_search:
+                    self.issue("the text-bridge block shows the concept search")
+                if page.locator("#text-steering-example").count() != 1:
+                    self.issue("the static example line is missing")
+            elif read_only:
                 if "double-click" in text or "search" in text:
                     self.issue("text-only instructions mention double-click or search", text[:120])
                 if has_search:
@@ -738,6 +774,69 @@ class Walkthrough:
                 self.issue("slider instructions do not mention double-click", text[:120])
             if not read_only and page.locator("#sliders-container").count() and not has_search:
                 self.issue("the concept search is missing next to the sliders")
+
+    def check_shared_features(self, page, label):
+        """The same in both conditions: goal reminder, undo, reset (app session 2026-11-19)."""
+        found = {sel: page.locator(sel).count() for sel in ("#goal-reminder", "#undo-btn", "#reset-all-btn")}
+        self.api("shared features", None, found)
+        for sel, n in found.items():
+            if n != 1:
+                self.issue(f"{sel} missing on the {label} page")
+        if page.locator("#undo-btn").count() and not page.locator("#undo-btn").is_disabled():
+            self.issue("undo is enabled before any change")
+
+    def check_undo_slider(self, page, label):
+        """Undo returns the last moved slider to its value before the move."""
+        moved = page.evaluate("() => controlHistory.length ? controlHistory[controlHistory.length - 1] : null")
+        if not moved:
+            self.issue("a slider move left nothing to undo")
+            return
+        n = page.evaluate("() => controlHistory.length")
+        page.click("#undo-btn")
+        page.wait_for_function("(n) => controlHistory.length < n", arg=n)
+        now = page.evaluate("(fid) => featureAdjustments[fid]", moved["id"])
+        if abs(float(now or 0) - float(moved["before"])) > 1e-9:
+            self.issue(f"undo left slider {moved['id']} at {now}, expected {moved['before']}")
+        self.api("undo slider", None, {"change": moved, "after_undo": now})
+        self.shoot(page, f"{label}_it1_undo")
+
+    def check_request_in_force(self, page, label, expected):
+        chip = page.inner_text("#text-requests-list").strip() if page.locator("#text-requests-list").count() else ""
+        if expected not in chip:
+            self.issue("the request in force is not the latest request", f"{chip!r} vs {expected!r}")
+        self.api("request in force", None, {"shown": chip})
+
+    def check_nothing_found(self, page, label):
+        """A request with no clause says so and changes nothing."""
+        before = page.inner_text("#text-requests-list").strip()
+        page.fill("#text-input", "please")
+        with page.expect_response(lambda r: "/parse-text-steering" in r.url, timeout=self.slow_ms) as info:
+            page.press("#text-input", "Enter")
+        self.text_requests += 1
+        data = safe_json(info.value)
+        page.wait_for_function("() => document.getElementById('text-steering-no-match')?.style.display === ''")
+        message = page.inner_text("#text-steering-no-match").strip()
+        after = page.inner_text("#text-requests-list").strip()
+        if data.get("status") != "no-match" or "Nothing found" not in message:
+            self.issue("a request with no clause did not say 'Nothing found'", message)
+        if after != before:
+            self.issue("a request that found nothing changed the request in force", f"{before!r} -> {after!r}")
+        self.api("nothing found", None, {"message": message, "in_force": after})
+        self.shoot(page, f"{label}_it1_nothing_found")
+
+    def check_undo_and_remove_request(self, page, label):
+        """Undo brings back the previous request; the x removes the request in force; then the latest is applied again."""
+        with page.expect_response(lambda r: "/parse-text-steering" in r.url, timeout=self.slow_ms):
+            page.click("#undo-btn")
+        self.text_requests += 1
+        self.check_request_in_force(page, label, TEXT_REQUEST)
+        with page.expect_response(lambda r: "/clear-text-steering" in r.url, timeout=self.slow_ms):
+            page.click("#text-requests-list .text-request-remove")
+        if page.locator("#text-requests").is_visible():
+            self.issue("the request is still shown after its x")
+        self.shoot(page, f"{label}_it1_request_removed")
+        self.text_request(page, label, TEXT_REQUEST_2, False, shot="text3", via_enter=True)
+        self.check_request_in_force(page, label, TEXT_REQUEST_2)
 
     def check_read_only_sliders(self, page, label):
         """Every slider of the text-only block is disabled and styled read-only."""
@@ -806,14 +905,18 @@ class Walkthrough:
                                            "read_only": read_only, "replaced": bool(previous)})
         return server
 
-    def text_request(self, page, label, request_text=None, read_only=False, previous=None, shot="text_evidence"):
+    def text_request(self, page, label, request_text=None, read_only=False, previous=None, shot="text_evidence",
+                     via_enter=False):
         request_text = request_text or TEXT_REQUEST
         self.text_requests += 1
         page.fill("#text-input", request_text)
         with page.expect_response(
             lambda r: "/parse-text-steering" in r.url, timeout=self.slow_ms
         ) as info:
-            page.click("#parse-text-btn")
+            if via_enter:
+                page.press("#text-input", "Enter")
+            else:
+                page.click("#parse-text-btn")
         data = safe_json(info.value)
         self.api(
             "parse-text-steering",
@@ -1063,6 +1166,8 @@ def main():
         help="App root (default: $QA_BASE_URL or http://localhost:5055)",
     )
     parser.add_argument("--join-url", help="Study join link; omit to create a study")
+    parser.add_argument("--prolific-pid", help="Join as a Prolific participant with this PROLIFIC_PID (24 hex)")
+    parser.add_argument("--prolific-code", help="Completion code written into the created study (Prolific path)")
     parser.add_argument(
         "--config",
         default=str(DEFAULT_CONFIG),
