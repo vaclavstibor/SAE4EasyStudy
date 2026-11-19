@@ -531,6 +531,8 @@ def record_text_steering(
     iteration: int,
     composition_mode: str = "replace",
     implicit: bool = False,
+    trigger: Optional[str] = None,
+    changed: Optional[bool] = None,
 ) -> SaeTextSteeringQuery:
     if not query:
         raise AuditContractError("Text steering query is required")
@@ -553,6 +555,8 @@ def record_text_steering(
             "text_evidence": resolved.metadata.get("text_evidence"),
             "text_centroid": resolved.metadata.get("text_centroid"),
             "text_bridge": resolved.metadata.get("text_bridge"),
+            **({"trigger": trigger} if trigger else {}),
+            **({"changed": bool(changed)} if changed is not None else {}),
         },
         event_payload={
             "query": query,
@@ -563,6 +567,8 @@ def record_text_steering(
             "text_evidence": resolved.metadata.get("text_evidence"),
             "text_centroid": resolved.metadata.get("text_centroid"),
             "text_bridge": resolved.metadata.get("text_bridge"),
+            **({"trigger": trigger} if trigger else {}),
+            **({"changed": bool(changed)} if changed is not None else {}),
             "features": [
                 {
                     "id": row.get("id"),

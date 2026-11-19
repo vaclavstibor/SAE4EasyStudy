@@ -115,6 +115,10 @@ register(
         F("cluster_adjustments", "dict", doc="Parsed adjustment per concept (values acting)."),
         F("composition_mode", "str"),
         F("implicit", "bool", doc="True when applied by Get Recommendations, not by the apply click."),
+        F("trigger", "str", required=False,
+          doc="How the request was applied: button, enter, undo (re-applying the previous request) or get-recommendations."),
+        F("changed", "bool", required=False,
+          doc="False when nothing was found (no clause left after parsing): the request in force stays as it was."),
         F("text_evidence", "any", required=False, doc="The text map that grounded the match."),
         F(
             "text_centroid",

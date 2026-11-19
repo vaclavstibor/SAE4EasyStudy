@@ -457,7 +457,7 @@ def test_the_study_config_t_condition_is_the_frozen_text_bridge(monkeypatch):
     conf = normalize_study_config(json.loads(path.read_text(encoding="utf-8")))
     t = [m for m in conf["models"] if m["id"] == "t"][0]
     tbk = t["text_bridge"]
-    assert t["text_evidence"] == "text-bridge" and t["enabled_modalities"] == ["text"]
+    assert t["text_evidence"] == "text-bridge" and t["enabled_modalities"] == ["text", "reset"]
     assert (tbk["form"], tbk["k"], tbk["nonneg"], tbk["dictionary"], tbk["top_n"]) == ("kernel", 20, False, "decoder", 5)
     assert tbk["beta"] is None and tbk["step_norm"] is None
 

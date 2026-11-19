@@ -277,6 +277,8 @@ A text request was parsed into concept adjustments.
 | `cluster_adjustments` | dict | yes |  | Parsed adjustment per concept (values acting). |
 | `composition_mode` | str | yes |  |  |
 | `implicit` | bool | yes |  | True when applied by Get Recommendations, not by the apply click. |
+| `trigger` | str | no |  | How the request was applied: button, enter, undo (re-applying the previous request) or get-recommendations. |
+| `changed` | bool | no |  | False when nothing was found (no clause left after parsing): the request in force stays as it was. |
 | `text_evidence` | any | no |  | The text map that grounded the match. |
 | `text_centroid` | any | no |  | Design A (text-centroid) only: source, k, weights, whether the read-back values act (snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids. |
 | `text_bridge` | any | no |  | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, conditional_pool (exploratory switch, off in the study), per clause the query, sign, residual, code (atom id, label, coefficient) and pool ('all', or 'clause 1' when it attended within the first clause's pool), the relative residual (the part of the request vector the code cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), and the latency in ms of embedding, bridge and OMP. |

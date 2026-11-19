@@ -588,6 +588,17 @@
             margin-top: 14px;
             padding-top: 4px;
         }
+        /* Goal reminder, request in force, control bar (both conditions; app session 2026-11-19) */
+        .goal-reminder { margin: 6px 0 0; font-size: 0.95em; color: #475569; }
+        .text-requests { margin: 4px 0 8px; font-size: 0.9em; color: #334155; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .text-requests-label { font-weight: 600; }
+        .text-requests-note { color: #64748b; font-size: 0.9em; }
+        .text-request-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc; }
+        .text-request-remove { border: 0; background: transparent; font-size: 1.1em; line-height: 1; padding: 0 6px; cursor: pointer; color: #475569; }
+        .text-request-remove:hover, .text-request-remove:focus-visible { color: #b91c1c; }
+        .text-steering-example { font-size: 0.85em; color: #64748b; margin-top: 4px; }
+        .control-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
+        body.is-busy .action-buttons .btn, body.is-busy .control-bar .btn, body.is-busy #parse-text-btn { pointer-events: none; opacity: 0.6; }
         /* Action Buttons */
         .action-buttons {
             display: flex;
@@ -996,6 +1007,9 @@
                     Iteration <span id="current-iteration">{{ iteration }}</span> of {{ max_iterations }}
                 {% endif %}
             </span>
+            {% if block_goal %}
+            <p class="goal-reminder" id="goal-reminder">Your goal: <em>{{ block_goal }}</em></p>
+            {% endif %}
         </div>
         
         <!-- Recommendations Section -->
@@ -1108,6 +1122,12 @@
             <p class="steering-instructions">
                 This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.
             </p>
+            {% elif steering_mode == 'text' and text_bridge_mode %}
+            <p class="steering-instructions" id="steering-instructions-text">
+                Describe in the box below what you want more or less of in your next recommendations, then apply it.
+                The bars under the box show what your text changed. To change it, rephrase your request and apply it
+                again. Then click Get Recommendations.
+            </p>
             {% elif steering_mode == 'text' %}
             <p class="steering-instructions" id="steering-instructions-text">
                 Describe in the box below what you want more or less of in your next recommendations, then apply it.
@@ -1126,22 +1146,20 @@
             {% if 'text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both' %}
             <div class="text-steering">
                 <div class="text-steering-label">Describe what you want</div>
-                {% if previous_text_query %}
-                <div class="text-steering-prev-query" id="previous-text-query"
-                     style="margin: 4px 0 6px; padding: 6px 8px; background: #f1f5f9; border-radius: 6px; font-size: 0.85em; color: #475569;">
-                    <strong>You said before:</strong> <em>"{{ previous_text_query }}"</em>
-                    <span class="text-muted" style="font-size: 0.9em;">
-                        ({% if text_steering_composition_mode == 'replace' %}your next prompt replaces the previous one{% elif text_steering_composition_mode == 'add' %}your next prompt is added on top{% else %}only matches present in both prompts are kept{% endif %})
-                    </span>
+                <div class="text-requests" id="text-requests" aria-live="polite"
+                     {% if not previous_text_query %}style="display:none"{% endif %}>
+                    <span class="text-requests-label">Your request in force:</span>
+                    <span id="text-requests-list">{% if previous_text_query %}<span class="text-request-chip">“{{ previous_text_query }}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>{% endif %}</span>
+                    <span class="text-requests-note">A new request replaces it.</span>
                 </div>
-                {% endif %}
                 <textarea id="text-input" rows="2"
                           maxlength="{{ text_steering_max_chars|default(200) }}"
-                          placeholder="e.g., I like Marvel Universe movies, more action movies, less romance..."></textarea>
+                          placeholder="Type what you want more or less of"></textarea>
                 <div class="text-steering-hint">
                     Natural language steering: describe your preferences and we'll adjust the features automatically.
                     <span id="text-input-counter" class="text-muted">(0 / {{ text_steering_max_chars|default(200) }})</span>
                 </div>
+                <div class="text-steering-example" id="text-steering-example">Example: more dark comedies, less romance. Press Enter to apply.</div>
                 {% if text_suggestions_enabled %}
                 <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
                 {% endif %}
@@ -1154,18 +1172,11 @@
             {% endif %}
 
             <!-- Feature Sliders -->
-            {% if steering_mode != 'none' %}
+            {% if steering_mode != 'none' and not (steering_mode == 'text' and text_bridge_mode) %}
             {% set read_only_sliders = (steering_mode == 'text') %}
             <div class="sliders-section" id="sliders-section">
                 {% if read_only_sliders %}
                 <div class="slider-readonly-note" id="slider-readonly-note">Set by your text; rephrase to change.</div>
-                {% endif %}
-                {% if 'reset' in enabled_modalities %}
-                <div class="d-flex flex-wrap gap-2 mb-3">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" id="reset-all-btn">
-                        Reset all controls
-                    </button>
-                </div>
                 {% endif %}
                 <div class="sliders-grid" id="sliders-container">
                     {% for feature in features %}
@@ -1227,6 +1238,16 @@
             </div>
             {% endif %}
             
+            <!-- Undo and reset: the same bar in every condition; only the control above differs -->
+            {% if steering_mode != 'none' %}
+            <div class="control-bar" id="control-bar">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="undo-btn" disabled>Undo last change</button>
+                {% if 'reset' in enabled_modalities %}
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="reset-all-btn">Reset all controls</button>
+                {% endif %}
+            </div>
+            {% endif %}
+
             <!-- Action Buttons -->
             <div class="action-buttons">
                 <button class="btn btn-primary btn-lg" id="apply-btn">
@@ -1285,13 +1306,19 @@
             autosave: '{{ url_for("sae_steering.autosave") }}',
             parseTextSteering: '{{ url_for("sae_steering.parse_text_steering") }}',
             steeringSuggestions: '{{ url_for("sae_steering.steering_suggestions") }}',
-            resetSteering: '{{ url_for("sae_steering.reset_steering") }}'
+            resetSteering: '{{ url_for("sae_steering.reset_steering") }}',
+            clearTextSteering: '{{ url_for("sae_steering.clear_text_steering") }}'
         };
         const TEXT_STEERING_MAX_CHARS = {{ text_steering_max_chars|default(200) }};
         const TEXT_STEERING_COMPOSITION_MODE = '{{ text_steering_composition_mode|default("replace") }}';
 
         const featureAdjustments = {};
         const sentAdjustments = {};   // tracks what was already sent to backend
+        // Undo (both conditions): this round's control changes, newest last; emptied by Get Recommendations.
+        const controlHistory = [];
+        const sliderCommitted = {};   // per slider: its value after the last completed move
+        let requestInForce = {{ previous_text_query|default('')|tojson }};  // the text request acting now
+        let busy = false;             // a request is in flight: buttons do nothing (no double submits)
         let currentIteration = {{ iteration|default(1) }};
         document.addEventListener('DOMContentLoaded', () => {
             if (window.StudyEventLog) window.StudyEventLog.setContext({ iteration: currentIteration });
@@ -1511,6 +1538,8 @@
                     return;
                 }
                 slider.dataset.bound = '1';
+                if (!(featureId in sliderCommitted)) sliderCommitted[featureId] = featureAdjustments[featureId] || 0;
+                slider.addEventListener('change', () => recordSliderChange(featureId));
                 slider.value = sliderRawFromAdjustment(featureAdjustments[featureId] || 0);
                 slider.addEventListener('input', (e) => {
                     const rawValue = parseFloat(e.target.value);
@@ -1532,6 +1561,7 @@
                     const nextValue = Math.abs((featureAdjustments[featureId] || 0) - targetValue) < 0.001 ? 0 : targetValue;
                     featureAdjustments[featureId] = nextValue;
                     syncSlider(featureId, nextValue);
+                    recordSliderChange(featureId);
                 });
             });
 
@@ -1542,6 +1572,7 @@
                     card.addEventListener('dblclick', () => {
                         syncSlider(featureId, 0);
                         featureAdjustments[featureId] = 0;
+                        recordSliderChange(featureId);
                         showToast('Feature was reset to zero.');
                     });
                 }
@@ -1718,6 +1749,106 @@
         }
 
         // Text typed but not applied yet (A-19). Pure; unit-tested in tests/plugins/steering.
+        // ---- Undo, the request in force, the busy guard (both conditions; app session 2026-11-19) ----
+        function sliderChange(committed, featureId, value) {
+            const before = committed[featureId] ?? 0;
+            const after = value || 0;
+            if (Math.abs(after - before) < 1e-9) return null;
+            committed[featureId] = after;
+            return { kind: 'slider', id: featureId, before, after };
+        }
+
+        function textChange(before, after) {
+            return (before || '') === (after || '') ? null : { kind: 'text', before: before || '', after: after || '' };
+        }
+
+        function refreshUndoButton() {
+            const button = document.getElementById('undo-btn');
+            if (button) button.disabled = controlHistory.length === 0;
+        }
+
+        function pushControlChange(change) {
+            if (!change) return;
+            controlHistory.push(change);
+            refreshUndoButton();
+        }
+
+        function recordSliderChange(featureId) {
+            const change = sliderChange(sliderCommitted, featureId, featureAdjustments[featureId]);
+            if (!change) return;
+            pushControlChange(change);
+            logUiEvent('ui-event', { action: 'slider-change', source: 'slider', feature_id: featureId,
+                before: change.before, after: change.after });
+        }
+
+        function escapeText(value) {
+            return String(value).replace(/[&<>"']/g, ch => (
+                { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        }
+
+        function renderRequestsInForce() {
+            const box = document.getElementById('text-requests');
+            const list = document.getElementById('text-requests-list');
+            if (!box || !list) return;
+            box.style.display = requestInForce ? '' : 'none';
+            list.innerHTML = requestInForce
+                ? `<span class="text-request-chip">“${escapeText(requestInForce)}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>`
+                : '';
+        }
+
+        async function runBusy(fn) {
+            if (busy) return false;
+            busy = true;
+            document.body.classList.add('is-busy');
+            try {
+                return await fn();
+            } finally {
+                busy = false;
+                document.body.classList.remove('is-busy');
+            }
+        }
+
+        // Remove the request in force (its x, or an undo back to no request); the selections stay.
+        async function removeRequestInForce(trigger = 'remove', record = true) {
+            const before = requestInForce;
+            if (!before) return true;
+            const response = await fetch(ROUTES.clearTextSteering, {
+                method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS,
+                body: JSON.stringify({ trigger })
+            });
+            if (!response.ok) {
+                showToast('Could not remove the request. Please try again.');
+                return false;
+            }
+            requestInForce = '';
+            appliedTextQuery = '';
+            if (record) pushControlChange(textChange(before, ''));
+            const container = document.getElementById('detected-tags-container');
+            if (container) container.innerHTML = '';
+            renderRequestsInForce();
+            showToast(trigger === 'undo' ? 'Your last change was undone.' : 'The request was removed.');
+            return true;
+        }
+
+        async function undoLastChange() {
+            const change = controlHistory.pop();
+            refreshUndoButton();
+            if (!change) return false;
+            logUiEvent('ui-event', { action: 'undo', source: change.kind, before: change.before, after: change.after,
+                feature_id: change.id || null });
+            if (change.kind === 'slider') {
+                featureAdjustments[change.id] = change.before;
+                sliderCommitted[change.id] = change.before;
+                syncSlider(change.id, change.before);
+                showToast('Your last change was undone.');
+                return true;
+            }
+            if (change.before) {
+                return applyTextSteering({ query: change.before, trigger: 'undo', record: false });
+            }
+            return removeRequestInForce('undo', false);
+        }
+
         let appliedTextQuery = '';   // the text last parsed by the server
         let textSetValues = {};      // {featureId: value} the text set and that still act
         function pendingTextToApply(inputValue, appliedQuery) {
@@ -1730,10 +1861,12 @@
         // triggered by "Get Recommendations" instead of "Apply Text Preferences".
         async function applyTextSteering(options = {}) {
             const implicit = !!(options && options.implicit === true);
+            const trigger = (options && options.trigger) || (implicit ? 'get-recommendations' : 'button');
+            const record = !(options && options.record === false);
             const input = document.getElementById('text-input');
             const container = document.getElementById('detected-tags-container');
             const noMatchBox = document.getElementById('text-steering-no-match');
-            const query = (input?.value || '').trim();
+            const query = String((options && typeof options.query === 'string') ? options.query : (input?.value || '')).trim();
             if (noMatchBox) noMatchBox.style.display = 'none';
             if (!query) {
                 showToast('Enter a text prompt first.');
@@ -1748,11 +1881,20 @@
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: JSON_CSRF_HEADERS,
-                    body: JSON.stringify({ query, implicit })
+                    body: JSON.stringify({ query, implicit, trigger })
                 });
                 const data = await response.json();
                 if (!response.ok) {
                     throw new Error(data.message || `HTTP ${response.status}`);
+                }
+                if (data.status === 'no-match') {
+                    // Nothing found: nothing changed (the request in force and its bars stay).
+                    appliedTextQuery = query;
+                    if (noMatchBox) {
+                        noMatchBox.textContent = data.message || `Nothing found for “${query}”, so nothing changed.`;
+                        noMatchBox.style.display = '';
+                    }
+                    return false;
                 }
                 // A-18: the new request replaces what the previous one set (the server composes
                 // by the study's mode; "replace" returns this request's values only).
@@ -1828,15 +1970,10 @@
                     `).join('') + evidence + bridgeBars;
                 }
                 appliedTextQuery = query;
-                if (data.status === 'no-match') {
-                    if (noMatchBox) {
-                        noMatchBox.textContent = data.message || 'We could not match your text to any feature.';
-                        noMatchBox.style.display = '';
-                    }
-                    showToast('No concepts matched - try different wording.');
-                    return false;
-                }
-                showToast('Text preferences converted to feature adjustments.');
+                if (record) pushControlChange(textChange(requestInForce, query));
+                requestInForce = query;
+                renderRequestsInForce();
+                showToast(trigger === 'undo' ? 'Your last change was undone.' : 'Your request was applied.');
                 return true;
             } catch (error) {
                 console.error(error);
@@ -1847,6 +1984,12 @@
 
         async function resetAllControls() {
             textSetValues = {};
+            requestInForce = '';
+            appliedTextQuery = '';
+            controlHistory.length = 0;
+            Object.keys(sliderCommitted).forEach(fid => { sliderCommitted[fid] = 0; });
+            refreshUndoButton();
+            renderRequestsInForce();
             Object.keys(featureAdjustments).forEach(featureId => {
                 featureAdjustments[featureId] = 0;
                 sentAdjustments[featureId] = 0;
@@ -1993,6 +2136,8 @@
 
                 if (data.status === 'success') {
                     commitSentSnapshot(sentAdjustments, sentSnapshot);
+                    controlHistory.length = 0;  // undo works within a round
+                    refreshUndoButton();
 
                     recordActivity();
 
@@ -2079,10 +2224,24 @@
             }
         }
 
-        document.getElementById('apply-btn').addEventListener('click', fetchAndRender);
+        document.getElementById('apply-btn').addEventListener('click', () => runBusy(fetchAndRender));
         document.getElementById('approve-preferences-btn')?.addEventListener('click', approvePreferences);
-        document.getElementById('parse-text-btn')?.addEventListener('click', applyTextSteering);
-        document.getElementById('reset-all-btn')?.addEventListener('click', resetAllControls);
+        document.getElementById('parse-text-btn')?.addEventListener('click', () => runBusy(() => applyTextSteering({ trigger: 'button' })));
+        document.getElementById('reset-all-btn')?.addEventListener('click', () => runBusy(resetAllControls));
+        document.getElementById('undo-btn')?.addEventListener('click', () => runBusy(undoLastChange));
+        document.getElementById('text-requests')?.addEventListener('click', event => {
+            if (event.target && event.target.dataset && event.target.dataset.removeRequest) {
+                logUiEvent('ui-event', { action: 'remove-request', source: 'text' });
+                runBusy(() => removeRequestInForce('remove', true));
+            }
+        });
+        // Enter applies the request (Shift+Enter is a new line); the box keeps its length limit.
+        document.getElementById('text-input')?.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+                event.preventDefault();
+                runBusy(() => applyTextSteering({ trigger: 'enter' }));
+            }
+        });
         (() => {
             const textInput = document.getElementById('text-input');
             const counter = document.getElementById('text-input-counter');

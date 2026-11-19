@@ -38,7 +38,7 @@ from ..study_config import (
     model_page_control,
     normalize_study_config,
 )
-from . import audit
+from . import audit, goals
 from .participation import get_effective_models, phase_display_name
 
 
@@ -381,8 +381,14 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
             text_cfg.get("max_query_chars") or TEXT_STEERING_MAX_QUERY_CHARS
         ),
         "previous_text_query": previous_text_query,
-        # Grounded text + steering suggestions belong to the latent backend
-        # (latent-share and latent-additive).
-        "text_suggestions_enabled": is_latent_strategy(conf.get("reranking_strategy")),
+        # Grounded text + steering suggestions belong to the latent backend; an approach can switch the
+        # personalised suggestion chips off (text_suggestions: false; off in the interface study, where every
+        # participant sees the same static example instead).
+        "text_suggestions_enabled": is_latent_strategy(conf.get("reranking_strategy"))
+        and (active_model if is_sequential else active_model_cfg).get("text_suggestions", True) is not False,
+        # The text bridge sets no slider: its page has no slider grid (preregistration section 3).
+        "text_bridge_mode": (active_model if is_sequential else active_model_cfg).get("text_evidence") == "text-bridge",
+        # The same goal reminder in every condition (the goal written before the block).
+        "block_goal": goals.get_goal(int(current_phase or 0)) if is_sequential else goals.get_goal(0),
         "reranking_strategy": conf.get("reranking_strategy", "feature-conditioned"),
     }

@@ -40,7 +40,9 @@ def test_study_config_is_the_frozen_design():
     s, t = conf["models"]
     # S: sliders + concept search; T: text only, the text bridge (A11, frozen), read-only atom bars
     assert s["steering_mode"] == "sliders" and s["enabled_modalities"] == ["sliders", "reset"]
-    assert t["steering_mode"] == "text" and t["enabled_modalities"] == ["text"]
+    # both get the same reset button (app session 2026-11-19: general features are the same in S and T)
+    assert t["steering_mode"] == "text" and t["enabled_modalities"] == ["text", "reset"]
+    assert t["text_suggestions"] is False  # one static example for everyone, no personalised chips
     assert t["text_evidence"] == "text-bridge" and t["text_composition_mode"] == "replace"
     # the frozen text-bridge knobs (bench-taste/out/text_bridge_freeze.txt); beta and step_norm come from the artifact
     tb = t["text_bridge"]

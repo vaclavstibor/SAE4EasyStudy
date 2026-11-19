@@ -37,11 +37,13 @@
       "sae": "TopKSAE-1024",
       "steering_mode": "text",
       "enabled_modalities": [
-        "text"
+        "text",
+        "reset"
       ],
       "feature_selection_algorithm": "personalized_grouped_topk",
       "text_composition_mode": "replace",
       "text_evidence": "text-bridge",
+      "text_suggestions": false,
       "text_bridge": {
         "form": "kernel",
         "k": 20,

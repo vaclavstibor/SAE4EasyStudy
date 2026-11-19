@@ -102,9 +102,10 @@ def test_a19_get_recommendations_applies_pending_text_first():
     assert "pendingTextToApply(" in body
     # a failed or no-match implicit apply stops the fetch instead of dropping the text
     assert re.search(r"if \(!ok\) return;", body)
-    # the explicit button must not be flagged implicit
-    assert "addEventListener('click', applyTextSteering)" in SRC
-    assert "body: JSON.stringify({ query, implicit })" in SRC
+    # the explicit button must not be flagged implicit (it sends trigger 'button'; Enter sends 'enter')
+    assert "applyTextSteering({ trigger: 'button' })" in SRC
+    assert "applyTextSteering({ trigger: 'enter' })" in SRC
+    assert "body: JSON.stringify({ query, implicit, trigger })" in SRC
 
 
 def test_a19_server_reads_and_logs_the_implicit_flag():

@@ -145,10 +145,15 @@ def parse_text_steering():
     # A-19: True when the text was applied by "Get Recommendations" instead of
     # an explicit "Apply Text Preferences" click.
     implicit = data.get("implicit") is True
+    trigger = str(data.get("trigger") or ("get-recommendations" if implicit else "button")).strip().lower()
+    if trigger not in TEXT_REQUEST_TRIGGERS:
+        trigger = "button"
     previous = _read_scoped_text_steering().get("adjustments") or {}
     composed_adjustments = _compose_text_adjustments(
         composition_mode, previous, resolved.adjustments
     )
+    meta = resolved.metadata or {}
+    matched = int(meta.get("matched", len(resolved.adjustments or {})))
 
     participation_id = session.get("participation_id")
     if participation_id:
@@ -165,14 +170,16 @@ def parse_text_steering():
                 iteration=session.get("iteration", 1),
                 composition_mode=composition_mode,
                 implicit=implicit,
+                trigger=trigger,
+                changed=matched > 0,
             )
-    session["last_text_steering"] = {
-        "scope": _text_steering_scope(),
-        "query": query,
-        "adjustments": composed_adjustments,
-    }
-    meta = resolved.metadata or {}
-    matched = int(meta.get("matched", len(resolved.adjustments or {})))
+    if matched > 0:
+        # A request that found nothing changes nothing: the request in force stays (app session 2026-11-19).
+        session["last_text_steering"] = {
+            "scope": _text_steering_scope(),
+            "query": query,
+            "adjustments": composed_adjustments,
+        }
     response = {
         "status": "ok",
         "query": query,
@@ -191,11 +198,43 @@ def parse_text_steering():
     if matched == 0:
         # NFR-12: ambiguous input degrades gracefully; UI shows a hint, audit row is written.
         response["status"] = "no-match"
+        response["adjustments"] = previous
         response["message"] = (
-            "We could not match your text to any feature. "
-            "Try different wording, e.g. specific genres or themes."
+            "Nothing found for \u201c%s\u201d, so nothing changed. Name what you want more or less of, "
+            "for example: more dark comedies, less romance." % query
         )
     return jsonify(response)
+
+
+TEXT_REQUEST_TRIGGERS = ("button", "enter", "undo", "get-recommendations")
+
+
+@bp.route("/clear-text-steering", methods=["POST"])
+def clear_text_steering():
+    """Remove the text request in force (its x, or an undo back to no request). Logged as a global-reset
+    with scope 'text-request' (the existing event type); the movie selections stay."""
+    try:
+        data = request.get_json(force=True) or {}
+        trigger = str(data.get("trigger") or "remove").strip().lower()
+        if trigger not in ("remove", "undo"):
+            trigger = "remove"
+        conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+        active_model = get_active_model_config(conf)
+        participation_id = session.get("participation_id")
+        if participation_id:
+            for ai in get_audit_approach_indices(conf, session.get("current_phase", 0)):
+                audit.record_global_reset(
+                    participation_id=participation_id,
+                    approach_index=int(ai),
+                    iteration=int(session.get("iteration", 1)),
+                    trigger=trigger,
+                    scope="text-request",
+                    active_model=active_model,
+                )
+        session["last_text_steering"] = {}
+        return jsonify({"status": "ok", "trigger": trigger})
+    except Exception as exc:
+        return _audit_error_response("clear-text-steering", exc)
 
 
 @bp.route("/steering-suggestions", methods=["POST"])

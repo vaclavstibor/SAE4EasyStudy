@@ -153,7 +153,7 @@ def test_the_forms_default_custom_design_is_sliders_then_text_never_none():
     )
     assert [m["steering_mode"] for m in models] == ["sliders", "text", "text"]
     assert models[0]["enabled_modalities"] == ["sliders", "reset"]
-    assert models[1]["enabled_modalities"] == ["text"] and models[1]["text_evidence"] == "text-bridge"
+    assert models[1]["enabled_modalities"] == ["text", "reset"] and models[1]["text_evidence"] == "text-bridge"
     assert {m["selection_signal_weight"] for m in models} == {0.25}
     conf = normalize_study_config({"comparison_mode": "sequential", "models": models})
     _assert_page_shows_the_control(conf, models, "form default")
