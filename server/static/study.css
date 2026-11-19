@@ -1,0 +1,258 @@
+/*
+ * study.css: the one design system of the study app (app session 2026-11-19, step 5).
+ *
+ * Linked LAST in the <head> of every page (consent, elicitation, goal, steering, questionnaires, final page,
+ * admin dashboard, study results, study configuration, login), so it wins over Bootstrap 4/5 and the pages'
+ * own <style> blocks at equal specificity. Taken from taste-skill's system layer only: one type scale, one
+ * spacing scale, one colour set, one radius family, one button set, quiet interactions, a visible focus ring,
+ * accessible contrast. No wording lives here. Both study conditions share every rule; only their control differs.
+ */
+
+:root {
+    /* spacing scale: every margin, gap and padding written below */
+    --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+
+    /* type scale */
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    --t-h1: 28px; --t-h2: 22px; --t-h3: 18px; --t-body: 16px; --t-small: 14px; --t-label: 13px;
+    --lh: 1.55;
+
+    /* colour: a neutral interface, one accent (buttons, links, focus), two state colours (more / less) */
+    --ink: #1d232b;           /* 15:1 on white */
+    --muted: #57606a;         /* 6.4:1 on white: labels and meta only */
+    --line: rgba(29, 35, 43, 0.14);
+    --line-strong: rgba(29, 35, 43, 0.32);
+    --g-main: #ffffff;
+    --g-alt: #f5f6f8;
+    --g-sunk: #eceff3;
+    --action: #1b5fc1;        /* 6.1:1 on white; white on it 6.1:1 */
+    --action-hover: #164fa3;
+    --action-soft: #e8f0fb;
+    --pos: #1f7a46;           /* "more": 5.3:1 on white */
+    --neg: #b42318;           /* "less": 6.6:1 on white */
+    --pos-soft: #e7f4ec;
+    --neg-soft: #fbeceb;
+
+    /* radius family (soft) and the button */
+    --r-sm: 8px; --r-md: 12px; --r-lg: 20px;
+    --btn-h: 44px;
+    --btn-h-sm: 36px;
+    --ease: 120ms ease-out;
+
+    /* the pages' own variables, mapped onto the system */
+    --model-a-color: var(--action);
+    --model-b-color: var(--pos);
+    --card-shadow: none;
+    --border-radius: var(--r-md);
+}
+
+/* ---- base ------------------------------------------------------------------------------------- */
+html, body {
+    font-family: var(--font);
+    font-size: var(--t-body);
+    line-height: var(--lh);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+}
+body { background: var(--g-alt); }
+
+h1, .h1 { font-size: var(--t-h1); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; color: var(--ink); }
+h2, .h2 { font-size: var(--t-h2); font-weight: 600; line-height: 1.3; letter-spacing: -0.005em; color: var(--ink); }
+h3, .h3 { font-size: var(--t-h3); font-weight: 600; line-height: 1.35; color: var(--ink); }
+h4, .h4, h5, .h5, h6, .h6 { font-size: var(--t-body); font-weight: 600; line-height: 1.4; color: var(--ink); }
+p, li, dd, label { color: var(--ink); }
+small, .small, .form-text, .text-muted { color: var(--muted) !important; font-size: var(--t-small); }
+
+a { color: var(--action); text-underline-offset: 2px; }
+a:hover { color: var(--action-hover); }
+
+/* one focus ring everywhere: 2px in the accent, shown at once, never animated */
+:focus { outline: none; }
+:focus-visible,
+.btn:focus-visible, .form-control:focus-visible, .form-select:focus-visible, .custom-select:focus-visible {
+    outline: 2px solid var(--action) !important;
+    outline-offset: 2px;
+    box-shadow: none !important;
+}
+
+/* ---- buttons: one set (primary filled, secondary outlined), 44px, 16px label ---------------------- */
+.btn {
+    min-height: var(--btn-h);
+    padding: 0 var(--s-5);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-2);
+    font-size: var(--t-body);
+    font-weight: 500;
+    line-height: 1.2;
+    border-radius: var(--r-sm);
+    border-width: 1px;
+    box-shadow: none !important;
+    transition: background-color var(--ease), border-color var(--ease), color var(--ease);
+}
+.btn:active { transform: translateY(1px); }
+.btn-sm, .btn-group-sm > .btn { min-height: var(--btn-h-sm); padding: 0 var(--s-4); font-size: var(--t-small); }
+.btn-lg, .btn-group-lg > .btn { min-height: 48px; padding: 0 var(--s-6); font-size: var(--t-body); }
+
+.btn-primary, .btn-success, .btn-info {
+    background: var(--action) !important;
+    border-color: var(--action) !important;
+    color: #fff !important;
+}
+.btn-primary:hover, .btn-success:hover, .btn-info:hover {
+    background: var(--action-hover) !important;
+    border-color: var(--action-hover) !important;
+}
+.btn-secondary, .btn-light, .btn-outline-primary, .btn-outline-secondary, .btn-outline-success,
+.btn-outline-info, .btn-outline-dark, .btn-outline-light, .btn:not([class*="btn-"]) {
+    background: var(--g-main) !important;
+    border-color: var(--line-strong) !important;
+    color: var(--ink) !important;
+}
+.btn-secondary:hover, .btn-light:hover, .btn-outline-primary:hover, .btn-outline-secondary:hover,
+.btn-outline-success:hover, .btn-outline-info:hover, .btn-outline-dark:hover, .btn-outline-light:hover,
+.btn:not([class*="btn-"]):hover {
+    background: var(--g-sunk) !important;
+    border-color: var(--ink) !important;
+}
+.btn-danger, .btn-outline-danger, .btn-warning, .btn-outline-warning {
+    background: var(--g-main) !important;
+    border-color: var(--neg) !important;
+    color: var(--neg) !important;
+}
+.btn-danger:hover, .btn-outline-danger:hover, .btn-warning:hover, .btn-outline-warning:hover { background: var(--neg-soft) !important; }
+.btn:disabled, .btn.disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+/* ---- form fields ------------------------------------------------------------------------------ */
+.form-control, .form-select, .custom-select, textarea, select, input[type="text"], input[type="number"],
+input[type="email"], input[type="password"] {
+    font-family: var(--font);
+    font-size: var(--t-body);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background-color: var(--g-main);
+}
+.form-control, .form-select, .custom-select { min-height: var(--btn-h); }
+.form-control-sm { min-height: var(--btn-h-sm); font-size: var(--t-small); }
+textarea.form-control, textarea { min-height: 88px; line-height: var(--lh); }
+.form-control:focus, .form-select:focus, .custom-select:focus { border-color: var(--action); box-shadow: none; }
+.form-label, label.font-weight-bold, .font-weight-bold { color: var(--ink); }
+.form-check-input:checked { background-color: var(--action); border-color: var(--action); }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--action); }
+
+/* ---- surfaces: one card look ------------------------------------------------------------------ */
+.card, .config-card, .section, .intro-section, .approach-card, .questionnaire-item {
+    background: var(--g-main);
+    border: 1px solid var(--line) !important;
+    border-radius: var(--r-md) !important;
+    box-shadow: none !important;
+}
+.card-header, .config-card .card-header {
+    background: var(--g-main) !important;
+    border-bottom: 1px solid var(--line) !important;
+    font-weight: 600;
+}
+.hint-box, .alert {
+    border-radius: var(--r-md);
+    font-size: var(--t-small);
+}
+.alert-warning { background: #fff7e6; border-color: #f0d9a8; color: #5c3d00; }
+.alert-info, .alert-primary { background: var(--action-soft); border-color: #c7d9f5; color: #123a75; }
+.alert-danger { background: var(--neg-soft); border-color: #f2c6c1; color: #7a1a11; }
+.alert-success { background: var(--pos-soft); border-color: #bfe0cb; color: #14502e; }
+
+/* tables (admin) */
+.table, .data-table { font-size: var(--t-small); color: var(--ink); }
+.table th, .data-table th { font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--line-strong); }
+.table td, .data-table td { border-top: 1px solid var(--line); }
+
+/* ---- the participant pages ---------------------------------------------------------------------- */
+/* page header and the text people read: 16px in ink */
+.page-header h1 { font-size: var(--t-h1); color: var(--ink); }
+.page-guidance, .steering-instructions { color: var(--ink) !important; font-size: var(--t-body) !important; line-height: var(--lh); }
+.iteration-badge {
+    background: var(--g-main) !important;
+    color: var(--ink) !important;
+    border: 1px solid var(--line-strong);
+    font-size: var(--t-small);
+    font-weight: 500;
+}
+.goal-reminder { color: var(--ink); font-size: var(--t-body); margin-top: var(--s-2); }
+
+/* steering: the same surfaces for both conditions */
+.steering-header h3 { font-size: var(--t-h2); }
+.text-steering { border-radius: var(--r-md) !important; }
+.text-steering-label { font-size: var(--t-body); font-weight: 600; color: var(--ink); }
+.text-steering-hint, .text-steering-example, .text-requests-note { color: var(--muted); font-size: var(--t-small); }
+.text-request-chip { border-color: var(--line-strong); border-radius: 999px; }
+.text-bridge-bar.pos { background: var(--pos) !important; }
+.text-bridge-bar.neg { background: var(--neg) !important; }
+.slider-card { border-radius: var(--r-md) !important; box-shadow: none !important; border: 1px solid var(--line) !important; }
+.slider-label { color: var(--ink); font-weight: 600; }
+.slider-description-snippet, .slider-local-impact { color: var(--muted); font-size: var(--t-label); }
+.slider-control { accent-color: var(--action); }
+.control-bar, .action-buttons { gap: var(--s-3); }
+.loading-overlay { background: rgba(245, 246, 248, 0.86); color: var(--ink); }
+
+/* movie selection: a selected movie is marked by the accent, the same in the elicitation and in every block */
+img.selected { outline: 4px solid var(--action) !important; outline-offset: -4px; }
+.rec-card.selected {
+    border-color: var(--action) !important;
+    background: var(--action-soft) !important;
+    box-shadow: 0 0 0 3px rgba(27, 95, 193, 0.28) !important;
+}
+.rec-card.selected .rec-poster { box-shadow: 0 0 0 3px var(--action) !important; }
+.rec-selected-badge { background: var(--action) !important; color: #fff !important; }
+
+/* consent, goal, questionnaires, final page */
+.consent-box { border-radius: var(--r-md); }
+.participant-code-box {
+    display: inline-block;
+    margin: var(--s-3) 0;
+    padding: var(--s-2) var(--s-4);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--g-main);
+    font-size: var(--t-body);
+}
+.participant-code-box strong { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.04em; }
+.jumbotron, .smallJumbotron { background: var(--g-main); border: 1px solid var(--line); border-radius: var(--r-md); }
+.footerDiv { background-color: var(--g-sunk); color: var(--muted); }
+/* questionnaires: the 7-point rows and the A/B choices (their own CSS is injected at run time, hence !important) */
+.q-wrap .card-header.text-primary { color: var(--ink) !important; }
+.q-wrap .likert-row { border-color: var(--line-strong) !important; background: var(--g-main) !important; border-radius: var(--r-sm) !important; }
+.q-wrap .likert-row label {
+    min-height: var(--btn-h);
+    font-size: var(--t-small) !important;
+    color: var(--ink) !important;
+    border-right-color: var(--line) !important;
+}
+.q-wrap .likert-row label:hover, .q-wrap .choice-row label:hover { background: var(--g-sunk) !important; }
+.q-wrap .likert-row input[type=radio]:checked + span { color: var(--action-hover) !important; }
+.q-wrap .likert-row label.lk-sel, .q-wrap .choice-row label:has(input:checked) {
+    background: var(--action-soft) !important;
+    color: var(--action-hover) !important;
+    border-color: var(--action) !important;
+}
+.q-wrap .likert-row label:focus-within, .q-wrap .choice-row label:focus-within { outline: 2px solid var(--action); outline-offset: -2px; }
+.q-wrap .choice-row label {
+    min-height: var(--btn-h);
+    border-color: var(--line-strong) !important;
+    background: var(--g-main) !important;
+    border-radius: var(--r-sm) !important;
+    color: var(--ink);
+}
+.q-wrap .likert-anchors, .q-wrap .q-hint { color: var(--muted) !important; font-size: var(--t-label) !important; }
+.q-wrap .goal-reminder { background: var(--g-alt) !important; border-left: 3px solid var(--line-strong) !important; border-radius: var(--r-sm) !important; }
+
+/* quiet interactions; nothing moves under reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+    .btn:active { transform: none; }
+}
+
+@media (max-width: 640px) {
+    :root { --t-h1: 24px; --t-h2: 20px; }
+}

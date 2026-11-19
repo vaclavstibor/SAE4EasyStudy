@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title }} - SAE Steering</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     {% if eventlog_snippet is defined %}{{ eventlog_snippet("steering") }}{% endif %}
     <style>
         :root {
@@ -993,6 +992,7 @@
             -webkit-box-orient: vertical;
         }
     </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
 </head>
 <body>
     <div class="toast-container" id="toast-container"></div>

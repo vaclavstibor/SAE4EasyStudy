@@ -65,5 +65,6 @@
     </style>
     {# browser event queue: clicks, requests, lifecycle (no-op outside a participation) #}
     {% if eventlog_snippet is defined %}{{ eventlog_snippet("participant-flow") }}{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
   </head>
   <body>
