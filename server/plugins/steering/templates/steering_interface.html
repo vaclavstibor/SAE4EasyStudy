@@ -1062,6 +1062,19 @@
                 </div>
                 {% endif %}
             </div>
+            <!-- Activity History (collapsed) -->
+            <div class="activity-history-panel" id="activity-history-panel">
+                <div class="activity-header" onclick="toggleActivityHistory()">
+                    <span class="activity-toggle-icon" id="activity-toggle-icon">▶</span>
+                    <span class="activity-label">Your Steering History</span>
+                    <span class="activity-count badge bg-secondary" id="activity-count">0</span>
+                </div>
+                <div class="activity-body" id="activity-body" style="display:none;">
+                    <div class="activity-items" id="activity-items">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+            </div>
         </div>
 
         <aside class="control-column" aria-label="Your steps in this round">
@@ -1258,19 +1271,6 @@
                 </button>
             </div>
 
-            <!-- Activity History (collapsed) -->
-            <div class="activity-history-panel" id="activity-history-panel">
-                <div class="activity-header" onclick="toggleActivityHistory()">
-                    <span class="activity-toggle-icon" id="activity-toggle-icon">▶</span>
-                    <span class="activity-label">Your Steering History</span>
-                    <span class="activity-count badge bg-secondary" id="activity-count">0</span>
-                </div>
-                <div class="activity-body" id="activity-body" style="display:none;">
-                    <div class="activity-items" id="activity-items">
-                        <!-- Populated dynamically -->
-                    </div>
-                </div>
-            </div>
             </div>
         </div>
         </aside>
@@ -2273,7 +2273,7 @@
                 .split('|')
                 .map(x => x.trim())
                 .filter(Boolean)
-                .slice(0, 3);
+                .slice(0, 4);
             return genres.map(genre => `<span class="rec-genre-pill">${genre}</span>`).join('');
         }
 
@@ -3047,6 +3047,17 @@
         }
         setInterval(() => doAutosave('periodic'), 180000);
         window.addEventListener('beforeunload', () => doAutosave('beforeunload'));
+    </script>
+    <script>
+        (function () {
+            const cols = document.querySelectorAll('.steering-layout.is-split > .control-column, .steering-layout.is-split > .recommendations-section');
+            function fit() {
+                cols.forEach(function (c) { c.classList.toggle('fits', c.offsetHeight <= window.innerHeight - 32); });
+            }
+            if (window.ResizeObserver) { const ro = new ResizeObserver(fit); cols.forEach(function (c) { ro.observe(c); }); }
+            window.addEventListener('resize', fit);
+            fit();
+        })();
     </script>
 </body>
 </html>

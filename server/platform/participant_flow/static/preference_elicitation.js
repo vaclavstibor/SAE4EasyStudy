@@ -116,7 +116,8 @@ window.app = new Vue({
                 "genreList": meta["genreList"],
                 "movie": {
                     "idx": dat["movie_idx"],
-                    "url": dat["url"]
+                    "url": dat["url"],
+                    "overview": dat["overview"] || ""  // the plot, shown on hover (display only, never posted)
                 }
             };
         },

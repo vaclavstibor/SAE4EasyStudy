@@ -234,7 +234,7 @@ def study_intro():
         "subtitle": conf.get("study_subtitle", "Interactive Recommendation Study"),
         "custom_intro_html": custom_intro_html,
         "time_estimate": conf.get("time_estimate", "10-15 minutes"),
-        "start_button_text": conf.get("start_button_text", "I give my consent, let's continue"),
+        "start_button_text": conf.get("start_button_text", "Continue"),
         "num_phases": num_phases,
         "num_iterations": num_iterations,
         "has_questionnaire": has_questionnaire,

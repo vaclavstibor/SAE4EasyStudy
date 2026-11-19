@@ -10,6 +10,30 @@ from ..plugin import bp, get_lang, languages
 from ..service import audit
 
 
+def _with_plots(rows):
+    """Copies of elicitation rows with the movie's plot ("overview", shown on hover). Only the response carries it:
+    the session and the event log keep the rows as they were."""
+    try:
+        from server.plugins.utils.data_loading import load_ml_dataset
+
+        from ..recommendation.service import load_tmdb_overviews
+
+        plots = load_tmdb_overviews()
+        index_to_id = load_ml_dataset().movie_index_to_id
+    except Exception as exc:  # the plot is a nicety: never break elicitation over it
+        print(f"[elicitation] plots unavailable: {exc}")
+        return rows
+    out = []
+    for row in rows:
+        row = dict(row)
+        try:
+            row["overview"] = plots.get(int(index_to_id[int(row["movie_idx"])]), "")
+        except (KeyError, TypeError, ValueError):
+            row["overview"] = ""
+        out.append(row)
+    return out
+
+
 @bp.route("/get-initial-data", methods=["GET"])
 def get_initial_data():
     try:
@@ -30,7 +54,7 @@ def get_initial_data():
                 )
         el_movies.extend(rows)
         session["elicitation_movies"] = el_movies
-        return jsonify(el_movies)
+        return jsonify(_with_plots(el_movies))
     except Exception as exc:
         print(f"Error in get_initial_data: {exc}")
         traceback.print_exc()
@@ -63,7 +87,7 @@ def item_search():
                 },
                 approach_order=session.get("approach_order"),
             )
-        return jsonify(results)
+        return jsonify(_with_plots(results))
     except Exception as exc:
         print(f"Error in item_search: {exc}")
         traceback.print_exc()

@@ -318,11 +318,12 @@
                             <input type="checkbox" id="consentCheckbox">
                             I have read the informed consent and I agree to participate in this study.
                         </label>
+                        <p class="consent-note" id="consent-note">By clicking Continue, you give your consent to take part in this study as described above.</p>
                     </div>
                 </div>
                 <div class="intro-actions">
                     <button id="startStudyButton" type="button" class="btn btn-primary btn-lg btn-start">
-                        {{ start_button_text|default("I give my consent, let's continue") }}
+                        {{ start_button_text|default("Continue") }}
                     </button>
                 </div>
             </div>
