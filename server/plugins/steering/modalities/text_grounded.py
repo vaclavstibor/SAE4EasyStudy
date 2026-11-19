@@ -152,9 +152,11 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict) -> Steering
             "text_bridge": {
                 "form": cfg["form"], "beta": out["beta"], "k": out["k"], "nonneg": out["nonneg"],
                 "dictionary": cfg["dictionary"],
+                "conditional_pool": bool(out.get("conditional_pool", False)),
                 "atom_kind": out["atom_kind"],
                 "clauses": [
-                    {"query": c["query"], "sign": c["sign"], "residual": round(float(c["residual"]), 6), "code": c["code"]}
+                    {"query": c["query"], "sign": c["sign"], "residual": round(float(c["residual"]), 6), "code": c["code"],
+                     "pool": c.get("pool", "all")}
                     for c in out["clauses"]
                 ],
                 "code": [

@@ -47,7 +47,8 @@
         "k": 20,
         "nonneg": false,
         "dictionary": "decoder",
-        "top_n": 5
+        "top_n": 5,
+        "conditional_pool": false
       },
       "selection_signal_weight": 0.25,
       "phase_questionnaire_file": "sae_interface_study_block_questionnaire.html"

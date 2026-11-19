@@ -143,12 +143,12 @@ def bridge_linear(q: np.ndarray, art: TextBridgeArtifact) -> np.ndarray:
     return f
 
 
-def bridge_kernel(
+def kernel_attention(
     q: np.ndarray, art: TextBridgeArtifact, items: np.ndarray, item_rows: np.ndarray, beta: Optional[float] = None
-) -> np.ndarray:
-    """f(q) = sum_i softmax_i(beta z_i) e_i - centre over every artifact row that is in the catalogue
-    (``item_rows[i]`` = catalogue row of row i, -1 if absent); z = the z-scored cosines; centre = the artifact's
-    centre (the keyed movies' mean) or, if absent, the mean of the attended rows' embeddings."""
+):
+    """(w, rows): the attention weights softmax_i(beta z_i(q)) over every artifact row that is in the catalogue
+    (``item_rows[i]`` = catalogue row of row i, -1 if absent) and those rows' item embeddings; z = the per-query
+    z-scored cosines."""
     key = id(item_rows)
     cache = getattr(art, "_kernel_cache", None)
     if cache is None or cache[0] != key:  # the float64 keys and the usable rows, built once per artifact and catalogue
@@ -162,12 +162,41 @@ def bridge_kernel(
     w = np.exp(z - z.max())
     w /= w.sum()
     rows = np.asarray(items[item_rows[usable]], dtype=np.float64)
-    centre = art.centre if art.centre is not None else rows.mean(axis=0)
-    f = w @ rows - centre
+    return w, rows
+
+
+def _project_out_popularity(f: np.ndarray, art: TextBridgeArtifact) -> np.ndarray:
     if art.popularity is not None:
         p = _unit(art.popularity)
         f = f - (f @ p) * p
     return f
+
+
+def bridge_kernel(
+    q: np.ndarray, art: TextBridgeArtifact, items: np.ndarray, item_rows: np.ndarray, beta: Optional[float] = None
+) -> np.ndarray:
+    """f(q) = sum_i softmax_i(beta z_i) e_i - centre; centre = the artifact's centre (the keyed movies' mean) or,
+    if absent, the mean of the attended rows' embeddings."""
+    w, rows = kernel_attention(q, art, items, item_rows, beta)
+    centre = art.centre if art.centre is not None else rows.mean(axis=0)
+    return _project_out_popularity(w @ rows - centre, art)
+
+
+def bridge_kernel_within(w_pool: np.ndarray, w_b: np.ndarray, rows: np.ndarray, art: TextBridgeArtifact) -> np.ndarray:
+    """The conditional pool (exploratory, docs/TEXT_BRIDGE.md; OFF in the study): clause B attends only within
+    the pool of an earlier clause A. With A's weights w^A and B's attention w^B over the same rows,
+
+        w^{B|A}_i = w^A_i w^B_i / sum_j w^A_j w^B_j        (B's kernel restricted to A's examples)
+        f_{B|A}   = sum_i w^{B|A}_i e_i - sum_i w^A_i e_i  (B among A's movies, minus A's mean),
+
+    so "Marvel movies without Tom Holland" subtracts what Tom Holland's films share WITHIN the Marvel pool,
+    not against all reviewed movies (where it would partly cancel "Marvel")."""
+    wb = w_pool * w_b
+    total = float(wb.sum())
+    if not total > 0:
+        return np.zeros(rows.shape[1], dtype=np.float64)
+    wb = wb / total
+    return _project_out_popularity(wb @ rows - w_pool @ rows, art)
 
 
 # -- the SAE code -----------------------------------------------------------------------------
@@ -304,11 +333,27 @@ def request_step(
     f = np.zeros(art.atoms.shape[1], dtype=np.float64)
     step = np.zeros_like(f)
     clauses, code, residuals = [], [], []
-    for p in parse_clauses(text, cfg.get("stoplist", ())):
+    # Exploratory (OFF in the study): every clause after the first attends within the first clause's pool.
+    conditional = bool(cfg.get("conditional_pool")) and form == "kernel"
+    w_pool = None
+    for idx, p in enumerate(parse_clauses(text, cfg.get("stoplist", ()))):
         t0 = time.perf_counter()
         q = centre_query(embed(p["query"]), art.neutral)
         t1 = time.perf_counter()
-        fk = bridge_linear(q, art) if form == "linear" else bridge_kernel(q, art, items, item_rows, cfg.get("beta"))
+        pool = "all"
+        if form == "linear":
+            fk = bridge_linear(q, art)
+        elif conditional:
+            wk, rows = kernel_attention(q, art, items, item_rows, cfg.get("beta"))
+            if w_pool is None:
+                w_pool = wk
+                centre = art.centre if art.centre is not None else rows.mean(axis=0)
+                fk = _project_out_popularity(wk @ rows - centre, art)
+            else:
+                fk = bridge_kernel_within(w_pool, wk, rows, art)
+                pool = "clause 1"
+        else:
+            fk = bridge_kernel(q, art, items, item_rows, cfg.get("beta"))
         t2 = time.perf_counter()
         if dictionary == "dense":
             dk, ck, rk = fk, [], 0.0
@@ -332,13 +377,14 @@ def request_step(
         code += ck
         residuals.append(rk)
         clauses.append({"clause": p["phrase"], "query": p["query"], "sign": int(p["sign"]), "residual": rk,
-                        "code": ck})
+                        "code": ck, "pool": pool})
     s_norm = float(np.linalg.norm(step))
     return {
         "f": f, "D": step / float(step_norm) if step_norm else step, "step": step, "clauses": clauses, "code": code,
         "residual": float(np.median(residuals)) if residuals else 0.0, "step_norm": s_norm,
         "step_norm_clause": float(step_norm),
         "beta": float(cfg.get("beta") or art.beta) if form == "kernel" else None, "k": k, "nonneg": nonneg,
+        "conditional_pool": conditional,
         "latency_ms": {"embed": 1e3 * t_embed, "bridge": 1e3 * t_bridge, "omp": 1e3 * t_omp},
     }
 

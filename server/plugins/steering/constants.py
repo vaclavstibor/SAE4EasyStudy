@@ -245,6 +245,8 @@ DEFAULT_TEXT_BRIDGE = {
     "dictionary": "decoder",  # frozen: "unit" | "concept" | "decoder" | "dense"
     "step_norm": None,  # None = the artifact's (frozen: 0.264525 = one full slider step); else a float
     "top_n": 5,  # atoms shown read-only
+    # Exploratory, OFF in the study: later clauses attend within the first clause's pool (docs/TEXT_BRIDGE.md).
+    "conditional_pool": False,
     "stoplist": (
         "i", "id", "want", "give", "show", "me", "some", "any", "please", "something",
         "movie", "movies", "film", "films", "the", "a", "an", "of", "with", "to", "for",

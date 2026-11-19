@@ -476,3 +476,77 @@ def test_parse_clauses_drops_apostrophe_fragments_and_normalises_nfd():
     assert [(c["query"], c["sign"]) for c in tb.parse_clauses("I don't want violence")] == [("i violence", -1)]
     nfd = unicodedata.normalize("NFD", "méně násilí")
     assert [c["query"] for c in tb.parse_clauses(nfd)] == ["méně násilí"]
+
+
+# -- the conditional pool (exploratory, OFF in the study; docs/TEXT_BRIDGE.md, app session 2026-11-19) ---------
+
+
+def _attention(q, art, ss, rows, beta):
+    use = [i for i in range(len(rows)) if rows[i] >= 0]
+    s = np.array([float(art.x[i].astype(np.float64) @ q) for i in use])
+    z = beta * (s - s.mean()) / s.std()
+    w = np.exp(z - z.max())
+    return w / w.sum(), np.array([ss.items[rows[i]] for i in use])
+
+
+def test_conditional_pool_matches_the_formula():
+    """B's weights are B's attention within A's pool, renormalised; B's vector is the B-within-A mean minus A's mean."""
+    ss, art, rows = _setup()
+    table = _table(art)
+    cfg = {"form": "kernel", "beta": 2.0, "conditional_pool": True}
+    out = _step("space without romance", art, ss, rows, table, cfg)
+    assert [(c["query"], c["sign"], c["pool"]) for c in out["clauses"]] == [("space", 1, "all"), ("romance", -1, "clause 1")]
+    assert out["conditional_pool"] is True
+    qa = tb.centre_query(table["space"], art.neutral)
+    qb = tb.centre_query(table["romance"], art.neutral)
+    wa, E = _attention(qa, art, ss, rows, 2.0)
+    wb, _ = _attention(qb, art, ss, rows, 2.0)
+    w_ba = wa * wb / (wa * wb).sum()
+    p = _unit(art.popularity)
+    fa = wa @ E - E.mean(axis=0)
+    fa = fa - (fa @ p) * p
+    fb = w_ba @ E - wa @ E
+    fb = fb - (fb @ p) * p
+    assert np.allclose(out["f"], fa - fb)  # the clause signs: + space, - romance-within-space
+    # the first clause is the ordinary kernel bridge; the second differs from the unconditional one
+    assert np.allclose(tb.bridge_kernel(qa, art, ss.items, rows, 2.0), fa)
+    assert not np.allclose(tb.bridge_kernel(qb, art, ss.items, rows, 2.0), fb)
+
+
+def test_conditional_pool_is_off_by_default_and_changes_nothing_then():
+    from server.plugins.steering.constants import DEFAULT_TEXT_BRIDGE
+
+    assert DEFAULT_TEXT_BRIDGE["conditional_pool"] is False
+    ss, art, rows = _setup()
+    table = _table(art)
+    off = _step("space without romance", art, ss, rows, table, {"form": "kernel", "beta": 2.0})
+    want = (tb.bridge_kernel(tb.centre_query(table["space"], art.neutral), art, ss.items, rows, 2.0)
+            - tb.bridge_kernel(tb.centre_query(table["romance"], art.neutral), art, ss.items, rows, 2.0))
+    assert np.allclose(off["f"], want) and off["conditional_pool"] is False
+    assert {c["pool"] for c in off["clauses"]} == {"all"}
+    # a single clause and the linear form are never conditioned
+    one = _step("space", art, ss, rows, table, {"form": "kernel", "beta": 2.0, "conditional_pool": True})
+    assert np.allclose(one["f"], want + tb.bridge_kernel(tb.centre_query(table["romance"], art.neutral), art, ss.items, rows, 2.0))
+    lin = _step("space without romance", art, ss, rows, table, {"conditional_pool": True})
+    assert lin["conditional_pool"] is False
+
+
+def test_conditional_pool_is_a_config_switch_and_off_in_the_study(monkeypatch):
+    import json
+
+    _flask_stub(monkeypatch)
+    from server.plugins.steering.study_config import normalize_text_bridge
+
+    assert normalize_text_bridge({"conditional_pool": True})["conditional_pool"] is True
+    assert normalize_text_bridge({"conditional_pool": "yes"})["conditional_pool"] is False  # bool only
+    assert normalize_text_bridge(None)["conditional_pool"] is False
+    path = Path(lr.__file__).resolve().parents[4] / "qa" / "configs" / "study_s_vs_t.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    t = [m for m in raw["models"] if m["id"] == "t"][0]
+    assert t["text_bridge"]["conditional_pool"] is False
+
+
+def test_conditional_pool_is_logged(monkeypatch):
+    src = (Path(lr.__file__).resolve().parents[1] / "modalities" / "text_grounded.py").read_text(encoding="utf-8")
+    assert '"conditional_pool": bool(out.get("conditional_pool", False))' in src
+    assert '"pool": c.get("pool", "all")' in src

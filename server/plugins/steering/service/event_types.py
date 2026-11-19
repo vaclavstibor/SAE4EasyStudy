@@ -127,9 +127,11 @@ register(
             "text_bridge",
             "any",
             required=False,
-            doc="Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, per clause the query, sign, residual and code "
-            "(atom id, label, coefficient), the relative residual (the part of the request vector the code cannot express), the step norm and the "
-            "latency in ms of embedding, bridge and OMP.",
+            doc="Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, conditional_pool (exploratory switch, off in the "
+            "study), per clause the query, sign, residual, code (atom id, label, coefficient) and pool ('all', or 'clause 1' "
+            "when it attended within the first clause's pool), the relative residual (the part of the request vector the code "
+            "cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), "
+            "and the latency in ms of embedding, bridge and OMP.",
         ),
         F("features", "list", required=False, doc="Matched concepts: id, label, weight, match_score."),
     ],

@@ -192,7 +192,7 @@ def normalize_text_bridge(raw, default=None) -> dict:
                         value = float(value)
                         if not value > 0:
                             continue
-                elif key == "nonneg":
+                elif key in ("nonneg", "conditional_pool"):
                     if not isinstance(value, bool):
                         continue
                 elif key == "step_norm":
