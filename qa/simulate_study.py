@@ -57,7 +57,8 @@ TWO_TABS = {5}          # participant number (per channel) that runs block 1 in 
 DB_ERROR_AT = (1, 9)    # (channel index, participant number): its first goal write fails once
 SHARES = {"f3_more_control": 0.7, "f4_easier": 0.5, "f2_better_recs": 0.3, "f1_preference": 0.5}
 LIKERT = ("p1a_accuracy", "p1b_novelty", "p1c_diversity", "g1_goal_met", "p2a_control", "p2b_convergence",
-          "p2d_correction_ease", "e1_easy_to_use", "e2_quick_understanding", "p5a_satisfaction")
+          "p2d_correction_ease", "e1_easy_to_use", "e2_quick_understanding", "e3_capabilities",
+          "x1_concepts_clear", "p5a_satisfaction")
 TEXT_REQUESTS = ("dark gritty crime thrillers", "less violence, more romance", "more anime", "no horror please",
                  "fewer superhero movies", "please")  # the last finds nothing (no clause)
 

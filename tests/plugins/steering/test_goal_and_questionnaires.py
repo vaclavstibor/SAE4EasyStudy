@@ -155,8 +155,10 @@ BLOCK_ITEMS = {  # field -> exact wording (A-items: the slider study's questionn
     "p2b_convergence": "Over successive iterations, the recommendations got closer to what I wanted.",
     "p2d_correction_ease": "When the recommendations were not right, I could correct them easily.",
     "p5a_satisfaction": "Overall, I am satisfied with this recommendation approach.",
-    "e1_easy_to_use": "This interface was easy to use.",
+    "e1_easy_to_use": "This interface is easy to use.",  # UMUX-Lite (Lewis et al. 2013), with E3
     "e2_quick_understanding": "I quickly understood how to change the recommendations.",
+    "e3_capabilities": "This interface's capabilities meet my requirements.",  # UMUX-Lite
+    "x1_concepts_clear": "The names of the concepts were clear to me.",  # exploratory (review R5)
     "g1_goal_met": "The final list met the goal I stated.",
     "p_attention_check": "The recommender system provided many tips on interesting computer games.",
 }

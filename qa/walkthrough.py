@@ -1009,7 +1009,7 @@ class Walkthrough:
         shown = page.inner_text("#goal-reminder-text").strip() if page.locator("#goal-reminder-text").count() else ""
         if self.require_goal and shown != GOAL_TEXT:
             self.issue("G1 does not show the goal typed before the block", shown)
-        for field in ("e1_easy_to_use", "e2_quick_understanding", "g1_goal_met"):
+        for field in ("e1_easy_to_use", "e2_quick_understanding", "e3_capabilities", "x1_concepts_clear", "g1_goal_met"):
             if page.locator(f'input[name="{field}"]').count() != 7:
                 self.issue(f"{field} is not a 7-point item")
         self.api("block questionnaire", None, {"label": last_label, "goal_shown": shown})
