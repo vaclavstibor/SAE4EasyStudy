@@ -89,7 +89,9 @@ def test_text_bridge_page_shows_no_slider_grid_and_says_bars():
     assert "Set by your text" not in t and "The sliders show" not in t
     assert "The bars under the box show what your text changed." in t
     assert 'id="text-input"' in t and 'id="text-steering-example"' in t
-    assert "Example: more dark comedies, less romance." in t
+    # three static examples, the same for everyone (author 11-20), taken from the illustrations written before any run
+    assert "Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”." in t
+    assert "Not sure what to write? Start from your goal" in t and "adjust the features" not in t
     assert 'id="text-suggestions"' not in t  # personalised chips are off when the config says so
 
 

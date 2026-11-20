@@ -201,7 +201,7 @@ def parse_text_steering():
         response["adjustments"] = previous
         response["message"] = (
             "Nothing found for \u201c%s\u201d, so nothing changed. Name what you want more or less of, "
-            "for example: more dark comedies, less romance." % query
+            "for example: less violence, more romance." % query
         )
     return jsonify(response)
 

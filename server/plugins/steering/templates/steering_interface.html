@@ -1172,10 +1172,10 @@
                           maxlength="{{ text_steering_max_chars|default(200) }}"
                           placeholder="Type what you want more or less of"></textarea>
                 <div class="text-steering-hint">
-                    Natural language steering: describe your preferences and we'll adjust the features automatically.
+                    Not sure what to write? Start from your goal, or say what you want more or less of.
                     <span id="text-input-counter" class="text-muted">(0 / {{ text_steering_max_chars|default(200) }})</span>
                 </div>
-                <div class="text-steering-example" id="text-steering-example">Example: more dark comedies, less romance. Press Enter to apply.</div>
+                <div class="text-steering-example" id="text-steering-example">Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. Press Enter to apply.</div>
                 {% if text_suggestions_enabled %}
                 <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
                 {% endif %}
