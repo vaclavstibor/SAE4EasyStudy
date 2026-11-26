@@ -11,6 +11,7 @@ from .constants import (
     DEFAULT_LATENT_CENTROID_BETA,
     DEFAULT_LATENT_ENCODER_BETA,
     DEFAULT_LATENT_PERTURBATION_ALPHA,
+    DEFAULT_EXAMPLE_STEP,
     DEFAULT_LATENT_SHARE_ALPHA_MAX,
     DEFAULT_RERANKING_STRATEGY,
     DEFAULT_SELECTION_SIGNAL_WEIGHT,
@@ -25,6 +26,7 @@ from .constants import (
     SUPPORTED_RERANKING_STRATEGIES,
     SUPPORTED_STEERING_MODES,
     SUPPORTED_TEXT_COMPOSITION_MODES,
+    EXAMPLE_STEP_ACTS,
     TEXT_BRIDGE_DICTIONARIES,
     TEXT_BRIDGE_FORMS,
     TEXT_EVIDENCE_CHOICES,
@@ -61,6 +63,7 @@ def derive_steering_mode_from_modalities(
     has_sliders = Modalities.SLIDERS in modalities
     has_toggles = Modalities.TOGGLES in modalities
     has_text = Modalities.TEXT in modalities
+    has_examples = Modalities.EXAMPLES in modalities
     if has_toggles:
         return Modalities.TOGGLES
     if has_sliders and has_text:
@@ -69,7 +72,9 @@ def derive_steering_mode_from_modalities(
         return Modalities.SLIDERS
     if has_text:
         return Modalities.TEXT
-    if modalities <= {Modalities.RESET, Modalities.EXAMPLES} or not modalities:
+    if has_examples:
+        return Modalities.EXAMPLES  # condition C: the marks on the movie cards are the control
+    if modalities <= {Modalities.RESET} or not modalities:
         return Modalities.NONE if raw_modalities is not None else normalize_steering_mode(fallback)
     return normalize_steering_mode(fallback)
 
@@ -92,6 +97,8 @@ def derive_enabled_modalities(mode: str, raw_modalities=None) -> list:
             normalized = [Modalities.TOGGLES, Modalities.RESET]
         elif mode == Modalities.HYBRID:
             normalized = [Modalities.SLIDERS, Modalities.TEXT, Modalities.RESET]
+        elif mode == Modalities.EXAMPLES:
+            normalized = [Modalities.EXAMPLES, Modalities.RESET]
         else:
             normalized = [Modalities.SLIDERS, Modalities.RESET]
     deduped = []
@@ -219,6 +226,44 @@ def normalize_text_bridge(raw, default=None) -> dict:
     return base
 
 
+def normalize_example_step(raw, default=None) -> dict:
+    """The knobs of condition C (``example_step``): ``raw`` over ``default`` (the study's value) over
+    DEFAULT_EXAMPLE_STEP (the text bridge's frozen code). Bad values fall back one level."""
+    base = dict(DEFAULT_EXAMPLE_STEP)
+    for layer in (default, raw):
+        if not isinstance(layer, dict):
+            continue
+        for key in base:
+            if key not in layer:
+                continue
+            value = layer[key]
+            try:
+                if key in ("k", "top_n"):
+                    value = int(value)
+                    if value < 1:
+                        continue
+                elif key == "nonneg":
+                    if not isinstance(value, bool):
+                        continue
+                elif key == "step_norm":
+                    if value is not None:
+                        value = float(value)
+                        if not value > 0:
+                            continue
+                elif key == "act":
+                    value = str(value).strip().lower()
+                    if value not in EXAMPLE_STEP_ACTS:
+                        continue
+                elif key == "dictionary":
+                    value = str(value).strip().lower()
+                    if value not in TEXT_BRIDGE_DICTIONARIES or value == "dense":  # C's bars need a code
+                        continue
+            except (TypeError, ValueError):
+                continue
+            base[key] = value
+    return base
+
+
 def normalize_reranking_strategy(strategy) -> str:
     strategy = str(strategy or DEFAULT_RERANKING_STRATEGY).strip().lower()
     if strategy in SUPPORTED_RERANKING_STRATEGIES:
@@ -258,7 +303,7 @@ def normalize_dataset_variant(dataset_id: str) -> str:
 
 def default_selection_signal_weight(steering_mode: str) -> float:
     mode = normalize_steering_mode(steering_mode)
-    if mode in {Modalities.SLIDERS, Modalities.HYBRID, Modalities.TOGGLES}:
+    if mode in {Modalities.SLIDERS, Modalities.HYBRID, Modalities.TOGGLES, Modalities.EXAMPLES}:
         return DEFAULT_SELECTION_SIGNAL_WEIGHT_WITH_FEATURE_CONTROLS
     return DEFAULT_SELECTION_SIGNAL_WEIGHT
 
@@ -318,6 +363,7 @@ def normalize_study_config(conf):
     conf["text_evidence"] = normalize_text_evidence(conf.get("text_evidence"))
     conf["text_centroid"] = normalize_text_centroid(conf.get("text_centroid"))
     conf["text_bridge"] = normalize_text_bridge(conf.get("text_bridge"))
+    conf["example_step"] = normalize_example_step(conf.get("example_step"))
 
     legacy_mode = normalize_steering_mode(conf.get("steering_mode", DEFAULT_STEERING_MODE))
     conf["enabled_modalities"] = derive_enabled_modalities(
@@ -384,6 +430,7 @@ def normalize_study_config(conf):
             model.get("text_centroid"), conf["text_centroid"]
         )
         model["text_bridge"] = normalize_text_bridge(model.get("text_bridge"), conf["text_bridge"])
+        model["example_step"] = normalize_example_step(model.get("example_step"), conf["example_step"])
         models.append(model)
 
     conf["models"] = models
@@ -497,6 +544,8 @@ def get_audit_approach_indices(conf, current_phase: int) -> list:
 
 def get_steering_subtitle(steering_mode: str) -> str:
     steering_mode = normalize_steering_mode(steering_mode)
+    if steering_mode == Modalities.EXAMPLES:
+        return "Mark movies to steer your recommendations."
     if steering_mode == Modalities.TEXT:
         return "Describe what you want to steer your recommendations."
     if steering_mode == Modalities.HYBRID:
@@ -508,6 +557,11 @@ def get_steering_subtitle(steering_mode: str) -> str:
 
 def get_steering_guidance(steering_mode: str) -> str:
     steering_mode = normalize_steering_mode(steering_mode)
+    if steering_mode == Modalities.EXAMPLES:
+        return (
+            "Start by reviewing the current recommendations, then mark movies you want more or less "
+            "like before getting updated recommendations."
+        )
     if steering_mode == Modalities.TEXT:
         return (
             "Start by reviewing the current recommendations, then describe the kind of "

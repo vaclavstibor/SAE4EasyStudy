@@ -752,6 +752,108 @@ def record_example_steering(
     return example_row
 
 
+EXAMPLE_STEP_CENTRE = "mean of all catalogue movies (unit item embeddings, as in the centroid step)"
+
+
+def _bars(shown) -> list:
+    return [
+        {"id": c.get("atom_id", c.get("id")), "label": c.get("label"), "coef": round(float(c["coef"]), 4),
+         "atoms": list(c.get("atoms", []))}
+        for c in shown or []
+    ]
+
+
+def record_example_mark(
+    *,
+    participation_id: int,
+    approach_index: int,
+    iteration: int,
+    movie_id: int,
+    direction: int,
+    previous: int,
+    trigger: str,
+    rank: Optional[float],
+    list_id: Optional[str],
+    marks_in_round: int,
+    shown: Optional[list] = None,
+    pending_step_norm: Optional[float] = None,
+) -> SaeSteeringEvent:
+    """Condition C: one mark (more like this +1, less like this -1, removed 0) on a movie of the list on screen."""
+    payload = {
+        "movie_id": int(movie_id),
+        "direction": int(direction),
+        "previous": int(previous),
+        "trigger": str(trigger),
+        "rank": rank,
+        "list_id": list_id,
+        "marks_in_round": int(marks_in_round),
+        "shown": _bars(shown) if shown is not None else None,
+        "pending_step_norm": float(pending_step_norm) if pending_step_norm is not None else None,
+    }
+    return record_event(
+        "example-mark",
+        participation_id=participation_id,
+        approach_index=approach_index,
+        iteration=iteration,
+        modality="examples",
+        source=str(trigger),
+        raw_payload=payload,
+    )
+
+
+def record_example_step(
+    out: dict,
+    marks: list,
+    *,
+    participation_id: int,
+    approach_index: int,
+    iteration: int,
+    active_model: dict,
+) -> SaeSteeringEvent:
+    """Condition C: the step applied by one "Get Recommendations" (also when nothing was marked) and the block's
+    accumulated step (recommendation/example_step.py), as an ``example-steering-applied`` event (the field names the
+    three-way analysis reads: more_movie_ids, less_movie_ids). ``out`` is ``compute_example_step``'s result; its last
+    round is this request."""
+    rounds = list(out.get("rounds") or [])
+    this = rounds[-1] if rounds else {}
+    marked = [int(m["movie_id"]) for m in marks or []]
+    payload = {
+        "movie_ids": marked,
+        "more_movie_ids": [int(m) for m in this.get("more_movie_ids", [])],
+        "less_movie_ids": [int(m) for m in this.get("less_movie_ids", [])],
+        "kind": this.get("kind", "none"),
+        "rounds": len(rounds),
+        "direction_norm": round(float(this.get("direction_norm", 0.0)), 6),
+        "residual": None if this.get("residual") is None else round(float(this["residual"]), 6),
+        "code": [
+            {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"]),
+             "coef_raw": float(c.get("coef_raw", c["coef"]))}
+            for c in this.get("code", [])
+        ],
+        "step": [round(float(x), 6) for x in (this["step"] if this.get("step") is not None else [])],
+        "step_norm": float(this.get("step_norm", 0.0)),
+        "step_norm_group": float(out.get("step_norm_group", 0.0)),
+        "total_step_norm": float(out.get("step_norm", 0.0)),
+        "shown": _bars(out.get("shown")),
+        "act": this.get("act") or (active_model.get("example_step") or {}).get("act"),
+        "k": this.get("k"),
+        "nonneg": this.get("nonneg"),
+        "atom_kind": out.get("atom_kind"),
+        "beta": None if out.get("beta") is None else float(out["beta"]),
+        "centre": EXAMPLE_STEP_CENTRE,
+    }
+    return record_event(
+        "example-steering-applied",
+        participation_id=participation_id,
+        approach_index=approach_index,
+        iteration=iteration,
+        modality="examples",
+        steering_mode=active_model.get("steering_mode"),
+        source="marks",
+        raw_payload=payload,
+    )
+
+
 @transactional
 def record_goal(text: str, *, participation_id: int, approach_index: int) -> SaeSteeringEvent:
     """The goal stated before a block (free text) as a ``goal-text`` event."""
@@ -939,6 +1041,7 @@ def record_recommendation_set(
     list_id: str,
     steering_mode: str,
     debug_payload: dict,
+    no_steering: Optional[bool] = None,
 ) -> SaeRecommendationSet:
     participation = _participation(participation_id)
     conf = _conf(participation)
@@ -1011,6 +1114,7 @@ def record_recommendation_set(
                 for rank, row in enumerate(recommendations or [], start=1)
             ],
             "debug": debug_payload or {},
+            **({"no_steering": bool(no_steering)} if no_steering is not None else {}),
         },
     )
     _attach_refs(event, sae_steering_event=event.id, sae_recommendation_set=rec_set.id)

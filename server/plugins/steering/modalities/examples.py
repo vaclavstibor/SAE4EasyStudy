@@ -142,3 +142,40 @@ class ExampleSteering(SteeringModality):
                 "matched_clusters": derived.get("clusters", []),
             },
         )
+
+
+# -- condition C ("clicks"): more like this / less like this on the movie cards -----------------------------
+
+#: The operators whose step is a vector in ELSA space (the click step is added to it, like the text bridge's).
+CLICK_STEP_OPERATORS = ("latent-centroid", "latent-encoder")
+
+
+def compute_example_step(rounds, *, conf: dict, active_model: dict) -> dict:
+    """The block's accumulated click step (recommendation/example_step.py) for the approach's SAE: ``step`` (in
+    ELSA space), ``rounds`` (per request: groups, code, step), ``shown`` (the read-only bars), ``step_norm``,
+    ``step_norm_group``, ``atom_kind`` and ``beta`` (the operator's beta; the controller hands rank() step / beta).
+    The atoms and the step norm are the text bridge's (its artifact), so C's bars are T's code."""
+    from ..constants import DEFAULT_EXAMPLE_STEP, default_latent_beta, latent_beta
+    from ..study_config import get_reranking_settings
+
+    strategy, params = get_reranking_settings(conf, active_model)
+    if strategy not in CLICK_STEP_OPERATORS:
+        raise ValueError("the click condition needs reranking_strategy latent-centroid or latent-encoder (a step in ELSA space)")
+    from ..recommendation.latent_runtime import get_latent_runtime
+    from ..recommendation.sae_recommender import get_sae_recommender
+
+    model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    cfg = active_model.get("example_step") or DEFAULT_EXAMPLE_STEP
+    out = runtime.example_step(rounds, cfg, default_latent_beta(strategy))
+    out["beta"] = latent_beta(strategy, params)
+    return out
+
+
+def shown_bars(shown) -> list:
+    """The read-only bars in the text bridge's form: id, label, coef (4 decimals), atoms."""
+    return [
+        {"id": c.get("atom_id"), "label": c.get("label"), "coef": round(float(c["coef"]), 4),
+         "atoms": list(c.get("atoms", []))}
+        for c in shown or []
+    ]

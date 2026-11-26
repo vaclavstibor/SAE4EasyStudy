@@ -325,6 +325,79 @@ def apply_example_steering():
     )
 
 
+def _on_screen_movies(conf) -> list:
+    """The list the participant sees in this block (the last one shown)."""
+    from ...approach_state import get_approach_id_map
+    from ...service.participation import get_effective_models
+
+    sequential = conf.get("comparison_mode") == "sequential" and len(get_effective_models(conf)) >= 2
+    key = str(int(session.get("current_phase", 0) or 0)) if sequential else "0"
+    return [int(m) for m in (get_approach_id_map("last_shown_movies_per_phase").get(key) or [])]
+
+
+@bp.route("/example-mark", methods=["POST"])
+def example_mark():
+    """Condition C: one "more like this" / "less like this" mark (or its removal) on a movie of the list on screen.
+    Logged as example-mark; answers the read-only bars of what would act (the block's committed requests plus this
+    request's marks). Nothing acts before Get Recommendations, which sends the marks (example-steering-applied)."""
+    from ...modalities.examples import compute_example_step, shown_bars
+    from ...recommendation.example_step import clean_marks
+    from ...service import example_marks
+
+    try:
+        data = request.get_json(force=True) or {}
+        conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+        active_model = get_active_model_config(conf)
+        if active_model.get("steering_mode") != "examples":
+            raise AuditContractError("marks belong to the click condition only")
+        on_screen = _on_screen_movies(conf)
+        try:
+            movie_id, direction = int(data.get("movie_id")), int(data.get("direction"))
+            previous = int(data.get("previous") or 0)
+        except (TypeError, ValueError):
+            raise AuditContractError("a mark needs a movie id and a direction")
+        if direction not in (1, -1, 0) or previous not in (1, -1, 0):
+            raise AuditContractError("a mark's direction is +1, -1 or 0")
+        if movie_id not in on_screen:
+            raise AuditContractError("this movie is not in the list on screen")
+        trigger = str(data.get("trigger") or "click").strip().lower()
+        if trigger not in ("click", "undo"):
+            trigger = "click"
+        marks = clean_marks(data.get("marks"), allowed=on_screen)
+        if {m["movie_id"]: m["direction"] for m in marks}.get(movie_id, 0) != direction:
+            raise AuditContractError("the marks sent do not contain this change")
+        shown, norm, message = [], None, None
+        try:
+            preview = compute_example_step(example_marks.rounds() + [marks], conf=conf, active_model=active_model)
+            shown, norm = preview.get("shown") or [], float(preview.get("step_norm", 0.0))
+        except Exception as exc:  # the mark is logged anyway; the bars say why they are missing
+            LOG.exception("[example-mark] preview failed")
+            message = "The bars could not be computed: %s" % exc
+        participation_id = session.get("participation_id")
+        if participation_id:
+            rank = data.get("rank")
+            audit.record_example_mark(
+                participation_id=participation_id,
+                approach_index=int(session.get("current_phase", 0)),
+                iteration=int(session.get("iteration", 1)),
+                movie_id=movie_id,
+                direction=direction,
+                previous=previous,
+                trigger=trigger,
+                rank=float(rank) if isinstance(rank, (int, float)) and not isinstance(rank, bool) else None,
+                list_id=str(data["list_id"]) if data.get("list_id") else None,
+                marks_in_round=len(marks),
+                shown=shown,
+                pending_step_norm=norm,
+            )
+        answer = {"status": "ok", "marks": marks, "shown": shown_bars(shown), "pending_step_norm": norm}
+        if message:
+            answer["message"] = message
+        return jsonify(answer)
+    except Exception as exc:
+        return _audit_error_response("example-mark", exc)
+
+
 @bp.route("/search-features", methods=["GET"])
 def search_features():
     query = request.args.get("q", "").strip().lower()
@@ -486,6 +559,9 @@ def reset_steering():
         session["excluded_movies_from_text"] = []
         session["last_text_steering"] = {}
         session["last_example_steering"] = {}
+        from ...service import example_marks
+
+        example_marks.clear()  # condition C: the block's marks are steering too
         session["boosted_liked_ids"] = []
         current_phase = int(session.get("current_phase", 0))
         set_approach_movie_set("persistent_liked_by_phase", current_phase, set())

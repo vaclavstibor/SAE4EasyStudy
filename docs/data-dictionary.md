@@ -202,16 +202,51 @@ The participant searched for a movie while stating initial preferences.
 
 ### Steering actions
 
-#### `example-steering-applied`  (source: server, schema v1)
+#### `example-mark`  (source: server, schema v1)
 
-Steering from example movies was applied.
+Condition C (clicks): the participant marked a movie more like this / less like this, or removed a mark. The marks act when Get Recommendations is clicked (example-steering-applied).
 
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
-| `movie_ids` | list | yes |  |  |
+| `movie_id` | int | yes |  | The marked movie (in the list on screen). |
+| `direction` | int | yes |  | +1 more like this, -1 less like this, 0 the mark was removed. |
+| `previous` | int | yes |  | The movie's mark before this change (+1, -1 or 0). |
+| `trigger` | str | yes |  | click (a mark button) or undo. |
+| `rank` | num | no |  | Position of the movie in the list (1-based). |
+| `list_id` | str | no |  |  |
+| `marks_in_round` | int | yes |  | Marks of this request after the change. |
+| `shown` | list | no |  | The read-only bars after the change (the block's committed requests plus these marks): id, label, coef, atoms. |
+| `pending_step_norm` | num | no |  | Norm of the accumulated step the bars now show. |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
+
+#### `example-steering-applied`  (source: server, schema v1)
+
+Steering from example movies was applied. Condition C (clicks): one event per Get Recommendations (also with no mark); the marks of a block add up like slider values.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `movie_ids` | list | yes |  | The example movies (condition C: every movie marked in this request). |
 | `example_strength` | num | no |  |  |
 | `example_top_k` | int | no |  |  |
 | `movies` | list | no |  |  |
+| `more_movie_ids` | list | no |  | C: movies marked "more like this" that act in this request. |
+| `less_movie_ids` | list | no |  | C: movies marked "less like this" that act in this request. |
+| `kind` | str | no |  | C: the difference taken: more-minus-less, more-minus-all, all-minus-less, or none (nothing marked). |
+| `rounds` | int | no |  | C: requests of the block so far, this one included. |
+| `direction_norm` | num | no |  | C: |d| before scaling (d = the difference of means). |
+| `residual` | num | no |  | C: the part of d the SAE code cannot express (||d - Da|| / ||d||). |
+| `code` | list | no |  | C: the sparse code of d (atom_id, label, coef = weight in the applied unit step, coef_raw = OMP coefficient). |
+| `step` | list | no |  | C: this request's step in ELSA space (6 decimals): step_norm_group * unit(d). |
+| `step_norm` | num | no |  | C: norm of this request's step (0 or one full slider step). |
+| `step_norm_group` | num | no |  | C: one full slider step (the text bridge's per-clause norm). |
+| `total_step_norm` | num | no |  | C: norm of the block's accumulated step (what acts). |
+| `shown` | list | no |  | C: the read-only bars of the accumulated step: id, label, coef, atoms. |
+| `act` | str | no |  | C: dense (d acts) or coded (the code's direction acts). |
+| `k` | int | no |  | C: OMP atoms of the code. |
+| `nonneg` | bool | no |  |  |
+| `atom_kind` | str | no |  | C: the text-bridge artifact's atoms the code uses (decoder). |
+| `beta` | num | no |  | C: the operator's beta; the ranking gets the step as vector / beta. |
+| `centre` | str | no |  | C: what 'the mean of all movies' is. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `feature-adjustment`  (source: server, schema v1, contains free text)
@@ -312,6 +347,7 @@ A recommendation list was shown to the participant.
 | `list_id` | str | yes |  |  |
 | `steering_mode` | str | no |  |  |
 | `items` | list | yes |  | Shown list in rank order: rank, movie_id, title, genres, scores. |
+| `no_steering` | bool | no |  | True when this list followed a round without any change (slider values, text in force, marks): it then continues from the same settings, skips the movies already shown, and the page says so. False for the first list of a block and after a change. |
 | `debug` | dict | no |  | Strategy, beta, matcher and other run details. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 

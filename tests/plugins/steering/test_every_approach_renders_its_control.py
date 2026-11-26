@@ -27,7 +27,7 @@ from tests.plugins.steering.test_interface_js_logic import _markup, _render
 ROOT = Path(__file__).resolve().parents[3]
 CONFIGS = sorted((ROOT / "qa" / "configs").glob("*.json"))
 CREATE_FORM = ROOT / "server/plugins/steering/templates/sae_steering_create.html"
-CONTROLS = {"sliders", "toggles", "text"}
+CONTROLS = {"sliders", "toggles", "text", "examples"}
 NONE_TEXT = "This approach uses movie selection only"
 
 # The stored approaches of the buggy form-made study (copied from the QA database; no participant data).
@@ -63,6 +63,9 @@ def _assert_page_shows_the_control(conf, raw_models, where):
             assert 'id="text-input"' not in html, label + ": sliders and text are separate"
         if mode == "text":
             assert 'id="feature-search-input"' not in html, label + ": sliders and text are separate"
+        if mode == "examples":  # condition C: the marks on the cards, the bars in the panel, nothing else
+            assert 'id="example-bars"' in html, label + ": no bars for the marks"
+            assert 'id="text-input"' not in html and 'type="range"' not in html, label + ": C has only the marks"
 
 
 @pytest.mark.parametrize("path", CONFIGS, ids=[p.name for p in CONFIGS])

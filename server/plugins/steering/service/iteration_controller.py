@@ -38,7 +38,7 @@ from ..study_config import (
     selection_signal_weight_of,
     selections_feed_recommendations,
 )
-from . import audit, steering_state
+from . import audit, example_marks, steering_state
 from .engine import update_elsa_seed_with_likes
 from .participation import get_effective_models
 
@@ -91,6 +91,31 @@ def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str) -> 
         return {**params, "text_vector": [float(x) / beta for x in out["step"]]}
     out = runtime.text_centroid(query, model_cfg.get("text_centroid") or DEFAULT_TEXT_CENTROID)
     return {**params, "text_vector": [float(x) for x in out["vector"]]}
+
+
+def _example_vector(out: dict):
+    """Condition C: the accumulated step handed to rank() as step / beta (rank adds beta * vector), or None when
+    nothing is marked (no edit at all, exactly as without marks)."""
+    step = (out or {}).get("step")
+    if step is None:
+        return None
+    values = [float(x) for x in step]
+    if not any(abs(x) > 0 for x in values):
+        return None
+    beta = float(out.get("beta") or 0)
+    if beta <= 0:
+        raise ValueError("the click condition needs a step operator with beta > 0 (latent-centroid or latent-encoder)")
+    return [x / beta for x in values]
+
+
+def _with_example_vector(params: dict, vector) -> dict:
+    """``params`` with condition C's vector added to the text vector (the two would add in ELSA space)."""
+    if vector is None:
+        return params
+    text = params.get("text_vector")
+    if text is not None:
+        vector = [float(a) + float(b) for a, b in zip(text, vector)]
+    return {**params, "text_vector": list(vector)}
 
 
 def _merge_adjustments(base: dict, extra: dict) -> dict:
@@ -152,6 +177,8 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         return preference_confirmation_error()
 
     shown_map = get_approach_id_map("last_shown_movies_per_phase")
+    # the list on screen when the request was made: condition C's marks may only name these movies
+    on_screen = list(shown_map.get(str(int(current_phase)) if is_sequential_cfg else "0", []) or [])
     if is_sequential_cfg:
         remember_shown_movies(current_phase, shown_map.get(str(int(current_phase)), []))
     elif enable_comparison and len(models) >= 2:
@@ -265,9 +292,23 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     session["seed_genres"] = list(seed_genres)
 
     text_query = _text_query_for_vector()  # after the reset above: a reset drops the request
+
+    # Condition C ("clicks"): this request's marks join the block's; the accumulated step acts as a vector.
+    example_out, example_marks_now, example_rounds, example_vector = None, [], [], None
+    if steering_mode_for_iteration == Modalities.EXAMPLES:
+        from ..modalities.examples import compute_example_step
+        from ..recommendation.example_step import clean_marks
+
+        if is_reset_iteration:
+            example_marks.clear()
+        example_marks_now = clean_marks(data.get("example_marks"), allowed=on_screen)
+        example_rounds = example_marks.commit(int(session.get("iteration", 1)), example_marks_now)
+        example_out = compute_example_step(example_rounds, conf=conf, active_model=active_model_cfg)
+        example_vector = _example_vector(example_out)
+
     # A round that changed nothing: the page says why the list changed little (the list itself skips every
     # movie already shown in the block, as every list does).
-    state_now = steering_state.steering_state(model_adjustments, text_query)
+    state_now = steering_state.steering_state(model_adjustments, text_query, example_rounds)
     steering_changed = state_now != steering_state.state_at_last_list()
     steering_state.remember(state_now)
 
@@ -295,6 +336,15 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 example_metadata=example_metadata,
                 cluster_map=cluster_map,
                 steering_changed=steering_changed,
+            )
+        if example_out is not None:
+            audit.record_example_step(
+                example_out,
+                example_marks_now,
+                participation_id=participation_id,
+                approach_index=int(active_phase),
+                iteration=current_iteration,
+                active_model=active_model_cfg,
             )
 
     selected_movies = session.get("elicitation_selected_movies", [])
@@ -341,7 +391,9 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             k=num_recommendations,
             suppressed_genres=suppressed_genres,
             reranking_strategy=reranking_strategy,
-            reranking_params=_with_text_vector(reranking_params, conf, active_model, text_query),
+            reranking_params=_with_example_vector(
+                _with_text_vector(reranking_params, conf, active_model, text_query), example_vector
+            ),
         )
         recommendations, debug_insights = unwrap_recommendation_payload(payload)
         response_data["recommendations"] = recommendations
@@ -354,6 +406,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 list_id="recs-single",
                 steering_mode=steering_mode_for_iteration,
                 debug_payload=debug_insights,
+                no_steering=not steering_changed,
             )
         shown_map = get_approach_id_map("last_shown_movies_per_phase")
         shown_map[str(int(current_phase))] = [
@@ -441,7 +494,9 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 k=num_recommendations,
                 suppressed_genres=suppressed_genres,
                 reranking_strategy=reranking_strategy,
-                reranking_params=_with_text_vector(reranking_params, conf, models[0], text_query),
+                reranking_params=_with_example_vector(
+                    _with_text_vector(reranking_params, conf, models[0], text_query), example_vector
+                ),
             )
             recommendations, debug_insights = unwrap_recommendation_payload(recommendations_payload)
         else:
@@ -461,6 +516,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 list_id="recs-single",
                 steering_mode=steering_mode_for_iteration,
                 debug_payload=debug_insights,
+                no_steering=not steering_changed,
             )
         shown_map = get_approach_id_map("last_shown_movies_per_phase")
         shown_map["0"] = [
@@ -468,7 +524,12 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         ]
         session["last_shown_movies_per_phase"] = shown_map
 
-    if steering_mode_for_iteration == Modalities.TEXT:
+    if example_out is not None:
+        from ..modalities.examples import shown_bars
+
+        response_data["example_shown"] = shown_bars(example_out.get("shown"))
+        response_data["example_step_norm"] = float(example_out.get("step_norm", 0.0))
+    if steering_mode_for_iteration in (Modalities.TEXT, Modalities.EXAMPLES):
         response_data["updated_features"] = []
     elif steering_mode_for_iteration in (Modalities.SLIDERS, Modalities.HYBRID, Modalities.TOGGLES):
         updated_features = compute_updated_sliders(

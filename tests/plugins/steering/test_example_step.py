@@ -35,10 +35,11 @@ def _d(ss, ids):
     return ss.items[[ITEM_IDS.index(m) for m in ids]].mean(axis=0) - ss.items.mean(axis=0)
 
 
-def test_one_more_group_is_one_full_step_toward_the_marked_movies_mean():
+def test_only_more_is_one_full_step_from_the_mean_of_all_toward_the_marked_movies():
     marks = [{"movie_id": 1002, "direction": 1}, {"movie_id": 1005, "direction": 1}]
     out, ss, _ = _round(marks)
     assert np.allclose(out["step"], 0.5 * _unit(_d(ss, [1002, 1005])))
+    assert out["kind"] == "more-minus-all" and out["more_movie_ids"] == [1002, 1005] and out["less_movie_ids"] == []
     assert out["step_norm"] == pytest.approx(0.5) and out["step_norm_group"] == 0.5
     # one movie or three: the same full step, only the direction changes
     for ids in ([1002], [1002, 1005, 1009]):
@@ -46,18 +47,25 @@ def test_one_more_group_is_one_full_step_toward_the_marked_movies_mean():
         assert res["step_norm"] == pytest.approx(0.5)
 
 
-def test_more_and_less_are_two_signed_steps():
+def test_only_less_points_from_the_marked_movies_to_the_mean_of_all():
+    out, ss, _ = _round([{"movie_id": 1011, "direction": -1}, {"movie_id": 1012, "direction": -1}])
+    assert out["kind"] == "all-minus-less" and out["less_movie_ids"] == [1011, 1012]
+    assert np.allclose(out["step"], -0.5 * _unit(_d(ss, [1011, 1012])))
+
+
+def test_more_and_less_is_one_step_along_mean_more_minus_mean_less():
     marks = [{"movie_id": 1002, "direction": 1}, {"movie_id": 1011, "direction": -1}, {"movie_id": 1012, "direction": -1}]
     out, ss, _ = _round(marks)
-    want = 0.5 * _unit(_d(ss, [1002])) - 0.5 * _unit(_d(ss, [1011, 1012]))
-    assert np.allclose(out["step"], want)
-    assert [(g["sign"], g["movie_ids"]) for g in out["groups"]] == [(1, [1002]), (-1, [1011, 1012])]
-    assert all(c["coef"] > 0 or c["coef"] < 0 for c in out["code"])
-    # the "less" group's code is the negative of what the same movies marked "more" give
-    alone, _, _ = _round([{"movie_id": 1011, "direction": 1}, {"movie_id": 1012, "direction": 1}])
-    less = out["groups"][1]["code"]
-    assert [c["atom_id"] for c in less] == [c["atom_id"] for c in alone["code"]]
-    assert np.allclose([c["coef"] for c in less], [-c["coef"] for c in alone["code"]])
+    rows = lambda ids: ss.items[[ITEM_IDS.index(m) for m in ids]].mean(axis=0)  # noqa: E731
+    assert out["kind"] == "more-minus-less"
+    assert np.allclose(out["step"], 0.5 * _unit(rows([1002]) - rows([1011, 1012])))
+    assert out["step_norm"] == pytest.approx(0.5)  # one full slider step per request, not one per side
+    # the code is of that one direction; swapping more and less flips every coefficient
+    swapped, _, _ = _round([{"movie_id": 1002, "direction": -1}, {"movie_id": 1011, "direction": 1},
+                            {"movie_id": 1012, "direction": 1}])
+    assert [c["atom_id"] for c in swapped["code"]] == [c["atom_id"] for c in out["code"]]
+    assert np.allclose([c["coef"] for c in swapped["code"]], [-c["coef"] for c in out["code"]])
+    assert np.allclose(swapped["step"], -out["step"])
 
 
 def test_the_code_is_the_text_bridges_code_of_the_same_direction(monkeypatch):
@@ -74,7 +82,7 @@ def test_the_code_is_the_text_bridges_code_of_the_same_direction(monkeypatch):
     assert [c["atom_id"] for c in coded["code"]] == [c["atom_id"] for c in t_out["code"]]
     assert np.allclose([c["coef"] for c in coded["code"]], [c["coef"] for c in t_out["code"]])
     assert np.allclose(coded["step"], t_out["step"])
-    assert coded["groups"][0]["residual"] == pytest.approx(t_out["clauses"][0]["residual"])
+    assert coded["residual"] == pytest.approx(t_out["clauses"][0]["residual"])
     # dense (the default) applies d itself; the code is the same, its weights are on the unit d
     dense = es.round_step(marks, ss.items, index_of, centre, art, CFG, 0.5)
     assert np.allclose(dense["step"], 0.5 * _unit(d))
@@ -90,17 +98,22 @@ def test_marks_accumulate_over_the_block_like_slider_values():
     out = es.block_step([r1, [], r2], ss.items, index_of, centre, art, CFG, 0.5)
     single = [es.round_step(r, ss.items, index_of, centre, art, CFG, 0.5)["step"] for r in (r1, r2)]
     assert np.allclose(out["step"], single[0] + single[1])
-    assert len(out["rounds"]) == 3 and out["rounds"][1]["step_norm"] == 0.0 and out["rounds"][1]["groups"] == []
-    assert len(out["code"]) == 2 * CFG["k"]
+    assert len(out["rounds"]) == 3 and out["rounds"][1]["step_norm"] == 0.0 and out["rounds"][1]["kind"] == "none"
+    assert len(out["code"]) == 2 * CFG["k"]  # each request coded on its own (as T codes each clause)
 
 
 def test_unknown_movies_and_empty_rounds_change_nothing():
     out, _, _ = _round([{"movie_id": 7, "direction": 1}])  # 7 is not in the catalogue
-    assert out["step_norm"] == 0.0 and out["code"] == [] and out["groups"][0]["n_found"] == 0
+    assert out["step_norm"] == 0.0 and out["code"] == [] and out["n_more_found"] == 0 and out["kind"] == "none"
+    assert out["more_movie_ids"] == [7]  # logged as marked
+    out, _, _ = _round([{"movie_id": 7, "direction": 1}, {"movie_id": 1003, "direction": -1}])
+    assert out["kind"] == "all-minus-less"  # the side that is in the catalogue
     out, _, _ = _round([])
-    assert out["step_norm"] == 0.0 and out["groups"] == []
+    assert out["step_norm"] == 0.0 and out["kind"] == "none" and out["code"] == []
     with pytest.raises(ValueError, match="act"):
         _round([{"movie_id": 1002, "direction": 1}], {"act": "both"})
+    with pytest.raises(ValueError, match="dictionary"):
+        _round([{"movie_id": 1002, "direction": 1}], {"dictionary": "decoder"})  # the toy artifact has unit atoms
 
 
 def test_clean_marks_keeps_the_last_mark_per_movie_and_only_the_list_on_screen():
@@ -136,6 +149,7 @@ def test_the_study_defaults_are_the_text_bridges_frozen_code():
     from server.plugins.steering.constants import DEFAULT_EXAMPLE_STEP, DEFAULT_TEXT_BRIDGE
 
     assert DEFAULT_EXAMPLE_STEP["act"] == "dense"
-    for key in ("k", "nonneg", "top_n", "step_norm"):
+    assert tuple(es.ACT_CHOICES) == tuple(__import__("server.plugins.steering.constants", fromlist=["x"]).EXAMPLE_STEP_ACTS)
+    for key in ("k", "nonneg", "dictionary", "top_n", "step_norm"):
         assert DEFAULT_EXAMPLE_STEP[key] == DEFAULT_TEXT_BRIDGE[key]
     assert lr.LatentRuntime.example_step.__doc__

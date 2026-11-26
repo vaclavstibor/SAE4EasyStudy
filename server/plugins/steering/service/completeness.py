@@ -27,7 +27,7 @@ from ..study_config import normalize_study_config
 from . import event_types  # noqa: F401  (registers the event schemas)
 
 LOG = logging.getLogger(__name__)
-RULES_VERSION = 1
+RULES_VERSION = 2  # 2: condition C logs its applied step on every request (example-steering-applied)
 DEFAULT_ITERATIONS = 3
 
 
@@ -38,7 +38,8 @@ def _phase_questionnaire(conf: dict, phase: int) -> Optional[str]:
 
 
 def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict[str, object]:
-    """Pure rule check. ``events``: dicts with type, approach_index, iteration, seq."""
+    """Pure rule check. ``events``: dicts with type, approach_index, iteration, seq (``approach-started`` rows also
+    carry the block's ``steering_mode``)."""
     conf = normalize_study_config(conf)
     models = conf.get("models") or []
     n_models = max(len(models), 1)
@@ -54,6 +55,9 @@ def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict
         e["type"] == t and all(e.get(k) == v for k, v in kw.items()) for e in events
     )
 
+    # the block's interface, as the participant met it (the config order is not the participant's order)
+    mode_of = {e.get("approach_index"): e.get("steering_mode") for e in events if e["type"] == "approach-started"}
+
     missing: List[str] = []
     if not have("study-started"):
         missing.append("study-started")
@@ -68,6 +72,9 @@ def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict
             for k in range(1, iterations + 1):
                 if not have("recommendations-shown", approach_index=ai, iteration=k):
                     missing.append("approach %d iteration %d: recommendations-shown" % (ai, k))
+                # condition C: every request logs the step it applied (also with no marks), so a lost write shows
+                if mode_of.get(ai) == "examples" and not have("example-steering-applied", approach_index=ai, iteration=k):
+                    missing.append("approach %d iteration %d: example-steering-applied" % (ai, k))
         if conf.get("require_goal") and not have("goal-text", approach_index=phase):
             missing.append("approach %d: goal-text" % phase)
         if not have("approach-complete", approach_index=phase):
@@ -94,7 +101,17 @@ def _load_events(participation_id: int) -> List[dict]:
         .filter(StudyEvent.participation_id == participation_id)
         .all()
     )
-    return [{"type": t, "approach_index": a, "iteration": i, "seq": s} for t, a, i, s in rows]
+    events = [{"type": t, "approach_index": a, "iteration": i, "seq": s} for t, a, i, s in rows]
+    modes = {
+        seq: (payload or {}).get("steering_mode")
+        for seq, payload in db.session.query(StudyEvent.seq, StudyEvent.payload)
+        .filter(StudyEvent.participation_id == participation_id, StudyEvent.type == "approach-started")
+        .all()
+    }
+    for e in events:
+        if e["type"] == "approach-started":
+            e["steering_mode"] = modes.get(e["seq"])
+    return events
 
 
 def check_participation(participation_id: int, *, persist: bool = True, announce: bool = False) -> dict:

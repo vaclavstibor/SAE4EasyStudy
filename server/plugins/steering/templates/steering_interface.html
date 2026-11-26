@@ -1139,6 +1139,12 @@
             <p class="steering-instructions">
                 This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.
             </p>
+            {% elif steering_mode == 'examples' %}
+            <p class="steering-instructions" id="steering-instructions-examples">
+                Mark movies in the list with “More like this” or “Less like this”. The bars below show what your
+                marks change, and your marks add up over the rounds. A click on a poster still selects the movie.
+                Then click Get Recommendations.
+            </p>
             {% elif steering_mode == 'text' and text_bridge_mode %}
             <p class="steering-instructions" id="steering-instructions-text">
                 Describe in the box below what you want more or less of in your next recommendations, then apply it.
@@ -1188,8 +1194,17 @@
             </div>
             {% endif %}
 
+            <!-- Condition C: the marks on the movie cards are the control; the bars show what they change (read-only) -->
+            {% if steering_mode == 'examples' %}
+            <div class="example-steering" id="example-steering">
+                <div class="text-steering-label">What your marks change</div>
+                <div class="text-steering-hint" id="example-marks-count">No marks in this round yet.</div>
+                <div id="example-bars" class="detected-tags" aria-live="polite"></div>
+            </div>
+            {% endif %}
+
             <!-- Feature Sliders -->
-            {% if steering_mode != 'none' and not (steering_mode == 'text' and text_bridge_mode) %}
+            {% if steering_mode not in ('none', 'examples') and not (steering_mode == 'text' and text_bridge_mode) %}
             {% set read_only_sliders = (steering_mode == 'text') %}
             <div class="sliders-section" id="sliders-section">
                 {% if read_only_sliders %}
@@ -1301,6 +1316,7 @@
             maxIterations: {{ max_iterations|default(3) }},
             steeringMode: '{{ steering_mode|default("sliders") }}',
             readOnlySliders: {{ 'true' if steering_mode == 'text' else 'false' }},
+            exampleMode: {{ 'true' if steering_mode == 'examples' else 'false' }},
             enabledModalities: {{ enabled_modalities | tojson }},
             toggleDefaultWeight: {{ toggle_default_weight|default(0.65) }}
         };
@@ -1313,7 +1329,8 @@
             parseTextSteering: '{{ url_for("sae_steering.parse_text_steering") }}',
             steeringSuggestions: '{{ url_for("sae_steering.steering_suggestions") }}',
             resetSteering: '{{ url_for("sae_steering.reset_steering") }}',
-            clearTextSteering: '{{ url_for("sae_steering.clear_text_steering") }}'
+            clearTextSteering: '{{ url_for("sae_steering.clear_text_steering") }}',
+            exampleMark: '{{ url_for("sae_steering.example_mark") }}'
         };
         const TEXT_STEERING_MAX_CHARS = {{ text_steering_max_chars|default(200) }};
         const TEXT_STEERING_COMPOSITION_MODE = '{{ text_steering_composition_mode|default("replace") }}';
@@ -1353,6 +1370,7 @@
 
         const likedMovies = {};
         const likedInIteration = {};
+        const exampleMarks = {};   // condition C: {movieId: +1 more like this | -1 less like this}, this round only
         const searchQueryHistory = [];
 
         function logUiEvent(eventType, payload = {}) {
@@ -1398,6 +1416,12 @@
         function setSteeringLocked(locked) {
             const panel = document.getElementById('steering-panel');
             if (panel) panel.classList.toggle('locked', locked);
+            // condition C: the marks are step 2, like the sliders and the text box (after the selection)
+            document.querySelectorAll('.mark-btn').forEach(button => { button.disabled = locked; });
+        }
+
+        function steeringIsLocked() {
+            return !!document.getElementById('steering-panel')?.classList.contains('locked');
         }
 
         function refreshResolutionGate(showToastOnFail = false) {
@@ -1787,6 +1811,117 @@
                 before: change.before, after: change.after });
         }
 
+        // Read-only signed bars of the concepts a step moved: the text bridge (T) and the marks (C) draw the same.
+        function conceptBarsHtml(shownAtoms, ariaLabel) {
+            const atoms = Array.isArray(shownAtoms) ? shownAtoms : [];
+            if (!atoms.length) return '';
+            const maxCoef = Math.max(1e-9, ...atoms.map(a => Math.abs(Number(a.coef))));
+            return `
+                        <div class="text-bridge-bars" aria-label="${escapeText(ariaLabel)}">
+                            ${atoms.map(a => {
+                                const pct = Math.round(50 * Math.abs(Number(a.coef)) / maxCoef);
+                                const neg = Number(a.coef) < 0;
+                                return `<div class="text-bridge-row"><span class="text-bridge-label">${escapeText(a.label)}</span>
+                                    <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
+                                        style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
+                            }).join('')}
+                        </div>`;
+        }
+
+        // ---- condition C: more like this / less like this (pure parts first) ----
+        function markAfterClick(current, clicked) {
+            return current === clicked ? 0 : clicked;   // the same button again removes the mark
+        }
+
+        function exampleMarksPayload(marks) {
+            return Object.entries(marks)
+                .filter(([, d]) => d === 1 || d === -1)
+                .map(([id, d]) => ({ movie_id: Number(id), direction: d }));
+        }
+
+        function marksCountText(marks) {
+            const list = exampleMarksPayload(marks);
+            const more = list.filter(m => m.direction === 1).length;
+            const less = list.length - more;
+            if (!list.length) return 'No marks in this round yet.';
+            return `In this round: ${more} “more like this”, ${less} “less like this”.`;
+        }
+
+        function renderExampleBars(shown) {
+            const box = document.getElementById('example-bars');
+            if (box) box.innerHTML = conceptBarsHtml(shown, 'Concepts moved by your marks (read-only)');
+            const count = document.getElementById('example-marks-count');
+            if (count) count.textContent = marksCountText(exampleMarks);
+        }
+
+        function markBarHtml(movieId) {
+            const mark = exampleMarks[movieId] || 0;
+            const locked = steeringIsLocked() || isStudyLocked;
+            const button = (dir, cls, text) => `<button type="button" class="mark-btn ${cls}${mark === dir ? ' active' : ''}"
+                aria-pressed="${mark === dir}" ${locked ? 'disabled' : ''}
+                onclick="event.stopPropagation(); markFromButton(this, ${dir})"
+                onkeydown="event.stopPropagation()">${text}</button>`;
+            return `<div class="rec-mark-bar" role="group" aria-label="Steer with this movie">
+                ${button(1, 'mark-more', 'More like this')}${button(-1, 'mark-less', 'Less like this')}</div>`;
+        }
+
+        function syncMarkUI(movieId) {
+            const mark = exampleMarks[movieId] || 0;
+            document.querySelectorAll(`.rec-card[data-movie-id="${movieId}"]`).forEach(card => {
+                card.classList.toggle('marked-more', mark === 1);
+                card.classList.toggle('marked-less', mark === -1);
+                card.querySelectorAll('.mark-btn').forEach(button => {
+                    const dir = button.classList.contains('mark-more') ? 1 : -1;
+                    button.classList.toggle('active', mark === dir);
+                    button.setAttribute('aria-pressed', String(mark === dir));
+                });
+            });
+        }
+
+        // Set a movie's mark (+1, -1 or 0), log it, and show the bars the server computes for it.
+        async function setMark(movieId, value, context = {}, trigger = 'click', record = true) {
+            const before = exampleMarks[movieId] || 0;
+            if (value === before) return true;
+            const restore = () => {
+                if (before) exampleMarks[movieId] = before; else delete exampleMarks[movieId];
+                syncMarkUI(movieId);
+            };
+            if (value) exampleMarks[movieId] = value; else delete exampleMarks[movieId];
+            syncMarkUI(movieId);
+            try {
+                const response = await fetch(ROUTES.exampleMark, {
+                    method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS,
+                    body: JSON.stringify({ movie_id: movieId, direction: value, previous: before, trigger,
+                        rank: context.rank ?? null, list_id: context.list_id ?? null,
+                        marks: exampleMarksPayload(exampleMarks) })
+                });
+                const data = await response.json();
+                if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
+                if (record) pushControlChange({ kind: 'mark', id: movieId, before, after: value });
+                renderExampleBars(data.shown || []);
+                if (data.message) showToast(data.message);
+                if (trigger === 'undo') showToast('Your last change was undone.');
+                return true;
+            } catch (error) {
+                console.error(error);
+                restore();
+                renderExampleBars(null);
+                showToast('Could not record the mark. Please try again.');
+                return false;
+            }
+        }
+
+        function markFromButton(button, direction) {
+            const card = button.closest('.rec-card');
+            if (!card || isStudyLocked || steeringIsLocked()) return;
+            const movieId = parseInt(card.dataset.movieId, 10);
+            if (Number.isNaN(movieId)) return;
+            const rank = parseInt(card.dataset.rank || '', 10);
+            const after = markAfterClick(exampleMarks[movieId] || 0, direction);
+            runBusy(() => setMark(movieId, after, { rank: Number.isNaN(rank) ? null : rank,
+                list_id: card.dataset.listId || null }, 'click', true));
+        }
+
         function escapeText(value) {
             return String(value).replace(/[&<>"']/g, ch => (
                 { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -1842,6 +1977,9 @@
             if (!change) return false;
             logUiEvent('ui-event', { action: 'undo', source: change.kind, before: change.before, after: change.after,
                 feature_id: change.id || null });
+            if (change.kind === 'mark') {
+                return setMark(change.id, change.before, {}, 'undo', false);
+            }
             if (change.kind === 'slider') {
                 featureAdjustments[change.id] = change.before;
                 sliderCommitted[change.id] = change.before;
@@ -1956,18 +2094,7 @@
                         `;
                         }).join('');
                     // Text bridge: the concepts the sentence moved, read-only signed bars (no slider is set).
-                    const shownAtoms = Array.isArray(data.text_bridge_shown) ? data.text_bridge_shown : [];
-                    const maxCoef = Math.max(1e-9, ...shownAtoms.map(a => Math.abs(Number(a.coef))));
-                    const bridgeBars = shownAtoms.length ? `
-                        <div class="text-bridge-bars" aria-label="Concepts moved by your sentence (read-only)">
-                            ${shownAtoms.map(a => {
-                                const pct = Math.round(50 * Math.abs(Number(a.coef)) / maxCoef);
-                                const neg = Number(a.coef) < 0;
-                                return `<div class="text-bridge-row"><span class="text-bridge-label">${esc(a.label)}</span>
-                                    <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
-                                        style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
-                            }).join('')}
-                        </div>` : '';
+                    const bridgeBars = conceptBarsHtml(data.text_bridge_shown, 'Concepts moved by your sentence (read-only)');
                     container.innerHTML = features.map(feature => `
                         <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1"
                               title="${feature.phrase ? `from &quot;${String(feature.phrase).replace(/"/g, '&quot;')}&quot;` : ''}">
@@ -2002,6 +2129,8 @@
                 syncSlider(featureId, 0);
             });
             window.excludedMoviesFromText = [];
+            Object.keys(exampleMarks).forEach(movieId => { delete exampleMarks[movieId]; syncMarkUI(movieId); });
+            if (CONFIG.exampleMode) renderExampleBars([]);
             const container = document.getElementById('detected-tags-container');
             if (container) container.innerHTML = '';
             const noMatchBox = document.getElementById('text-steering-no-match');
@@ -2143,7 +2272,8 @@
                         liked_movies: Object.keys(likedMovies).map(Number),
                         preferences_approved: preferencesApproved,
                         search_context: collectSearchContext(),
-                        control_state: controlState
+                        control_state: controlState,
+                        example_marks: exampleMarksPayload(exampleMarks)
                     })
                 });
 
@@ -2159,6 +2289,10 @@
                     refreshUndoButton();
 
                     recordActivity();
+                    // condition C: this round's marks now act (the server added them to the block's); a new list,
+                    // a new round. The bars keep showing what acts.
+                    Object.keys(exampleMarks).forEach(movieId => { delete exampleMarks[movieId]; });
+                    if (CONFIG.exampleMode) renderExampleBars(data.example_shown || []);
 
                     if (CONFIG.enableComparison) {
                         renderRecommendations('recs-model-a', data.recommendations_a || data.recommendations);
@@ -2316,8 +2450,9 @@
                 const safeUrl = (rec.url || '').replace(/"/g, '&quot;');
                 const selectedClass = isSelected ? ' selected' : '';
 
+                const markClass = CONFIG.exampleMode ? ' with-marks' : '';
                 return `
-                    <div class="rec-card${selectedClass}"
+                    <div class="rec-card${selectedClass}${markClass}"
                         data-movie-id="${movieId}"
                         data-rank="${idx + 1}"
                         data-list-id="${containerId}"
@@ -2334,6 +2469,7 @@
                         <div class="rec-hover-info">
                             <div class="rec-title" title="${rec.title}">${rec.title}</div>
                             <div class="rec-genres">${renderGenrePills(rec.metadata || '')}</div>
+                            ${CONFIG.exampleMode ? markBarHtml(movieId) : ''}
                         </div>
                     </div>
                 `;
@@ -2345,6 +2481,7 @@
         // Card selection logic (like-only)
         // ------------------------------------------------------------------
         function onRecommendationKeydown(event, card) {
+            if (event.target !== card) return;  // keys on a button inside the card are the button's
             if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
                 toggleLikeFromCard(card);

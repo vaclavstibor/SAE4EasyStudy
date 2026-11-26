@@ -38,7 +38,7 @@ from ..study_config import (
     model_page_control,
     normalize_study_config,
 )
-from . import audit, goals, steering_state
+from . import audit, example_marks, goals, steering_state
 from .participation import get_effective_models, phase_display_name
 
 
@@ -189,7 +189,9 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         session["seed_genres"] = list(seed_genres)
         session["cumulative_adjustments"] = {}
         session["feature_adjustments"] = {}
-        # This list is built without any steering: it is the baseline the next request is compared with.
+        # This list is built without any steering: it is the baseline the next request is compared with,
+        # and condition C's marks start again (as the slider values do).
+        example_marks.clear()
         steering_state.remember(steering_state.steering_state())
 
         empty_adj = {}
@@ -214,6 +216,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
                     list_id="recs-single",
                     steering_mode=active_model.get("steering_mode", DEFAULT_STEERING_MODE),
                     debug_payload=initial_debug,
+                    no_steering=False,  # the first list of a block follows no round
                 )
         elif enable_comparison and len(models) >= 2:
             seen_a = get_approach_movie_set("seen_movies_per_phase", 0)
@@ -246,6 +249,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
                     list_id="recs-model-a",
                     steering_mode=models[0].get("steering_mode", DEFAULT_STEERING_MODE),
                     debug_payload=initial_debug_a,
+                    no_steering=False,  # the first list of a block follows no round
                 )
                 audit.record_recommendation_set(
                     initial_recs_b,
@@ -255,6 +259,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
                     list_id="recs-model-b",
                     steering_mode=models[1].get("steering_mode", DEFAULT_STEERING_MODE),
                     debug_payload=initial_debug_b,
+                    no_steering=False,  # the first list of a block follows no round
                 )
         else:
             if models:
@@ -278,6 +283,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
                         list_id="recs-single",
                         steering_mode=models[0].get("steering_mode", DEFAULT_STEERING_MODE),
                         debug_payload=initial_debug,
+                        no_steering=False,  # the first list of a block follows no round
                     )
             else:
                 initial_recs = generate_steered_recommendations(

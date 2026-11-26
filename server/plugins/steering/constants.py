@@ -37,6 +37,8 @@ SUPPORTED_STEERING_MODES = {
     Modalities.TEXT,
     Modalities.HYBRID,
     Modalities.NONE,
+    # condition C ("clicks"): "more like this" / "less like this" on the movie cards (recommendation/example_step.py)
+    Modalities.EXAMPLES,
 }
 SUPPORTED_FEATURE_SELECTION_ALGORITHMS = {
     "personalized_grouped_topk",
@@ -253,14 +255,17 @@ DEFAULT_TEXT_BRIDGE = {
     ),
 }
 #: Condition C ("clicks", recommendation/example_step.py; THREEWAY.md): what acts and the code shown read-only.
-#: act "dense" = the marked movies' mean minus the mean of all movies (the THREEWAY definition), "coded" = its SAE
-#: code's direction (as the text bridge applies). The code and the step norm are the text bridge's frozen ones:
-#: signed OMP k 20 over the artifact's decoder atoms, 5 bars, step_norm None = the artifact's 0.264525 (one full
-#: slider step) per marked group ("more" / "less") of one request.
+#: act "dense" = the request's difference of means (mean "more" - mean "less", or against the mean of all movies when
+#: one side is empty) acts, "coded" = its SAE code's direction acts (as the text bridge applies). The code and the step
+#: norm are the text bridge's frozen ones and stay selectable here (they follow T if its method changes): signed OMP
+#: k 20 over the artifact's decoder atoms, 5 bars, step_norm None = the artifact's 0.264525 (one full slider step) per
+#: request.
+EXAMPLE_STEP_ACTS = ("dense", "coded")
 DEFAULT_EXAMPLE_STEP = {
     "act": "dense",
     "k": DEFAULT_TEXT_BRIDGE["k"],
     "nonneg": DEFAULT_TEXT_BRIDGE["nonneg"],
+    "dictionary": DEFAULT_TEXT_BRIDGE["dictionary"],
     "top_n": DEFAULT_TEXT_BRIDGE["top_n"],
     "step_norm": DEFAULT_TEXT_BRIDGE["step_norm"],
 }

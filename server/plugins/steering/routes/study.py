@@ -431,6 +431,7 @@ def _do_advance_phase(next_phase_idx):
     # Drop it anyway so the session payload doesn't carry dead bytes
     # forward across N phases.
     session.pop("last_text_steering", None)
+    session.pop("example_marks", None)  # condition C: marks never act in another block (scoped anyway)
     if session.get("participation_id"):
         conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
         audit.ensure_approach_run(

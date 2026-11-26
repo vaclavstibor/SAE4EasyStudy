@@ -160,12 +160,53 @@ register(
 register(
     "example-steering-applied",
     [
-        F("movie_ids", "list"),
+        F("movie_ids", "list", doc="The example movies (condition C: every movie marked in this request)."),
         F("example_strength", "num", required=False),
         F("example_top_k", "int", required=False),
         F("movies", "list", required=False),
+        # condition C ("clicks"), one event per request (also when nothing was marked): recommendation/example_step.py
+        F("more_movie_ids", "list", required=False, doc="C: movies marked \"more like this\" that act in this request."),
+        F("less_movie_ids", "list", required=False, doc="C: movies marked \"less like this\" that act in this request."),
+        F("kind", "str", required=False,
+          doc="C: the difference taken: more-minus-less, more-minus-all, all-minus-less, or none (nothing marked)."),
+        F("rounds", "int", required=False, doc="C: requests of the block so far, this one included."),
+        F("direction_norm", "num", required=False, doc="C: |d| before scaling (d = the difference of means)."),
+        F("residual", "num", required=False, doc="C: the part of d the SAE code cannot express (||d - Da|| / ||d||)."),
+        F("code", "list", required=False,
+          doc="C: the sparse code of d (atom_id, label, coef = weight in the applied unit step, coef_raw = OMP coefficient)."),
+        F("step", "list", required=False, doc="C: this request's step in ELSA space (6 decimals): step_norm_group * unit(d)."),
+        F("step_norm", "num", required=False, doc="C: norm of this request's step (0 or one full slider step)."),
+        F("step_norm_group", "num", required=False, doc="C: one full slider step (the text bridge's per-clause norm)."),
+        F("total_step_norm", "num", required=False, doc="C: norm of the block's accumulated step (what acts)."),
+        F("shown", "list", required=False, doc="C: the read-only bars of the accumulated step: id, label, coef, atoms."),
+        F("act", "str", required=False, doc="C: dense (d acts) or coded (the code's direction acts)."),
+        F("k", "int", required=False, doc="C: OMP atoms of the code."),
+        F("nonneg", "bool", required=False),
+        F("atom_kind", "str", required=False, doc="C: the text-bridge artifact's atoms the code uses (decoder)."),
+        F("beta", "num", required=False, doc="C: the operator's beta; the ranking gets the step as vector / beta."),
+        F("centre", "str", required=False, doc="C: what 'the mean of all movies' is."),
     ],
-    description="Steering from example movies was applied.",
+    description="Steering from example movies was applied. Condition C (clicks): one event per Get Recommendations "
+    "(also with no mark); the marks of a block add up like slider values.",
+    group="steering",
+)
+register(
+    "example-mark",
+    [
+        F("movie_id", "int", doc="The marked movie (in the list on screen)."),
+        F("direction", "int", doc="+1 more like this, -1 less like this, 0 the mark was removed."),
+        F("previous", "int", doc="The movie's mark before this change (+1, -1 or 0)."),
+        F("trigger", "str", doc="click (a mark button) or undo."),
+        F("rank", "num", required=False, doc="Position of the movie in the list (1-based)."),
+        F("list_id", "str", required=False),
+        F("marks_in_round", "int", doc="Marks of this request after the change."),
+        F("shown", "list", required=False,
+          doc="The read-only bars after the change (the block's committed requests plus these marks): id, label, "
+          "coef, atoms."),
+        F("pending_step_norm", "num", required=False, doc="Norm of the accumulated step the bars now show."),
+    ],
+    description="Condition C (clicks): the participant marked a movie more like this / less like this, or removed "
+    "a mark. The marks act when Get Recommendations is clicked (example-steering-applied).",
     group="steering",
 )
 register(
@@ -216,6 +257,10 @@ register(
         F("list_id", "str"),
         F("steering_mode", "str", required=False),
         F("items", "list", doc="Shown list in rank order: rank, movie_id, title, genres, scores."),
+        F("no_steering", "bool", required=False,
+          doc="True when this list followed a round without any change (slider values, text in force, marks): it "
+          "then continues from the same settings, skips the movies already shown, and the page says so. False for "
+          "the first list of a block and after a change."),
         F("debug", "dict", required=False, doc="Strategy, beta, matcher and other run details."),
     ],
     description="A recommendation list was shown to the participant.",
