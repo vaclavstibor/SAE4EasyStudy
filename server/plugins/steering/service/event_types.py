@@ -294,6 +294,12 @@ for _name in ("approach-questionnaire", "final-questionnaire"):
               doc="Final page: each forced choice (A/B) mapped back to the condition id (e.g. s, t)."),
             F("label_to_condition", "dict", required=False,
               doc="Final page: the participant's neutral label of each condition."),
+            F("rank_conditions", "dict", required=False,
+              doc="Three-way final page: per criterion (r1_preference, r2_better_recs, r3_more_control, r4_easier) "
+              "the rank of each condition (1 = best), mapped back from the A/B/C answers <criterion>_<label>."),
+            F("rank_pairwise", "dict", required=False,
+              doc="Three-way final page: per criterion and pair of conditions (s_vs_t, s_vs_c, t_vs_c) the one "
+              "ranked higher."),
         ],
         description="Questionnaire answers were submitted.",
         group="questionnaire",

@@ -1,0 +1,147 @@
+<!--
+  SAE Steering Study - three-way interface study (S, T, C), final page
+  =====================================================================
+  The RECALL_HTML token is the recall aid (each block's label, goal, last list), built by the server.
+  The RANKING_HTML token holds the rankings R1-R4 (overall, recommendations, control, ease; the order of F1-F4 in the
+  two-way page): every approach gets a place 1st..3rd, no ties (the page clears a place taken twice and the server
+  checks it). The server maps the A/B/C ranks back to the conditions (event fields rank_conditions, rank_pairwise).
+  The rest is the two-way final page unchanged. No attention check here: the after-block questionnaires carry them.
+-->
+
+<div class="q-wrap">
+
+<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+     style="display:none"
+     onload="
+(function(){
+  if(document.getElementById('psa-injected-css')) return;
+  var s=document.createElement('style');
+  s.id='psa-injected-css';
+  s.textContent=`
+  .q-wrap{max-width:720px;margin:0 auto 32px;text-align:left}
+  .q-wrap .form-group{margin-bottom:1.3rem}
+  .q-wrap .likert-row{display:flex;flex-wrap:nowrap;gap:0;border:1px solid #dee2e6;border-radius:.25rem;overflow:hidden;background:#f8f9fa}
+  .q-wrap .likert-row label{flex:1 1 0;text-align:center;padding:10px 4px;cursor:pointer;font-size:.85em;font-weight:500;color:#495057;border-right:1px solid #dee2e6;user-select:none;margin:0;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s}
+  .q-wrap .likert-row label:last-child{border-right:none}
+  .q-wrap .likert-row label:hover{background:#e2e6ea;color:#212529}
+  .q-wrap .likert-row input[type=radio]{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+  .q-wrap .likert-row input[type=radio]:checked+span{font-weight:700;color:#007bff}
+  .q-wrap .likert-row label.lk-sel{background:#cce5ff;color:#004085}
+  .q-wrap .likert-anchors{display:flex;justify-content:space-between;font-size:.72em;color:#6c757d;margin-top:4px;padding:0 2px}
+  .q-wrap .q-hint{font-size:.78em;color:#6c757d;margin-top:-0.3rem;margin-bottom:0.5rem}
+  `;
+  document.head.appendChild(s);
+  document.addEventListener('change',function(e){
+    if(e.target.type==='radio'&&e.target.closest('.likert-row')){
+      var ls=e.target.closest('.likert-row').querySelectorAll('label');
+      for(var i=0;i<ls.length;i++) ls[i].classList.remove('lk-sel');
+      e.target.closest('label').classList.add('lk-sel');
+    }
+  });
+})();
+">
+<style>
+  .q-wrap .choice-row{display:flex;gap:12px}
+  .q-wrap .choice-row label{flex:1 1 0;text-align:center;padding:12px 8px;cursor:pointer;border:1px solid #dee2e6;border-radius:.25rem;background:#f8f9fa;font-weight:600;margin:0;user-select:none}
+  .q-wrap .choice-row label:hover{background:#e2e6ea}
+  .q-wrap .choice-row input[type=radio]{position:absolute;opacity:0;width:0;height:0}
+  .q-wrap .choice-row label:has(input:checked){background:#cce5ff;border-color:#007bff;color:#004085}
+  .q-wrap .goal-reminder{background:#f1f5f9;border-left:3px solid #94a3b8;border-radius:4px;padding:8px 12px;margin-bottom:12px}
+  .q-wrap .ranking-table{width:100%;border-collapse:separate;border-spacing:0 6px}
+  .q-wrap .ranking-table th{font-weight:600;font-size:.85em;text-align:center;padding:2px 6px}
+  .q-wrap .ranking-table th[scope=row]{text-align:left;white-space:nowrap}
+  .q-wrap .ranking-cell{display:block;margin:0;padding:8px 4px;text-align:center;cursor:pointer;border:1px solid #dee2e6;border-radius:.25rem;background:#f8f9fa;font-weight:600;user-select:none}
+  .q-wrap .ranking-cell:hover{background:#e2e6ea}
+  .q-wrap .ranking-cell input[type=radio]{position:absolute;opacity:0;width:0;height:0}
+  .q-wrap .ranking-cell:has(input:checked){background:#cce5ff;border-color:#007bff;color:#004085}
+  .q-wrap .ranking-question.ranking-invalid .ranking-table{outline:2px solid #dc3545;outline-offset:4px;border-radius:4px}
+</style>
+
+<div class="text-center mb-4">
+  <h4 class="font-weight-bold">Final questionnaire</h4>
+  <p class="text-muted small">Here is what you asked for and what you got in each approach.</p>
+</div>
+
+%%RECALL_HTML%%
+
+<div class="card mb-3">
+  <div class="card-header font-weight-bold text-primary">Which approach?</div>
+  <div class="card-body">
+    <p class="q-hint">For each question, give every approach a different place: 1st is the best.</p>
+%%RANKING_HTML%%
+  </div>
+</div>
+<div class="card mb-3">
+  <div class="card-header font-weight-bold text-primary">About the study</div>
+  <div class="card-body">
+
+    <div class="form-group">
+      <label class="font-weight-bold">Do you know the author of this study personally?</label>
+      <div class="choice-row">
+        <label><input type="radio" name="know_author" value="yes" required><span>Yes</span></label>
+        <label><input type="radio" name="know_author" value="no"><span>No</span></label>
+      </div>
+    </div>
+    <div class="form-group mb-0">
+      <label class="font-weight-bold" for="h_purpose_text">What do you think this study was testing?</label>
+      <textarea class="form-control" name="h_purpose_text" id="h_purpose_text" rows="3" maxlength="500" required placeholder="In your own words"></textarea>
+    </div>
+  </div>
+</div>
+<div class="card mb-3">
+  <div class="card-header font-weight-bold text-primary">About you</div>
+  <div class="card-body">
+
+    <div class="form-group">
+      <label class="font-weight-bold" for="demo_age_band">Age band</label>
+      <select class="custom-select" name="demo_age_band" id="demo_age_band" required>
+        <option value="">- Select -</option>
+        <option value="18-24">18-24</option>
+        <option value="25-34">25-34</option>
+        <option value="35-44">35-44</option>
+        <option value="45-54">45-54</option>
+        <option value="55-64">55-64</option>
+        <option value="65+">65 or older</option>
+        <option value="na">Prefer not to say</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="font-weight-bold" for="demo_field">Field of study or work</label>
+      <select class="custom-select" name="demo_field" id="demo_field" required>
+        <option value="">- Select -</option>
+        <option value="cs_it">Computer science / IT</option>
+        <option value="engineering">Engineering</option>
+        <option value="natural_sci">Natural sciences / mathematics</option>
+        <option value="health">Health / medicine</option>
+        <option value="business">Business / economics / law</option>
+        <option value="social_sci">Social sciences</option>
+        <option value="humanities_arts">Humanities / arts / media</option>
+        <option value="education">Education</option>
+        <option value="other">Other</option>
+        <option value="na">Prefer not to say</option>
+      </select>
+    </div>
+    <div class="form-group mb-0">
+      <label class="font-weight-bold">How familiar are you with movies in general?</label>
+      <div class="likert-row">
+        <label><input type="radio" name="demo_movie_familiarity" value="1" required><span>1</span></label>
+        <label><input type="radio" name="demo_movie_familiarity" value="2"><span>2</span></label>
+        <label><input type="radio" name="demo_movie_familiarity" value="3"><span>3</span></label>
+        <label><input type="radio" name="demo_movie_familiarity" value="4"><span>4</span></label>
+        <label><input type="radio" name="demo_movie_familiarity" value="5"><span>5</span></label>
+      </div>
+      <div class="likert-anchors"><span>Rarely watch movies</span><span>Movie enthusiast</span></div>
+    </div>
+  </div>
+</div>
+<div class="card mb-4">
+  <div class="card-header font-weight-bold text-primary">Comment</div>
+  <div class="card-body">
+    <div class="form-group mb-0">
+      <label class="font-weight-bold" for="comment_text">Anything else you would like to tell us? (optional)</label>
+      <textarea class="form-control" name="comment_text" id="comment_text" rows="3" maxlength="1000" placeholder="(optional)"></textarea>
+    </div>
+  </div>
+</div>
+
+</div><!-- /.q-wrap -->

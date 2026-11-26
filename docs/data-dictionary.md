@@ -366,6 +366,8 @@ Questionnaire answers were submitted.
 | `attention_check_passed` | bool | no |  |  |
 | `forced_choice_conditions` | dict | no |  | Final page: each forced choice (A/B) mapped back to the condition id (e.g. s, t). |
 | `label_to_condition` | dict | no |  | Final page: the participant's neutral label of each condition. |
+| `rank_conditions` | dict | no |  | Three-way final page: per criterion (r1_preference, r2_better_recs, r3_more_control, r4_easier) the rank of each condition (1 = best), mapped back from the A/B/C answers <criterion>_<label>. |
+| `rank_pairwise` | dict | no |  | Three-way final page: per criterion and pair of conditions (s_vs_t, s_vs_c, t_vs_c) the one ranked higher. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `final-questionnaire`  (source: server, schema v1, contains free text)
@@ -381,6 +383,8 @@ Questionnaire answers were submitted.
 | `attention_check_passed` | bool | no |  |  |
 | `forced_choice_conditions` | dict | no |  | Final page: each forced choice (A/B) mapped back to the condition id (e.g. s, t). |
 | `label_to_condition` | dict | no |  | Final page: the participant's neutral label of each condition. |
+| `rank_conditions` | dict | no |  | Three-way final page: per criterion (r1_preference, r2_better_recs, r3_more_control, r4_easier) the rank of each condition (1 = best), mapped back from the A/B/C answers <criterion>_<label>. |
+| `rank_pairwise` | dict | no |  | Three-way final page: per criterion and pair of conditions (s_vs_t, s_vs_c, t_vs_c) the one ranked higher. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### System

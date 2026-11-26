@@ -15,7 +15,7 @@ from server.platform.shared.common import (
 from ..constants import PLUGIN_NAME
 from ..paths import ensure_questionnaire_cached
 from ..plugin import bp, get_lang, languages
-from ..service import assignment, audit, channel, goals, recall
+from ..service import assignment, audit, channel, goals, ranking, recall
 from ..service.participation import (
     ensure_participation_for_guid,
     get_approach_labels,
@@ -359,8 +359,18 @@ def _set_approach_questionnaire_context(conf, phase):
     }
 
 
+def _block_letters(conf):
+    """The neutral letter of each block in the order the participant met them (e.g. ["B", "A", "C"])."""
+    letters = []
+    for phase in range(len(get_effective_models(conf))):
+        name = phase_display_name(conf, phase, fallback=approach_label(phase)) or approach_label(phase)
+        letters.append(name.replace("Approach ", "", 1).strip())
+    return letters
+
+
 def _set_final_questionnaire_context(conf):
-    """The recall aid for the final page: each block's label, goal and last list."""
+    """The recall aid for the final page (each block's label, goal and last list) and, for a final page that ranks
+    the approaches, the ranking questions with the rows in block order."""
     participation_id = session.get("participation_id")
     blocks = []
     for phase in range(len(get_effective_models(conf))):
@@ -371,7 +381,10 @@ def _set_final_questionnaire_context(conf):
                 "items": recall.last_list(participation_id, phase) if participation_id else [],
             }
         )
-    session["questionnaire_context"] = {"RECALL_HTML": recall.render_recall_html(blocks)}
+    session["questionnaire_context"] = {
+        "RECALL_HTML": recall.render_recall_html(blocks),
+        "RANKING_HTML": ranking.render_ranking_html(_block_letters(conf)),
+    }
 
 
 def goal_needed_before_steering(conf=None):
@@ -560,6 +573,26 @@ def _forced_choice_derived(conf, answers):
     }
 
 
+def _ranking_derived(conf, answers):
+    """``(derived, problems)`` of a final page that ranks the approaches (service/ranking.py): the ranks mapped back
+    to the conditions (rank_conditions), the pairwise choices read from them (rank_pairwise) and the participant's
+    label mapping. ``problems`` is non-empty when a question is not a ranking (a tie or a missing place)."""
+    labels = get_approach_labels()
+    model_ids = [m.get("id") for m in normalize_study_config(conf).get("models", [])]
+    if not labels or len(labels) != len(model_ids):
+        return {}, ["no label mapping for this participant"]
+    ranks, problems = ranking.read_ranks(answers, labels)
+    if problems:
+        return {}, problems
+    l2c = assignment.label_to_condition(model_ids, labels)
+    rank_conditions = ranking.ranks_to_conditions(ranks, l2c)
+    return {
+        "rank_conditions": rank_conditions,
+        "rank_pairwise": ranking.pairwise_from_ranks(rank_conditions, model_ids),
+        "label_to_condition": l2c,
+    }, []
+
+
 @bp.route("/_complete-study", methods=["GET", "POST"])
 def _complete_study():
     conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
@@ -570,12 +603,26 @@ def _complete_study():
         and participation_id is not None
     ):
         answers = _extract_questionnaire_answers(request.form)
+        if ranking.is_ranking_page(answers):
+            derived, problems = _ranking_derived(conf, answers)
+            if problems:
+                # The page's own check normally prevents this; the answers are not stored and the page comes back.
+                audit.record_event(
+                    "ui-event",
+                    participation_id=participation_id,
+                    allow_no_approach=True,
+                    modality="questionnaire",
+                    raw_payload={"action": "final-ranking-rejected", "source": "server", "problems": problems},
+                )
+                return redirect(url_for(f"{PLUGIN_NAME}.finish_user_study", rank_error=1))
+        else:
+            derived = _forced_choice_derived(conf, answers)
         audit.record_questionnaire_response(
             "final",
             answers,
             participation_id=participation_id,
             questionnaire_file=conf.get("questionnaire_file"),
-            derived=_forced_choice_derived(conf, answers),
+            derived=derived,
         )
     _finalize_study_completion()
     return redirect(url_for("utils.finish"))
@@ -592,6 +639,8 @@ def finish_user_study():
         f"file exists: {has_final_q}, guid: {session.get('user_study_guid', '(none)')}"
     )
     if has_final_q:
+        # a ranking the server refused (the page's own check normally stops it): say so at the top of the page
+        rank_error = ranking.TIE_MESSAGE if request.args.get("rank_error") else ""
         _set_final_questionnaire_context(conf)
         return redirect(
             url_for(
@@ -599,7 +648,7 @@ def finish_user_study():
                 questionnaire_file=conf.get("questionnaire_file"),
                 continuation_url=url_for(f"{PLUGIN_NAME}._complete_study"),
                 header_override="Final Comparison Questionnaire",
-                hint_override="",
+                hint_override=rank_error,
                 hide_embedded_questionnaire_heading=1,
             )
         )
