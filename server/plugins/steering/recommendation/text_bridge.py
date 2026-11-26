@@ -281,6 +281,26 @@ def omp_nonneg(atoms: np.ndarray, f: np.ndarray, k: int, tol: float = 1e-10) -> 
             "residual_norms": norms}
 
 
+def code_direction(art: "TextBridgeArtifact", f: np.ndarray, k: int, nonneg: bool, sign: int = 1,
+                   unit_norm: Optional[float] = None):
+    """The SAE code of one direction ``f`` (a clause's bridge output, or condition C's mean difference of the
+    marked movies): OMP_k over the artifact's unit atoms (non-negative when ``nonneg``). Returns
+    ``(D a, code, residual)``: ``code`` lists atom id, label, ``coef`` (the atom's weight in the unit step that is
+    applied, signed; the step is ``D a`` unless ``unit_norm`` says the step is another vector of that norm) and
+    ``coef_raw`` (the signed OMP coefficient on ``f``); ``residual`` = ||f - D a|| / ||f||."""
+    res = (omp_nonneg if nonneg else omp)(art.atoms, f, k)
+    dk = art.atoms[res["support"]].T @ res["coef"] if len(res["support"]) else np.zeros_like(f)
+    dn_k = float(unit_norm) if unit_norm else (float(np.linalg.norm(dk)) or 1.0)
+    # coef = the atom's weight in the clause's unit step (what is actually applied, times step_norm);
+    # coef_raw = the OMP coefficient on f_k. Both carry the clause's sign.
+    ck = [{"atom_id": str(art.atom_ids[j]), "label": str(art.atom_labels[j]),
+           "coef": float(sign * c / dn_k), "coef_raw": float(sign * c)}
+          for j, c in zip(res["support"], res["coef"])]
+    fn = float(np.linalg.norm(f))
+    rk = float(np.linalg.norm(res["residual"]) / fn) if fn > 0 else 0.0
+    return dk, ck, rk
+
+
 # -- the request ------------------------------------------------------------------------------
 
 _UTOKEN_RE = re.compile(r"[^\W_]+")
@@ -358,16 +378,7 @@ def request_step(
         if dictionary == "dense":
             dk, ck, rk = fk, [], 0.0
         else:
-            res = (omp_nonneg if nonneg else omp)(art.atoms, fk, k)
-            dk = art.atoms[res["support"]].T @ res["coef"] if len(res["support"]) else np.zeros_like(fk)
-            dn_k = float(np.linalg.norm(dk)) or 1.0
-            # coef = the atom's weight in the clause's unit step (what is actually applied, times step_norm);
-            # coef_raw = the OMP coefficient on f_k. Both carry the clause's sign.
-            ck = [{"atom_id": str(art.atom_ids[j]), "label": str(art.atom_labels[j]),
-                   "coef": float(p["sign"] * c / dn_k), "coef_raw": float(p["sign"] * c)}
-                  for j, c in zip(res["support"], res["coef"])]
-            fn = float(np.linalg.norm(fk))
-            rk = float(np.linalg.norm(res["residual"]) / fn) if fn > 0 else 0.0
+            dk, ck, rk = code_direction(art, fk, k, nonneg, p["sign"])
         t3 = time.perf_counter()
         t_embed, t_bridge, t_omp = t_embed + t1 - t0, t_bridge + t2 - t1, t_omp + t3 - t2
         f += p["sign"] * fk  # intensity words are ignored: every clause has weight 1

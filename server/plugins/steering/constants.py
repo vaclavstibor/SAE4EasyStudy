@@ -252,6 +252,18 @@ DEFAULT_TEXT_BRIDGE = {
         "movie", "movies", "film", "films", "the", "a", "an", "of", "with", "to", "for",
     ),
 }
+#: Condition C ("clicks", recommendation/example_step.py; THREEWAY.md): what acts and the code shown read-only.
+#: act "dense" = the marked movies' mean minus the mean of all movies (the THREEWAY definition), "coded" = its SAE
+#: code's direction (as the text bridge applies). The code and the step norm are the text bridge's frozen ones:
+#: signed OMP k 20 over the artifact's decoder atoms, 5 bars, step_norm None = the artifact's 0.264525 (one full
+#: slider step) per marked group ("more" / "less") of one request.
+DEFAULT_EXAMPLE_STEP = {
+    "act": "dense",
+    "k": DEFAULT_TEXT_BRIDGE["k"],
+    "nonneg": DEFAULT_TEXT_BRIDGE["nonneg"],
+    "top_n": DEFAULT_TEXT_BRIDGE["top_n"],
+    "step_norm": DEFAULT_TEXT_BRIDGE["step_norm"],
+}
 DEFAULT_TEXT_MAP = "fusion"
 
 

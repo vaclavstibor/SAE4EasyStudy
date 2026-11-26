@@ -69,6 +69,7 @@ from .latent_steering import (
     movie_documents,
     user_concept_gram,
 )
+from .example_step import block_step as example_block_step
 from .semantic_registry import load_semantic_clusters
 from .text_bridge import (
     ARTIFACT_BUILDER as TEXT_BRIDGE_BUILDER,
@@ -547,6 +548,21 @@ class LatentRuntime:
         out = text_bridge_request_step(
             text, lambda q: embed([q], query_prefix)[0], art, self.steering.items, item_rows, cfg, step_norm
         )
+        out["shown"] = text_bridge_top_shown(out["code"], int(cfg.get("top_n", 5)))
+        out["atom_kind"] = art.atom_kind
+        return out
+
+    def example_step(self, rounds, cfg: dict, beta: float) -> dict:
+        """Condition C (clicks, recommendation/example_step.py): the block's accumulated step from the marked
+        movies (``rounds`` = each request's marks), one full slider step per marked group, coded over the same
+        SAE decoder atoms as the text bridge for the read-only bars. ``beta`` only sets the default step norm."""
+        art, _rows = self._text_bridge_artifact()
+        step_norm = cfg.get("step_norm")
+        if step_norm is None:
+            step_norm = art.step_norm or text_bridge_default_step_norm(self.steering.centroids, beta)
+        if getattr(self, "_catalogue_mean", None) is None:
+            self._catalogue_mean = self.steering.items.mean(axis=0)  # the centroid step's "mean of all movies"
+        out = example_block_step(rounds, self.steering.items, self.index_of, self._catalogue_mean, art, cfg, step_norm)
         out["shown"] = text_bridge_top_shown(out["code"], int(cfg.get("top_n", 5)))
         out["atom_kind"] = art.atom_kind
         return out
