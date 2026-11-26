@@ -173,6 +173,23 @@ in both, a goal before each block (`require_goal`), the after-block questionnair
 The participant sees "Approach A" and "Approach B" only; the mapping to `s` and `t` is stored
 per participant and the export maps the forced choices back (`forced_choice_conditions`).
 
+`configs/study_s_t_c.json` is the three-way interface study (docs/plan-2026-11-26/THREEWAY.md): `s` and `t` as
+above, selection weight 0 in every approach (selections are an outcome; a round without change gets a note above the
+next list), and `c`:
+
+| id | Name (not shown to the participant) | Controls | Step |
+| --- | --- | --- | --- |
+| `c` | Clicks (more / less like this) | "More like this" / "Less like this" under every poster, read-only signed bars | per request d = mean(more) - mean(less) (or against the mean of all movies), one full slider step (0.264525), added up over the block; the bars are T's sparse code of d (`example_step`) |
+
+Three blocks in one of the 6 orders (permuted blocks of 6, slots of dropouts refilled), labels A/B/C random per
+participant, the after-block questionnaire after each block, and a final page
+(`sae_interface_study_final_questionnaire_ranks.html`) that ranks the three approaches on overall preference,
+recommendations, control and ease (no ties; the export maps the ranks back: `rank_conditions`, `rank_pairwise`).
+The walkthrough recognises the click block by its bars and also checks the marks, the no-change note and the
+rankings; `--check-events` then asserts the `example-mark`, `example-steering-applied` and `no_steering` counts.
+Commands: `qa/MAC_COMMANDS_threeway.md`. Simulation: `qa/simulate_study.py --config qa/configs/study_s_t_c.json
+--out qa/sim3` (check: `qa/check_simulation.py qa/sim3`); session length: `qa/estimate_session_time.py`.
+
 `configs/demo_hybrid.json` is a demo with `s`, `t` and a hybrid (`both`) approach in a fixed
 order, no goal and no questionnaires. `configs/study_s_t0_t2.json` is the earlier three-approach
 QA config (slider, hybrid T0, hybrid T2).

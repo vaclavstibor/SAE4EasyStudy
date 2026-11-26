@@ -11,14 +11,18 @@ Criteria:
  5. every event type has its expected count (from the generator's own action counts), nothing else is logged,
     and the injected database error went to the outbox and was replayed (one replayed event, empty outbox);
  6. study/analysis on the export reproduces the generator: starts, duplicates, completers, dropout stages, and
-    for F1-F4 the exact number choosing S among the completers;
- 7. every Prolific finisher was redirected with the study's completion code; every direct finisher saw their code.
+    for F1-F4 the exact number choosing S among the completers (two approaches; three approaches: the three-way
+    loader, study/analysis/threeway.py, and the exact pairwise counts on every criterion);
+ 7. every Prolific finisher was redirected with the study's completion code; every direct finisher saw their code;
+ 8. (three approaches) every completer's rankings are in the export, mapped back to s, t, c exactly as generated.
+Criterion 5 also checks the no-steering rule (a round without change: the list says so) and condition C's events.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import itertools
 import json
 import sys
 import zipfile
@@ -37,6 +41,72 @@ def check(name, ok, detail=""):
 
 def rows(blob):
     return list(csv.DictReader(io.StringIO(blob.decode("utf-8"))))
+
+
+def _final_payloads(files, id_map, people):
+    """{generator key: the final-questionnaire payload of that participant} through the private ID map."""
+    events = rows(files["events.csv"])
+    finals = {e["participant_code"]: json.loads(e["payload"]) for e in events if e["type"] == "final-questionnaire"}
+    by_pid = {r["prolific_pid"]: r["participant_code"] for r in id_map if r["prolific_pid"]}
+    by_direct = {r["direct_code"]: r["participant_code"] for r in id_map if r["direct_code"]}
+    out = {}
+    for p in people:
+        r = p.get("result") or {}
+        code = by_pid.get(p["pid"]) if p["channel"] == "prolific" else by_direct.get(r.get("participant_code"))
+        if code in finals:
+            out[p["key"]] = finals[code]
+    return out
+
+
+def check_ranks_in_export(people, files, id_map, model_ids):
+    finals = _final_payloads(files, id_map, people)
+    finishers = [p for p in people if p["dropout"] is None]
+    bad = []
+    for p in finishers:
+        pay = finals.get(p["key"]) or {}
+        want = {f: {c: i + 1 for i, c in enumerate(conds)} for f, conds in p["ranks"].items()}
+        labels = p["result"]["approach_labels"]
+        if pay.get("rank_conditions") != want or pay.get("label_to_condition") != {labels[i]: c for i, c in enumerate(model_ids)}:
+            bad.append(p["key"])
+        for f, conds in p["ranks"].items():
+            for a, b in itertools.combinations(model_ids, 2):
+                winner = a if conds.index(a) < conds.index(b) else b
+                if (pay.get("rank_pairwise") or {}).get(f, {}).get("%s_vs_%s" % (a, b)) != winner:
+                    bad.append("%s %s %s_vs_%s" % (p["key"], f, a, b))
+    check("8 every completer's rankings are in the export, mapped back to the conditions (ranks and pairwise)",
+          not bad and len(finals) == len(finishers), "%d payloads for %d completers; wrong: %s" % (
+              len(finals), len(finishers), bad[:5]))
+
+
+def check_threeway_analysis(g, people, files, started, load):
+    try:
+        from study.analysis import threeway
+    except ImportError as exc:
+        check("6 study/analysis/threeway.py is importable", False, str(exc))
+        return
+    data = load.parse(files)
+    valid, completers, lines, counts = threeway.population3(data["participants"], {})
+    finishers = [p for p in people if p["dropout"] is None]
+    check("6a analysis (three-way): starts, duplicates, completers",
+          (counts["starts"], counts["dups"], counts["completers"]) == (started, 0, len(finishers)),
+          "analysis %s, generator starts %d completers %d" % (counts, started, len(finishers)))
+    want_stage = Counter(g["stage_of_dropout"][p["dropout"]] for p in people if p["dropout"])
+    got_stage = Counter(threeway.dropout_stage3(p) for p in data["participants"] if not p.finished)
+    check("6b analysis (three-way): dropout by stage", got_stage == want_stage,
+          "%s vs %s" % (dict(got_stage), dict(want_stage)))
+    rows3 = threeway.make_rows3(completers)
+    from study.analysis import fields as F
+
+    got, want = {}, {}
+    for crit, field in F.RANK.items():
+        for x, y in itertools.permutations(F.CONDITIONS3, 2):
+            got[(crit, x, y)] = sum(1 for r in rows3 if threeway.prefers(r, crit, x, y))
+            want[(crit, x, y)] = sum(1 for p in finishers if p["ranks"][field].index(x) < p["ranks"][field].index(y))
+    diff = {k: (got[k], want[k]) for k in want if got[k] != want[k]}
+    check("6c analysis (three-way): exact pairwise counts on every criterion (all completers)",
+          not diff and len(rows3) == len(finishers), "n = %d; differences %s" % (len(rows3), dict(list(diff.items())[:4])))
+    print("INFO  valid participants in the primary population: %d (the time rule excludes simulated participants: "
+          "they finish in seconds)" % counts["valid"])
 
 
 def main(argv=None):
@@ -67,14 +137,15 @@ def main(argv=None):
           and (status["participations"], status["finished"]) == (started, completed),
           "monitor %s/%s, live %s/%s, generator %s/%s" % (t["started"], t["completed"], status["participations"],
                                                        status["finished"], started, completed))
-    model_ids = ["s", "t"]
+    model_ids = list(g.get("model_ids") or ["s", "t"])
+    all_orders = {" → ".join(o) for o in itertools.permutations(model_ids)}
     want_order = Counter(" → ".join(model_ids[i] for i in r["approach_order"]) for r in res if r["approach_order"])
     got_order = Counter()
     got_channel = Counter()
     for row in monitor["slots"]:
         got_order[row["order"]] += row["total"]
         got_channel[row["channel"]] += row["total"]
-    check("2b admin: by order", got_order == want_order and set(want_order) == {"s → t", "t → s"},
+    check("2b admin: by order (every order used)", got_order == want_order and set(want_order) == all_orders,
           "monitor %s, generator %s" % (dict(got_order), dict(want_order)))
     want_channel = Counter(r["channel"] for r in res)
     check("2c admin: by channel", got_channel == want_channel, "monitor %s, generator %s" % (dict(got_channel), dict(want_channel)))
@@ -138,6 +209,8 @@ def main(argv=None):
         "study-complete": acts["final-questionnaire"],
         "completeness-checked": acts["final-questionnaire"],
         "ui-event": acts["second-tab-ui-event"],
+        "example-mark": acts["example-marks"],
+        "example-steering-applied": acts["c-requests"],
     }
     want = {k: v for k, v in want.items() if v}
     diff = {k: (got.get(k, 0), v) for k, v in want.items() if got.get(k, 0) != v}
@@ -160,14 +233,36 @@ def main(argv=None):
         if sorted(seqs) != list(range(1, len(seqs) + 1)):
             seq_ok = False
     check("5d no lost writes: every participant's event sequence is gap-free (two tabs included)", seq_ok)
+    lists = [json.loads(e["payload"]) for e in events if e["type"] == "recommendations-shown"]
+    adjust = [json.loads(e["payload"]) for e in events if e["type"] == "feature-adjustment"]
+    n_idle = sum(1 for x in lists if x.get("no_steering") is True)
+    n_flag = sum(1 for x in lists if x.get("no_steering") in (True, False))
+    check("5e a round without change is flagged (no_steering) and nothing else is",
+          n_idle == acts["no-steering-rounds"] and n_flag == len(lists)
+          and sum(1 for x in adjust if x.get("steering_changed") is False) == acts["no-steering-rounds"],
+          "%d lists flagged, generator %d rounds without change; %d of %d lists carry the flag" % (
+              n_idle, acts["no-steering-rounds"], n_flag, len(lists)))
+    if "c" in model_ids:
+        steps = [json.loads(e["payload"]) for e in events if e["type"] == "example-steering-applied"]
+        marked = sum(len(x.get("more_movie_ids") or []) + len(x.get("less_movie_ids") or []) for x in steps)
+        norms_ok = all(abs(x["step_norm"] - (x["step_norm_group"] if (x["more_movie_ids"] or x["less_movie_ids"]) else 0))
+                       < 1e-9 for x in steps)
+        check("5f condition C: one example-steering-applied per request, one full step per marked request",
+              len(steps) == acts["c-requests"] and norms_ok and marked > 0
+              and all(x["kind"] in ("more-minus-less", "more-minus-all", "all-minus-less", "none") for x in steps),
+              "%d requests, %d marked movies acting" % (len(steps), marked))
 
     # 6
     sys.path.insert(0, str(THESIS))
+    analysis_ok = False
     try:
         from study.analysis import analyse, load
+        analysis_ok = True
     except ImportError as exc:
         check("6 study/analysis is importable", False, str(exc))
-    else:
+    if analysis_ok and len(model_ids) > 2:
+        check_threeway_analysis(g, people, files, started, load)
+    elif analysis_ok:
         data = load.parse(files)
         valid, completers, lines, counts = analyse.population(data["participants"], ("s", "t"), {})
         finishers = [p for p in people if p["dropout"] is None]
@@ -199,6 +294,10 @@ def main(argv=None):
     check("7b direct finishers see their participant code and no Prolific redirect",
           direct and all(r.get("finish_shows_code") and not r.get("finish_redirect") for r in direct),
           "%d of %d" % (sum(1 for r in direct if r.get("finish_shows_code")), len(direct)))
+
+    # 8
+    if len(model_ids) > 2:
+        check_ranks_in_export(people, files, id_map, model_ids)
 
     n_fail = results.count(False)
     print("SIMULATION CHECK: %s (%d of %d criteria passed)" % ("PASS" if not n_fail else "FAIL", len(results) - n_fail, len(results)))

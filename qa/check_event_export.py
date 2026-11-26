@@ -22,6 +22,10 @@ def check_export(
     goals=False,
     text_requests=0,
     forced_choices=None,
+    ranks=None,
+    example_marks=0,
+    c_requests=0,
+    no_change_lists=None,
 ):
     """Return ``(counts_by_type, problems)`` for a one-participant export.
 
@@ -29,6 +33,11 @@ def check_export(
     ``text_requests``: text requests the walk made (at least that many ``text-steering-parsed``).
     ``forced_choices``: ``{"choices": {field: label}, "label_to_condition": {label: id}}``;
     the export must map each A/B answer back to the condition (``forced_choice_conditions``).
+    ``ranks``: ``{"choices": {criterion: "ABC" (best first)}, "label_to_condition": {label: id}}`` (three-way final
+    page): ``rank_conditions`` must hold the same rankings in condition ids, ``rank_pairwise`` agree with them.
+    ``example_marks`` / ``c_requests``: marks clicked and Get Recommendations in the click block (one
+    ``example-mark`` per mark, one ``example-steering-applied`` per request). ``no_change_lists``: lists that followed
+    a round without change (exactly that many ``recommendations-shown`` with ``no_steering`` true).
     """
     zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
     manifest = json.loads(zf.read("manifest.json"))
@@ -71,6 +80,29 @@ def check_export(
                    "answer %s should map to %s, export says %s" % (label, want, mapped.get(field)))
         expect("label_to_condition", sorted((payload.get("label_to_condition") or {}).values())
                == sorted(forced_choices["label_to_condition"].values()), str(payload.get("label_to_condition")))
+    if ranks:
+        finals = [e for e in events if e["type"] == "final-questionnaire"]
+        payload = finals[0]["payload"] if finals else {}
+        l2c = ranks["label_to_condition"]
+        got = payload.get("rank_conditions") or {}
+        for field, order in ranks["choices"].items():
+            want = {l2c.get(label): place for place, label in enumerate(order, start=1)}
+            expect("ranking %s" % field, got.get(field) == want, "want %s, export says %s" % (want, got.get(field)))
+            pairs = (payload.get("rank_pairwise") or {}).get(field) or {}
+            for key, winner in pairs.items():
+                a, b = key.split("_vs_")
+                expect("pairwise %s %s" % (field, key), winner == (a if want.get(a, 9) < want.get(b, 9) else b), str(pairs))
+        expect("label_to_condition", payload.get("label_to_condition") == l2c, str(payload.get("label_to_condition")))
+    if example_marks:
+        expect("example-mark", counts["example-mark"] == example_marks,
+               "got %d, the walk clicked %d" % (counts["example-mark"], example_marks))
+    if c_requests:
+        expect("example-steering-applied", counts["example-steering-applied"] == c_requests,
+               "got %d, the walk made %d requests in the click block" % (counts["example-steering-applied"], c_requests))
+    if no_change_lists is not None:
+        idle = sum(1 for e in events if e["type"] == "recommendations-shown" and e["payload"].get("no_steering") is True)
+        expect("no_steering", idle == no_change_lists,
+               "%d lists flagged, the walk saw %d rounds without change" % (idle, no_change_lists))
     expect("study-complete", counts["study-complete"] == 1)
     expect("completeness-checked", counts["completeness-checked"] == 1)
     expect("ui.click", counts["ui.click"] > 0, "no control clicks were recorded")

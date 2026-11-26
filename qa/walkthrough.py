@@ -8,6 +8,11 @@ and the finish page. At each key state it saves full-page screenshots at several
 widths, and it logs browser console errors, page errors and failed requests.
 See qa/README.md for the setup.
 
+Three approaches (qa/configs/study_s_t_c.json: sliders, text, clicks): the walk also marks movies "more / less like
+this" in the click block (C), checks its read-only bars, undo of a mark and that a mark never selects, checks in
+every block that a round without change shows the no-change note and that no list repeats a movie of the block,
+and ranks the three approaches on the final page (it first makes a tie and checks the page clears it).
+
 The study config (qa/configs/study_s_vs_t.json: sliders vs text-only) adds a goal page
 before every block, read-only sliders in the text-only block and a final page with a recall
 aid and forced choices; the walk types a goal, types text requests and checks that the
@@ -57,6 +62,9 @@ TEXT_REQUEST_2 = "a bit more drama, no horror at all"  # a second request must r
 GOAL_TEXT = "QA goal: something light and funny for a Friday evening"
 # Forced choices clicked on the final page (field -> the label the walkthrough picks).
 FORCED_CHOICES = {"f1_preference": "A", "f2_better_recs": "B", "f3_more_control": "A", "f4_easier": "B"}
+# Rankings clicked on the three-way final page (criterion -> the labels best first).
+RANK_CHOICES = {"r1_preference": "ABC", "r2_better_recs": "BCA", "r3_more_control": "CAB", "r4_easier": "ACB"}
+NO_CHANGE_TEXT = "Nothing was changed in this round"
 
 # Heights stay >= 720 so only the width can trip the study's minimum-resolution gate.
 HEIGHTS = {375: 812, 768: 1024, 1280: 800, 1920: 1080}
@@ -165,6 +173,10 @@ class Walkthrough:
         self.label_to_condition = {}   # neutral label shown ("A") -> config approach id
         self.current_label = ""
         self.text_requests = 0
+        self.example_marks = 0         # marks clicked in the click block (C), undo included
+        self.c_requests = 0            # Get Recommendations in the click block
+        self.no_change_lists = 0       # lists that followed a round without change (the note must show)
+        self.n_models = 2
         self.neutral_expected = False
         self.require_goal = False
         self.goal_typed = {}
@@ -560,7 +572,9 @@ class Walkthrough:
         return f"a{index}_{approach_id}"
 
     def interface_signature(self, page):
-        """sliders / text / hybrid, read from the page (the neutral label hides the condition)."""
+        """sliders / text / hybrid / examples, read from the page (the neutral label hides the condition)."""
+        if page.locator("#example-bars").count() > 0:
+            return "examples"
         has_text = page.locator("#text-input").count() > 0
         has_sliders = page.locator("#sliders-container").count() > 0
         read_only = page.locator("#slider-readonly-note").count() > 0
@@ -584,6 +598,10 @@ class Walkthrough:
             self.like(page, 2)
             self.approve(page)
 
+        clicks = page.locator("#example-bars").count() > 0
+        if clicks:
+            with self.step(f"{label} marks before the selection is confirmed"):
+                self.check_marks_locked(page, label)
         has_text = page.locator("#text-input").count() > 0
         # the text bridge (study T) has no slider grid at all (preregistration section 3)
         bridge = has_text and page.locator("#sliders-container").count() == 0
@@ -592,12 +610,16 @@ class Walkthrough:
                 self.suggestions(page, label)
 
         read_only = page.locator("#slider-readonly-note").count() > 0
-        self.check_mode_surface(page, label, has_text, read_only, bridge)
+        if not clicks:
+            self.check_mode_surface(page, label, has_text, read_only, bridge)
         with self.step(f"{label} shared features"):
             self.check_shared_features(page, label)
 
         with self.step(f"{label} sliders"):
-            if bridge:
+            if clicks:
+                self.check_click_surface(page, label)
+                self.mark_movies(page, label)
+            elif bridge:
                 self.api("slider grid", None, {"sliders": page.locator("input.slider-control").count()})
                 if page.locator("input.slider-control").count():
                     self.issue("the text-bridge block shows sliders")
@@ -619,9 +641,16 @@ class Walkthrough:
                     self.check_nothing_found(page, label)
                     self.check_undo_and_remove_request(page, label)
 
+        shown = self.list_ids(page)
         with self.step(f"{label} get recommendations"):
+            if clicks:
+                self.c_requests += 1
             if self.apply(page):
                 self.shoot(page, f"{label}_it2")
+                self.check_no_change_note(page, label, expected=False)
+                self.check_list_is_new(page, label, shown)
+                if clicks:
+                    self.check_marks_cleared(page, label)
 
         with self.step(f"{label} remaining iterations"):
             for _ in range(MAX_ITERATIONS):
@@ -629,8 +658,15 @@ class Walkthrough:
                     break
                 self.like(page, 1)
                 self.approve(page)
+                shown |= self.list_ids(page)
+                if clicks:
+                    self.c_requests += 1
                 if not self.apply(page):
                     break
+                # nothing was changed in this round (no slider, no new request, no mark): the note says so (K4)
+                self.check_no_change_note(page, label, expected=True)
+                self.check_list_is_new(page, label, shown)
+                self.shoot(page, f"{label}_no_change")
 
         with self.step(f"{label} complete"):
             self.like(page, 1)
@@ -747,6 +783,121 @@ class Walkthrough:
             moved.append({"feature_id": fid, "label": name, "value": value})
         self.api("sliders (DOM)", None, moved)
         self.shoot(page, f"{label}_it1_sliders")
+
+    # ------------------------------------------------------- condition C (clicks)
+
+    MARK_STATE_JS = """() => Array.from(document.querySelectorAll('.recommendations-scroll .rec-card')).map(c => ({
+        id: c.dataset.movieId, selected: c.classList.contains('selected'),
+        more: c.querySelector('.mark-more')?.getAttribute('aria-pressed') === 'true',
+        less: c.querySelector('.mark-less')?.getAttribute('aria-pressed') === 'true',
+        disabled: !!c.querySelector('.mark-btn')?.disabled }))"""
+
+    def check_marks_locked(self, page, label):
+        state = page.evaluate(self.MARK_STATE_JS)
+        if not state or any(not c["disabled"] for c in state):
+            self.issue("the mark buttons are usable before the selection is confirmed")
+        if any(c["more"] or c["less"] for c in state):
+            self.issue("a card is marked before any mark")
+
+    def check_click_surface(self, page, label):
+        """C: instructions about the marks, the bars, no slider, no text box, no search; two buttons on every card."""
+        text = page.inner_text(".steering-instructions")
+        if "More like this" not in text or "bars" not in text.lower():
+            self.issue("the click instructions do not name the marks and the bars", text[:160])
+        for sel in ("#sliders-container", "#text-input", "#feature-search-input"):
+            if page.locator(sel).count():
+                self.issue(f"the click block shows {sel}")
+        cards = page.locator(".recommendations-scroll .rec-card").count()
+        if page.locator(".recommendations-scroll .rec-card .mark-more").count() != cards or cards == 0:
+            self.issue("not every card has the two mark buttons")
+        if page.locator(".mark-btn:disabled").count():
+            self.issue("mark buttons stay disabled after the selection was confirmed")
+
+    def mark(self, page, index, which):
+        """Click the "more" (which=1) or "less" (-1) button of the index-th card and wait for the server's bars."""
+        button = page.locator(".recommendations-scroll .rec-card").nth(index).locator(
+            ".mark-more" if which == 1 else ".mark-less")
+        with page.expect_response(lambda r: "/example-mark" in r.url, timeout=self.slow_ms) as info:
+            button.click()
+        self.example_marks += 1
+        data = safe_json(info.value)
+        if data.get("status") != "ok":
+            self.issue("example-mark failed", str(data.get("message")))
+        page.wait_for_timeout(200)
+        return data
+
+    def mark_movies(self, page, label):
+        before = {c["id"]: c["selected"] for c in page.evaluate(self.MARK_STATE_JS)}
+        # two cards not selected: a mark must not select them
+        free = [i for i, c in enumerate(page.evaluate(self.MARK_STATE_JS)) if not c["selected"]][:4]
+        if len(free) < 4:
+            self.issue("not enough unselected cards to mark")
+            return
+        self.mark(page, free[0], 1)
+        self.mark(page, free[1], 1)
+        data = self.mark(page, free[2], -1)
+        state = page.evaluate(self.MARK_STATE_JS)
+        marked = [(c["id"], c["more"], c["less"]) for c in state if c["more"] or c["less"]]
+        if len(marked) != 3:
+            self.issue("three marks were clicked, %d cards show a mark" % len(marked))
+        if any(c["selected"] != before.get(c["id"]) for c in state):
+            self.issue("a mark changed the selection (they must be separate)")
+        rows = page.evaluate("""() => Array.from(document.querySelectorAll('#example-bars .text-bridge-row'))
+            .map(r => ({label: r.querySelector('.text-bridge-label')?.textContent.trim(),
+                        neg: !!r.querySelector('.text-bridge-bar.neg')}))""")
+        shown = data.get("shown") or []
+        if not rows or len(rows) != len(shown):
+            self.issue(f"{len(shown)} concepts returned for the marks but {len(rows)} bars drawn")
+        for r, a in zip(rows, shown):
+            if r["label"] != str(a.get("label")) or r["neg"] != (float(a.get("coef", 0)) < 0):
+                self.issue(f"bar {r} differs from the server's {a}")
+        count = page.inner_text("#example-marks-count").strip()
+        if "2 “more like this”, 1 “less like this”" not in count:
+            self.issue("the mark count line is wrong", count)
+        self.api("marks", None, {"marked": marked, "bars": rows, "count": count})
+        self.shoot(page, f"{label}_it1_marks")
+        # the same button again removes the mark; undo brings it back
+        self.mark(page, free[1], 1)
+        if len([c for c in page.evaluate(self.MARK_STATE_JS) if c["more"] or c["less"]]) != 2:
+            self.issue("a second click on the same mark button did not remove the mark")
+        with page.expect_response(lambda r: "/example-mark" in r.url, timeout=self.slow_ms):
+            page.click("#undo-btn")
+        self.example_marks += 1
+        page.wait_for_timeout(200)
+        if len([c for c in page.evaluate(self.MARK_STATE_JS) if c["more"] or c["less"]]) != 3:
+            self.issue("undo did not bring the removed mark back")
+        self.shoot(page, f"{label}_it1_undo_mark")
+
+    def check_marks_cleared(self, page, label):
+        state = page.evaluate(self.MARK_STATE_JS)
+        if any(c["more"] or c["less"] for c in state):
+            self.issue("the new list starts with marks (the marks are per round)")
+        if page.locator("#example-bars .text-bridge-row").count() == 0:
+            self.issue("the bars of what acts disappeared after Get Recommendations")
+
+    # ------------------------------------------------------- every condition
+
+    def list_ids(self, page):
+        return set(page.evaluate("""() => Array.from(document.querySelectorAll('.recommendations-scroll .rec-card'))
+            .map(c => c.dataset.movieId)"""))
+
+    def check_list_is_new(self, page, label, shown_before):
+        now = self.list_ids(page)
+        again = now & set(shown_before)
+        if again:
+            self.issue("a new list repeats %d movie(s) already shown in the block" % len(again), ",".join(sorted(again)[:5]))
+
+    def check_no_change_note(self, page, label, expected):
+        box = page.locator("#no-change-note")
+        visible = box.count() > 0 and box.is_visible()
+        text = box.inner_text().strip() if visible else ""
+        if expected:
+            self.no_change_lists += 1
+            if not visible or NO_CHANGE_TEXT not in text:
+                self.issue("a round without change does not say why the list changed little", text)
+        elif visible:
+            self.issue("the no-change note shows after a round that changed something", text)
+        self.api("no-change note", None, {"expected": expected, "shown": visible, "text": text})
 
     def check_mode_surface(self, page, label, has_text, read_only, bridge=False):
         """The step instructions and controls match the mode (A-37, A-8; the text bridge: bars, no sliders)."""
@@ -1015,29 +1166,54 @@ class Walkthrough:
         self.api("block questionnaire", None, {"label": last_label, "goal_shown": shown})
 
     def final_page(self, page):
-        """Recall aid, forced choices without 'same', and the other final items."""
+        """Recall aid, forced choices without 'same' (two approaches) or rankings without ties (three), the rest."""
         blocks = page.locator("#recall-aid .recall-block").count()
-        if blocks != 2:
-            self.issue("recall aid does not show both blocks", str(blocks))
+        if blocks != self.n_models:
+            self.issue("recall aid does not show every block", "%d of %d" % (blocks, self.n_models))
         recall_text = page.inner_text("#recall-aid") if blocks else ""
         for heading in self.label_to_condition:
             if f"Approach {heading}" not in recall_text:
                 self.issue(f"recall aid does not name Approach {heading}")
         if self.require_goal and recall_text.count(GOAL_TEXT) != blocks:
             self.issue("recall aid does not show each block's goal")
-        for field, choice in FORCED_CHOICES.items():
-            values = page.eval_on_selector_all(
-                f'input[name="{field}"]', "els => els.map(e => e.value)"
-            )
-            if sorted(values) != ["A", "B"]:
-                self.issue(f"{field} is not a forced A/B choice", str(values))
-            page.click(f'label:has(input[name="{field}"][value="{choice}"])')
+        if page.locator("#ranking").count():
+            self.rank_approaches(page)
+        else:
+            for field, choice in FORCED_CHOICES.items():
+                values = page.eval_on_selector_all(
+                    f'input[name="{field}"]', "els => els.map(e => e.value)"
+                )
+                if sorted(values) != ["A", "B"]:
+                    self.issue(f"{field} is not a forced A/B choice", str(values))
+                page.click(f'label:has(input[name="{field}"][value="{choice}"])')
         page.click('label:has(input[name="know_author"][value="no"])')
         page.fill("#h_purpose_text", "QA walkthrough: comparing two interfaces")
         page.select_option("#demo_age_band", "25-34")
         page.select_option("#demo_field", "cs_it")
         page.click('label:has(input[name="demo_movie_familiarity"][value="4"])')
-        self.api("final page", None, {"recall_blocks": blocks, "choices": FORCED_CHOICES})
+        self.api("final page", None, {"recall_blocks": blocks,
+                                      "choices": RANK_CHOICES if page.locator("#ranking").count() else FORCED_CHOICES})
+
+    def rank_approaches(self, page):
+        """Rows in block order (the labels the walk met), a tie cleared by the page, then RANK_CHOICES."""
+        rows = page.evaluate("""() => Array.from(document.querySelector('#ranking .ranking-question')
+            .querySelectorAll('th[scope=row]')).map(e => e.textContent.trim())""")
+        met = ["Approach %s" % lab for lab in self.label_to_condition]
+        if rows != met:
+            self.issue("the ranking rows are not in the order the blocks were met", "%s vs %s" % (rows, met))
+        cell = lambda field, label, place: page.locator(  # noqa: E731
+            f'label.ranking-cell:has(input[name="{field}_{label}"][value="{place}"])')
+        first = list(RANK_CHOICES["r1_preference"])
+        cell("r1_preference", first[0], 1).click()
+        cell("r1_preference", first[1], 1).click()  # a tie: the page must clear the first one
+        cleared = page.evaluate(f"() => !document.querySelector('input[name=\"r1_preference_{first[0]}\"]:checked')")
+        if not cleared:
+            self.issue("the ranking page kept two approaches in the same place")
+        self.shoot(page, "final_ranking_tie_cleared")
+        for field, order in RANK_CHOICES.items():
+            for place, label in enumerate(order, start=1):
+                cell(field, label, place).click()
+        self.shoot(page, "final_ranking")
 
     # ------------------------------------------------------------- event log
 
@@ -1063,6 +1239,7 @@ class Walkthrough:
                 n_models = len(json.loads(Path(self.args.config).read_text(encoding="utf-8")).get("models") or [1])
                 conf = json.loads(Path(self.args.config).read_text(encoding="utf-8"))
                 full_walk = not self.args.approaches
+                final_expected = full_walk and conf.get("questionnaire_file") and self.require_goal
                 counts, problems = check_export(
                     resp.body(),
                     approaches=self.args.approaches or n_models,
@@ -1071,9 +1248,15 @@ class Walkthrough:
                     text_requests=self.text_requests,
                     forced_choices=(
                         {"choices": FORCED_CHOICES, "label_to_condition": self.label_to_condition}
-                        if full_walk and conf.get("questionnaire_file") and self.require_goal
-                        else None
+                        if final_expected and n_models == 2 else None
                     ),
+                    ranks=(
+                        {"choices": RANK_CHOICES, "label_to_condition": self.label_to_condition}
+                        if final_expected and n_models > 2 else None
+                    ),
+                    example_marks=self.example_marks,
+                    c_requests=self.c_requests,
+                    no_change_lists=self.no_change_lists,
                 )
                 self.log["event_counts"] = counts
                 print("[qa] event counts: %s" % dict(counts), flush=True)
@@ -1093,13 +1276,15 @@ class Walkthrough:
             return
         models = conf.get("models") or []
         self.neutral_expected = len(models) > 1 and bool(conf.get("randomize_approach_order", True))
+        self.n_models = max(1, len(models))
         self.require_goal = bool(conf.get("require_goal"))
         sigs = {}
         for idx, model in enumerate(models):
             name = model.get("name") or f"Approach {chr(65 + idx)}"
             self.name_to_id[name] = slug(model.get("id") or name)
             mods = set(model.get("enabled_modalities") or [])
-            sig = "hybrid" if {"sliders", "text"} <= mods else "text" if "text" in mods else "sliders"
+            sig = ("hybrid" if {"sliders", "text"} <= mods else "text" if "text" in mods
+                   else "examples" if "examples" in mods else "sliders")
             sigs.setdefault(sig, []).append(slug(model.get("id") or name))
         # a signature only identifies a condition when exactly one approach has it
         self.sig_to_id = {sig: ids[0] for sig, ids in sigs.items() if len(ids) == 1}

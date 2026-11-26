@@ -1,11 +1,18 @@
-"""Simulated interface study: fake participants against a SEPARATE test database (app session 2026-11-19, step 6).
+"""Simulated interface study: fake participants against a SEPARATE test database (app session 2026-11-19, step 6;
+three approaches 2026-11-26).
 
 Runs the real Flask app in-process (Flask's test client: no server, no port) on its own SQLite file under
-qa/sim/ (never the study database), with the frozen study config (qa/configs/study_s_vs_t.json):
+qa/sim/ (never the study database), with a study config (default qa/configs/study_s_vs_t.json; the three-way
+study: --config qa/configs/study_s_t_c.json):
 
-- PER_CHANNEL participants per channel (Prolific and direct), the order assigned by the app (both orders);
-- a known answer generator: of the completers, exactly round(0.7 n) choose S on control (F3), round(0.5 n) on
-  ease (F4), round(0.3 n) on quality (F2), round(0.5 n) overall (F1); Likert answers from a seeded generator;
+- PER_CHANNEL participants per channel (Prolific and direct), the order assigned by the app (all k! orders);
+- every condition steers as a participant would: S moves a slider, T types a request (one of them finds nothing),
+  C marks movies "more like this" / "less like this" (via /example-mark, then sends them with Get Recommendations);
+  one round per block in every second participant changes nothing (the no-steering rule: the list must say so);
+- a known answer generator: two approaches: of the completers, exactly round(0.7 n) choose S on control (F3),
+  round(0.5 n) on ease (F4), round(0.3 n) on quality (F2), round(0.5 n) overall (F1); three approaches: a seeded
+  ranking of s, t, c per completer and criterion (r1-r4), each answered under the participant's own A/B/C labels;
+  Likert answers from a seeded generator;
 - dropouts at known steps (DROPOUTS), two concurrent tabs (one participant per channel), one injected database
   error (an INSERT into study_event fails once: the event goes to the outbox; replay restores it);
 - then the completeness check, the admin views, the anonymised export with the ID map (qa/sim/private/).
@@ -15,6 +22,7 @@ completeness.json, export.zip, private/id_map.csv, finish_pages.json. qa/check_s
 
     python qa/simulate_study.py                      # the real app (the Mac: torch, the models, Qwen3)
     python qa/simulate_study.py --fake-recommender   # the HTTP flow only (stubs the recommender; runs anywhere)
+    python qa/simulate_study.py --config qa/configs/study_s_t_c.json [--fake-recommender]   # three approaches
 
 CSRF is switched off in this in-process app only (the forms are posted directly, not through the pages).
 """
@@ -36,6 +44,7 @@ REPO = Path(__file__).resolve().parents[1]
 QA = REPO / "qa"
 DEFAULT_OUT = QA / "sim"
 STUDY_CONFIG = QA / "configs" / "study_s_vs_t.json"
+RANK_FIELDS = ("r1_preference", "r2_better_recs", "r3_more_control", "r4_easier")
 PROLIFIC_CODE = "SIMC0DE1"
 
 # Known dropouts (participant number within its channel -> the step after which it stops).
@@ -44,18 +53,21 @@ DROPOUTS = {
     7: "elicitation",        # finished the elicitation, never wrote the first goal
     11: "block1-iteration",  # left in the middle of block 1
     15: "block1-questionnaire",  # answered block 1's questionnaire, left before block 2
-    19: "final-page",        # finished both blocks, left on the final page
+    17: "block2-questionnaire",  # three approaches only: answered block 2's questionnaire, left before block 3
+    19: "final-page",        # finished every block, left on the final page
 }
 STAGE_OF_DROPOUT = {  # what study/analysis' dropout_stage() must report for each (block 1 starts at the elicitation)
     "consent": "joined, before block 1",
     "elicitation": "in block 1",
     "block1-iteration": "in block 1",
     "block1-questionnaire": "in block 2",
+    "block2-questionnaire": "in block 3",
     "final-page": "final page",
 }
 TWO_TABS = {5}          # participant number (per channel) that runs block 1 in two concurrent tabs
 DB_ERROR_AT = (1, 9)    # (channel index, participant number): its first goal write fails once
 SHARES = {"f3_more_control": 0.7, "f4_easier": 0.5, "f2_better_recs": 0.3, "f1_preference": 0.5}
+NO_STEER_ROUND = 2      # in every second participant (even number), iteration 2 of every block changes nothing
 LIKERT = ("p1a_accuracy", "p1b_novelty", "p1c_diversity", "g1_goal_met", "p2a_control", "p2b_convergence",
           "p2d_correction_ease", "e1_easy_to_use", "e2_quick_understanding", "e3_capabilities",
           "x1_concepts_clear", "p5a_satisfaction")
@@ -146,11 +158,36 @@ def patch_fakes():
     actions.get_modality_strategy = lambda name: Text()
     actions.update_elsa_seed_with_likes = lambda *a, **kw: None
 
+    # condition C: the real click-step numerics (recommendation/example_step.py) on toy vectors for the fake catalogue
+    import numpy as np
+
+    from server.plugins.steering.modalities import examples
+    from server.plugins.steering.recommendation import example_step, text_bridge
+
+    rng = np.random.default_rng(11)
+    items = rng.normal(size=(len(ids), 8))
+    items /= np.linalg.norm(items, axis=1, keepdims=True)
+    atoms = rng.normal(size=(16, 8))
+    art = types.SimpleNamespace(atoms=atoms / np.linalg.norm(atoms, axis=1, keepdims=True), atom_kind="decoder",
+                                atom_ids=np.array(["unit_%d" % j for j in range(16)]),
+                                atom_labels=np.array(["Concept %d" % j for j in range(16)]))
+    index_of = {m: i for i, m in enumerate(ids)}
+    centre = items.mean(axis=0)
+
+    def fake_click_step(rounds, conf=None, active_model=None):
+        out = example_step.block_step(rounds, items, index_of, centre, art, active_model.get("example_step") or {},
+                                      0.264525)
+        out.update(shown=text_bridge.top_shown(out["code"], 5), atom_kind="fake-decoder", beta=2.15)
+        return out
+
+    examples.compute_example_step = fake_click_step
+
 
 # ---- the generator -------------------------------------------------------------------------------------
 
-def plan_participants(per_channel, seed):
+def plan_participants(per_channel, seed, model_ids=("s", "t")):
     rng = random.Random(seed)
+    dropouts = {n: d for n, d in DROPOUTS.items() if d != "block2-questionnaire" or len(model_ids) > 2}
     people = []
     for ci, channel in enumerate(("prolific", "direct")):
         for n in range(1, per_channel + 1):
@@ -160,20 +197,24 @@ def plan_participants(per_channel, seed):
                 "number": n,
                 "pid": "".join(rng.choice("0123456789abcdef") for _ in range(24)) if channel == "prolific" else None,
                 "session_id": "se%06d" % rng.randrange(10 ** 6) if channel == "prolific" else None,
-                "dropout": DROPOUTS.get(n),
+                "dropout": dropouts.get(n),
                 "two_tabs": n in TWO_TABS,
                 "db_error": (ci, n) == DB_ERROR_AT,
             })
     finishers = [p for p in people if p["dropout"] is None]
-    # exact shares among the participants who submit the final page
-    for field, share in SHARES.items():
-        k = int(round(share * len(finishers)))
-        chosen = set(rng.sample(range(len(finishers)), k))
-        for i, p in enumerate(finishers):
-            p.setdefault("choose_s", {})[field] = i in chosen
+    if len(model_ids) == 2:
+        # exact shares among the participants who submit the final page
+        for field, share in SHARES.items():
+            k = int(round(share * len(finishers)))
+            chosen = set(rng.sample(range(len(finishers)), k))
+            for i, p in enumerate(finishers):
+                p.setdefault("choose_s", {})[field] = i in chosen
+    else:
+        for p in finishers:  # a ranking of the conditions (best first) per criterion
+            p["ranks"] = {f: rng.sample(list(model_ids), len(model_ids)) for f in RANK_FIELDS}
     for p in people:
-        p["likert"] = [{f: rng.randint(1, 7) for f in LIKERT} for _ in range(2)]
-        p["attention"] = [rng.randint(1, 3), rng.randint(1, 3)]  # everyone passes (1-3)
+        p["likert"] = [{f: rng.randint(1, 7) for f in LIKERT} for _ in model_ids]
+        p["attention"] = [rng.randint(1, 3) for _ in model_ids]  # everyone passes (1-3)
         p["elicitation"] = sorted(rng.sample(range(5000), 6))
     return people, len(finishers)
 
@@ -184,9 +225,12 @@ class Sim:
     def __init__(self, app, guid, log):
         self.app, self.guid, self.log = app, guid, log
         self.actions = {}
+        self.person = None  # the current participant's own step counts (qa/estimate_session_time.py reads them)
 
     def count(self, what, n=1):
         self.actions[what] = self.actions.get(what, 0) + n
+        if self.person is not None:
+            self.person[what] = self.person.get(what, 0) + n
 
     def post_json(self, client, url, body):
         r = client.post(url, data=json.dumps(body), content_type="application/json")
@@ -214,35 +258,73 @@ class Sim:
         self.get(client, "/sae_steering/steering")
         self.count("steering-page")
         iterations = int(conf.get("num_iterations", 3))
+        in_force = ""  # T: the request in force (the no-steering rule compares it round to round)
         for it in range(1, iterations + 1):
             liked = [100000 + p["elicitation"][it % 6]]
             self.post_json(client, "/sae_steering/approve-preferences", {"liked_movies": liked})
             self.count("approve")
-            adjustments = {}
-            if model["steering_mode"] == "sliders":
+            adjustments, marks = {}, []
+            idle = p["number"] % 2 == 0 and it == NO_STEER_ROUND  # a round without any change
+            changed = False
+            if idle:
+                pass
+            elif model["steering_mode"] == "sliders":
                 adjustments = {"cluster_%d" % ((it + pos) % 16): 0.5}
                 self.count("slider-steps")
+                changed = True
+            elif model["steering_mode"] == "examples":
+                with client.session_transaction() as s:
+                    on_screen = list((s.get("last_shown_movies_per_phase") or {}).get(str(pos)) or [])
+                plan = [(1, 1), (-1, 4), (1, 2)] if it == 1 else [(-1, 3)]  # (direction, rank on screen)
+                current = {}
+                for direction, rank in plan:
+                    movie = on_screen[rank - 1]
+                    previous = current.get(movie, 0)
+                    current[movie] = direction
+                    marks = [{"movie_id": m, "direction": d} for m, d in current.items()]
+                    res = self.post_json(client, "/sae_steering/example-mark", {
+                        "movie_id": movie, "direction": direction, "previous": previous, "rank": rank,
+                        "list_id": "recs-single", "trigger": "click", "marks": marks})
+                    if res.get("status") != "ok":
+                        raise RuntimeError("example-mark -> %s" % res)
+                    self.count("example-marks")
+                changed = True
             else:
                 query = TEXT_REQUESTS[(p["number"] + it) % len(TEXT_REQUESTS)]
                 res = self.post_json(client, "/sae_steering/parse-text-steering", {"query": query, "trigger": "enter"})
                 self.count("text-requests")
                 if res.get("status") == "no-match":
                     self.count("text-no-match")
+                else:
+                    changed, in_force = query != in_force, query
+            if model["steering_mode"] == "examples":
+                self.count("c-requests")
+            if not changed:
+                self.count("no-steering-rounds")
             if tab_b is not None and it == 1:
                 # the second tab logs a UI event and an autosave while the first asks for the next list
                 done = []
                 t = threading.Thread(target=lambda: done.append(self.post_json(
                     tab_b, "/sae_steering/log-ui-event", {"event_type": "ui-event", "action": "second-tab"})))
                 t.start()
-                self.post_json(client, "/sae_steering/adjust-features", {
+                answer = self.post_json(client, "/sae_steering/adjust-features", {
                     "adjustments": adjustments, "interaction_mode": "cumulative", "liked_movies": liked,
-                    "preferences_approved": True, "excluded_movies": [], "suppressed_features": []})
+                    "preferences_approved": True, "excluded_movies": [], "suppressed_features": [],
+                    "example_marks": marks})
                 t.join()
                 self.count("second-tab-ui-event")
             else:
-                self.post_json(client, "/sae_steering/adjust-features", {
+                answer = self.post_json(client, "/sae_steering/adjust-features", {
                     "adjustments": adjustments, "interaction_mode": "cumulative", "liked_movies": liked,
-                    "preferences_approved": True, "excluded_movies": [], "suppressed_features": []})
+                    "preferences_approved": True, "excluded_movies": [], "suppressed_features": [],
+                    "example_marks": marks})
+            if answer.get("status") != "success":
+                raise RuntimeError("adjust-features -> %s" % answer.get("message"))
+            if bool(answer.get("steering_changed")) != changed:
+                raise RuntimeError("block %d round %d: the app says steering_changed=%s, the participant %s" % (
+                    pos + 1, it, answer.get("steering_changed"), "changed something" if changed else "changed nothing"))
+            if not changed and not answer.get("no_change_message"):
+                raise RuntimeError("a round without change got no message")
             self.count("adjust")
             if p["dropout"] == "block1-iteration" and pos == 0 and it == 2:
                 return False
@@ -264,10 +346,11 @@ class Sim:
         params = "guid=%s" % self.guid
         if p["channel"] == "prolific":
             params += "&PROLIFIC_PID=%s&STUDY_ID=simstudy&SESSION_ID=%s" % (p["pid"], p["session_id"])
+        out = {"key": p["key"], "channel": p["channel"], "completed": False, "steps": {}}
+        self.person = out["steps"]
         self.get(client, "/sae_steering/join?" + params)
         self.get(client, "/sae_steering/study-intro")
         self.count("join")
-        out = {"key": p["key"], "channel": p["channel"], "completed": False}
         with client.session_transaction() as s:
             out["participation_id"] = s["participation_id"]
             out["participant_code"] = s.get("participant_code")
@@ -285,7 +368,8 @@ class Sim:
             tab_b = self.app.test_client()
             cookie = client.get_cookie(self.app.config["SESSION_COOKIE_NAME"])
             tab_b.set_cookie(self.app.config["SESSION_COOKIE_NAME"], cookie.value)
-        for pos in (0, 1):
+        n_blocks = len(conf["models"])
+        for pos in range(n_blocks):
             if p["db_error"] and pos == 0:
                 fail_once["armed"] = True  # the goal-text INSERT fails once -> outbox
             if not self.block(client, p, pos, conf, tab_b if pos == 0 else None):
@@ -293,9 +377,10 @@ class Sim:
             self.get(client, "/sae_steering/next-phase")
             self.count("next-phase")
             self.questionnaire(client, p, pos)
-            if pos == 0:
-                self.count("block-start")  # posting block 1's questionnaire starts block 2's run
-            if p["dropout"] == "block1-questionnaire" and pos == 0:
+            if pos < n_blocks - 1:
+                self.count("block-start")  # posting a block's questionnaire starts the next block's run
+            if (p["dropout"] == "block1-questionnaire" and pos == 0) or (
+                    p["dropout"] == "block2-questionnaire" and pos == 1):
                 return out
         self.get(client, "/sae_steering/finish-user-study")
         out["reached_final_page"] = True
@@ -307,8 +392,13 @@ class Sim:
         form = {"final_questionnaire_data": "final_questionnaire_data", "know_author": "no",
                 "h_purpose_text": "simulated", "demo_age_band": "25-34", "demo_field": "cs_it",
                 "demo_movie_familiarity": "4", "comment_text": ""}
-        for field, s_chosen in p["choose_s"].items():
-            form[field] = label_of["s"] if s_chosen else label_of["t"]
+        if n_blocks == 2:
+            for field, s_chosen in p["choose_s"].items():
+                form[field] = label_of["s"] if s_chosen else label_of["t"]
+        else:  # rank the approaches: place 1..k under the participant's own labels
+            for field, conds in p["ranks"].items():
+                for place, cond in enumerate(conds, start=1):
+                    form["%s_%s" % (field, label_of[cond])] = str(place)
         r = client.post("/sae_steering/_complete-study", data=form)
         if r.status_code not in (200, 302):
             raise RuntimeError("final page -> %s" % r.status_code)
@@ -330,6 +420,7 @@ def main(argv=None):
     ap.add_argument("--per-channel", type=int, default=40)
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--fake-recommender", action="store_true")
+    ap.add_argument("--config", default=str(STUDY_CONFIG), help="the study config (default: the two-way study)")
     a = ap.parse_args(argv)
 
     out = Path(a.out).resolve()
@@ -366,9 +457,10 @@ def main(argv=None):
         patch_fakes()
     assert Path(app.config["SQLALCHEMY_DATABASE_URI"].replace("sqlite:///", "")) == db_path, "not the test DB"
 
-    conf = json.loads(STUDY_CONFIG.read_text(encoding="utf-8"))
+    conf = json.loads(Path(a.config).read_text(encoding="utf-8"))
     conf["prolific_code"] = PROLIFIC_CODE
-    people, n_completers = plan_participants(a.per_channel, a.seed)
+    model_ids = [m["id"] for m in conf["models"]]
+    people, n_completers = plan_participants(a.per_channel, a.seed, model_ids)
     t0 = time.time()
     with app.app_context():
         db.create_all()
@@ -425,6 +517,8 @@ def main(argv=None):
     generator = {
         "seed": a.seed, "per_channel": a.per_channel, "fake_recommender": a.fake_recommender,
         "guid": guid, "prolific_code": PROLIFIC_CODE, "seconds": round(time.time() - t0, 1),
+        "config": str(Path(a.config).resolve().relative_to(REPO)), "model_ids": model_ids,
+        "num_iterations": int(conf.get("num_iterations", 3)),
         "shares": SHARES, "stage_of_dropout": STAGE_OF_DROPOUT, "n_finishers_planned": n_completers,
         "participants": [{**p, "result": by_key.get(p["key"])} for p in people],
         "actions": sim.actions, "errors": errors,
