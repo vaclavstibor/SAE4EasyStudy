@@ -166,3 +166,56 @@ def test_committed_data_dictionary_is_up_to_date_and_lists_every_event_type(app)
         for name in etype.fields:
             assert "| `%s` |" % name in text
     assert "**yes**" in text  # free-text fields are flagged
+
+
+def test_n32_the_parsed_clauses_do_not_carry_the_request_into_an_export_without_free_text(app):
+    """N-32: the request survived in pieces (each clause's text, its words, the text bridge's per-clause query).
+    Withheld without free text; the analysis fields (direction, kind, negated, the code) stay."""
+    pid = add_participation("u-n32")
+    words = ("Nowhere", "Street", "Jane", "romance")
+    segments = [
+        {"text": "less horror at 12 Nowhere Street", "direction": -1, "kind": "text-bridge",
+         "terms": ["horror", "12", "nowhere", "street"], "clusters": {}, "evidence": [], "words": [],
+         "intensity": 1.0, "negated": False},
+        {"text": "more romance like Jane", "direction": 1, "kind": "text-bridge", "terms": ["romance", "jane"],
+         "clusters": {}, "evidence": [], "words": [{"term": "romance", "p": 0.5}], "intensity": 1.0, "negated": True},
+    ]
+    bridge = {"form": "kernel", "k": 2, "clauses": [
+        {"query": "horror 12 nowhere street", "sign": -1, "residual": 0.6, "code": [{"atom_id": "unit_1", "label": "Horror", "coef": -1.0}]},
+        {"query": "romance jane", "sign": 1, "residual": 0.5, "code": [{"atom_id": "unit_2", "label": "Love", "coef": 1.0}]},
+    ], "residual": 0.55}
+    resolved = SimpleNamespace(features=[], adjustments={}, metadata={"segments": segments, "text_bridge": bridge})
+    audit.record_text_steering("less horror at 12 Nowhere Street, more romance like Jane", resolved,
+                               participation_id=pid, approach_index=0, active_model={"steering_mode": "text"},
+                               iteration=1)
+    audit.record_feature_adjustment(
+        participation_id=pid, approach_index=0, raw_adjustments={}, recommendation_adjustments={},
+        previous_adjustments={}, resulting_adjustments={}, active_model={"steering_mode": "sliders"}, iteration=1,
+        modality="sliders", search_context={"query": "jane street", "search_history": ["nowhere street"],
+                                            "adjusted_features": [{"id": "c1", "query": "jane street"}]},
+        control_state=[], liked_movies=[], example_adjustments={}, example_metadata={},
+    )
+    anon = _read(export.build_export("g1"))
+    blob = "\n".join(anon.values())
+    for w in words:
+        assert w not in blob and w.lower() not in blob, w
+    events = [json.loads(l) for l in anon["events.jsonl"].splitlines()]
+    (parsed,) = [e for e in events if e["type"] == "text-steering-parsed"]
+    kept = [{k: s[k] for k in ("direction", "kind", "negated")} for s in parsed["payload"]["segments"]]
+    assert kept == [{"direction": -1, "kind": "text-bridge", "negated": False},
+                    {"direction": 1, "kind": "text-bridge", "negated": True}]
+    assert all(s["text"] == s["terms"] == export.WITHHELD for s in parsed["payload"]["segments"])
+    clauses = parsed["payload"]["text_bridge"]["clauses"]
+    assert [c["query"] for c in clauses] == [export.WITHHELD] * 2
+    assert [(c["sign"], c["code"][0]["label"]) for c in clauses] == [(-1, "Horror"), (1, "Love")]
+    (adj,) = [e for e in events if e["type"] == "feature-adjustment"]
+    assert adj["payload"]["search_context"]["query"] == export.WITHHELD
+    assert adj["payload"]["search_context"]["adjusted_features"] == [{"id": "c1", "query": export.WITHHELD}]
+    reviewed = "\n".join(_read(export.build_export("g1", include_free_text=True)).values())
+    assert all(w in reviewed for w in ("Nowhere", "Jane", "romance jane"))
+
+
+def test_n32_withhold_keys_is_recursive_and_keeps_empty_values():
+    value = {"a": [{"text": "x", "n": 1}, {"text": "", "deep": {"text": ["y"]}}], "text": None}
+    assert export.withhold_keys(value, ("text",)) == {
+        "a": [{"text": export.WITHHELD, "n": 1}, {"text": "", "deep": {"text": export.WITHHELD}}], "text": None}

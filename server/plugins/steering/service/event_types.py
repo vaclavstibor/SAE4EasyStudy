@@ -111,7 +111,10 @@ register(
     "text-steering-parsed",
     [
         F("query", "str", free_text=True, doc="The participant's text request."),
-        F("segments", "list", doc="Clauses the parser split the text into, with matches."),
+        F("segments", "list", free_text_keys=("text", "terms", "words"),
+          doc="Clauses the parser split the text into, with matches. Each clause's text, its words (terms) and the "
+          "tag words it was read as (words) are the participant's words: withheld in an anonymised export (N-32); "
+          "direction, kind, negated, intensity, clusters and evidence stay."),
         F("cluster_adjustments", "dict", doc="Parsed adjustment per concept (values acting)."),
         F("composition_mode", "str"),
         F("implicit", "bool", doc="True when applied by Get Recommendations, not by the apply click."),
@@ -124,6 +127,7 @@ register(
             "text_centroid",
             "any",
             required=False,
+            free_text_keys=("query",),
             doc="Design A (text-centroid) only: source, k, weights, whether the read-back values act "
             "(snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids.",
         ),
@@ -131,6 +135,7 @@ register(
             "text_bridge",
             "any",
             required=False,
+            free_text_keys=("query",),
             doc="Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, conditional_pool (exploratory switch, off in the "
             "study), per clause the query, sign, residual, code (atom id, label, coefficient) and pool ('all', or 'clause 1' "
             "when it attended within the first clause's pool), the relative residual (the part of the request vector the code "
@@ -180,8 +185,10 @@ register(
         F("selected_movie_example_metadata", "dict", required=False),
         F("cluster_details", "list", required=False, doc="Concept ids, labels, members."),
         F("liked_movie_ids", "list", required=False),
-        F("search_context", "dict", required=False),
-        F("control_state", "list", required=False, doc="Per control: id, label, before, after, delta, source."),
+        F("search_context", "dict", required=False, free_text_keys=("query", "search_history"),
+          doc="The concept search of the round; the typed queries are withheld in an anonymised export."),
+        F("control_state", "list", required=False, free_text_keys=("search_query",),
+          doc="Per control: id, label, before, after, delta, source (the search query is withheld anonymised)."),
         F("strategy", "str", required=False, doc="Reranking strategy of the approach."),
         F("modality", "str", required=False, doc="Control that produced the step (sliders, text, examples, ...)."),
         F("source", "str", required=False, doc="Where the values came from (e.g. slider, text, suggestion)."),

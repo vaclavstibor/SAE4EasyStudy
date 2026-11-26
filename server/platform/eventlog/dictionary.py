@@ -126,7 +126,7 @@ def render() -> str:
             flags = ["source: %s" % etype.source, "schema v%d" % etype.version]
             if etype.allow_extra:
                 flags.append("open")
-            if etype.free_text_fields:
+            if etype.free_text_fields or etype.free_text_parts:
                 flags.append("contains free text")
             w("#### `%s`  (%s)" % (etype.name, ", ".join(flags)))
             w("")
@@ -135,10 +135,10 @@ def render() -> str:
             w("| Field | Type | Required | Free text | Meaning |")
             w("|---|---|---|---|---|")
             for f in etype.fields.values():
-                w(
-                    "| `%s` | %s | %s | %s | %s |"
-                    % (f.name, f.kind, "yes" if f.required else "no", "**yes**" if f.free_text else "", f.doc)
+                free = "**yes**" if f.free_text else (
+                    "**in** %s" % ", ".join("`%s`" % k for k in f.free_text_keys) if f.free_text_keys else ""
                 )
+                w("| `%s` | %s | %s | %s | %s |" % (f.name, f.kind, "yes" if f.required else "no", free, f.doc))
     w("")
     w("## Derived tables")
     w("")

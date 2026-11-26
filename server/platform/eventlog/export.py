@@ -100,8 +100,22 @@ def _redact_value(value: Any) -> Any:
     return value
 
 
+def withhold_keys(value: Any, keys: Iterable[str]) -> Any:
+    """``value`` with every entry under one of ``keys`` (at any depth of dicts and lists) withheld (N-32)."""
+    keys = set(keys)
+    if isinstance(value, dict):
+        return {
+            k: (WITHHELD if v not in (None, "", [], {}) else v) if k in keys else withhold_keys(v, keys)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [withhold_keys(v, keys) for v in value]
+    return value
+
+
 def redact_payload(type_name: str, payload: dict) -> dict:
-    """Withhold the free-text fields of an event payload (by the type's schema)."""
+    """Withhold the free-text fields of an event payload (by the type's schema): whole fields marked free text,
+    and inside structured fields the keys that hold the participant's words (``free_text_keys``)."""
     etype = schema.get(type_name)
     if etype is None:
         return payload
@@ -109,6 +123,9 @@ def redact_payload(type_name: str, payload: dict) -> dict:
     for name in etype.free_text_fields:
         if name in out and out[name] is not None:
             out[name] = _redact_value(out[name])
+    for name, keys in etype.free_text_parts.items():
+        if name in out and out[name] is not None:
+            out[name] = withhold_keys(out[name], keys)
     # open types may carry free text in extra fields: keep only fields the schema knows
     if etype.allow_extra:
         out = {k: (v if k in etype.fields else _redact_value(v)) for k, v in out.items()}

@@ -214,7 +214,7 @@ Steering from example movies was applied.
 | `movies` | list | no |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
-#### `feature-adjustment`  (source: server, schema v1)
+#### `feature-adjustment`  (source: server, schema v1, contains free text)
 
 A steering step was applied (sliders, toggles, text, examples).
 
@@ -228,8 +228,8 @@ A steering step was applied (sliders, toggles, text, examples).
 | `selected_movie_example_metadata` | dict | no |  |  |
 | `cluster_details` | list | no |  | Concept ids, labels, members. |
 | `liked_movie_ids` | list | no |  |  |
-| `search_context` | dict | no |  |  |
-| `control_state` | list | no |  | Per control: id, label, before, after, delta, source. |
+| `search_context` | dict | no | **in** `query`, `search_history` | The concept search of the round; the typed queries are withheld in an anonymised export. |
+| `control_state` | list | no | **in** `search_query` | Per control: id, label, before, after, delta, source (the search query is withheld anonymised). |
 | `strategy` | str | no |  | Reranking strategy of the approach. |
 | `modality` | str | no |  | Control that produced the step (sliders, text, examples, ...). |
 | `source` | str | no |  | Where the values came from (e.g. slider, text, suggestion). |
@@ -274,15 +274,15 @@ A text request was parsed into concept adjustments.
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
 | `query` | str | yes | **yes** | The participant's text request. |
-| `segments` | list | yes |  | Clauses the parser split the text into, with matches. |
+| `segments` | list | yes | **in** `text`, `terms`, `words` | Clauses the parser split the text into, with matches. Each clause's text, its words (terms) and the tag words it was read as (words) are the participant's words: withheld in an anonymised export (N-32); direction, kind, negated, intensity, clusters and evidence stay. |
 | `cluster_adjustments` | dict | yes |  | Parsed adjustment per concept (values acting). |
 | `composition_mode` | str | yes |  |  |
 | `implicit` | bool | yes |  | True when applied by Get Recommendations, not by the apply click. |
 | `trigger` | str | no |  | How the request was applied: button, enter, undo (re-applying the previous request) or get-recommendations. |
 | `changed` | bool | no |  | False when nothing was found (no clause left after parsing): the request in force stays as it was. |
 | `text_evidence` | any | no |  | The text map that grounded the match. |
-| `text_centroid` | any | no |  | Design A (text-centroid) only: source, k, weights, whether the read-back values act (snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids. |
-| `text_bridge` | any | no |  | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, conditional_pool (exploratory switch, off in the study), per clause the query, sign, residual, code (atom id, label, coefficient) and pool ('all', or 'clause 1' when it attended within the first clause's pool), the relative residual (the part of the request vector the code cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), and the latency in ms of embedding, bridge and OMP. |
+| `text_centroid` | any | no | **in** `query` | Design A (text-centroid) only: source, k, weights, whether the read-back values act (snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids. |
+| `text_bridge` | any | no | **in** `query` | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, conditional_pool (exploratory switch, off in the study), per clause the query, sign, residual, code (atom id, label, coefficient) and pool ('all', or 'clause 1' when it attended within the first clause's pool), the relative residual (the part of the request vector the code cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), and the latency in ms of embedding, bridge and OMP. |
 | `features` | list | no |  | Matched concepts: id, label, weight, match_score. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 

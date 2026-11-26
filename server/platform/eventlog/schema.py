@@ -27,13 +27,18 @@ class EventValidationError(ValueError):
 
 
 class Field:
-    def __init__(self, name, kind, required=True, free_text=False, doc=""):
+    """``free_text``: the whole value is free text. ``free_text_keys``: the value is structured (a list or dict)
+    and only these keys, at any depth inside it, hold the participant's words (N-32: e.g. each parsed clause's
+    ``text`` and ``terms``); an anonymised export withholds exactly those and keeps the rest."""
+
+    def __init__(self, name, kind, required=True, free_text=False, doc="", free_text_keys=()):
         if kind not in KINDS:
             raise ValueError("unknown field kind %r" % (kind,))
         self.name = name
         self.kind = kind
         self.required = required
         self.free_text = free_text
+        self.free_text_keys = tuple(free_text_keys or ())
         self.doc = doc
 
 
@@ -51,13 +56,18 @@ class EventType:
     def free_text_fields(self) -> List[str]:
         return [f.name for f in self.fields.values() if f.free_text]
 
+    @property
+    def free_text_parts(self) -> Dict[str, tuple]:
+        """Structured fields that hold free text in some keys: {field: keys}."""
+        return {f.name: f.free_text_keys for f in self.fields.values() if f.free_text_keys and not f.free_text}
+
 
 _REGISTRY: Dict[str, EventType] = {}
 
 
-def F(name, kind, required=True, free_text=False, doc=""):
+def F(name, kind, required=True, free_text=False, doc="", free_text_keys=()):
     """Short constructor for a field."""
-    return Field(name, kind, required=required, free_text=free_text, doc=doc)
+    return Field(name, kind, required=required, free_text=free_text, doc=doc, free_text_keys=free_text_keys)
 
 
 def register(
@@ -82,6 +92,7 @@ def register(
     existing = _REGISTRY.get(name)
     if existing is not None and (
         sorted(existing.fields) != sorted(etype.fields) or existing.version != version
+        or existing.free_text_parts != etype.free_text_parts
     ):
         raise ValueError("event type %r registered twice with different schemas" % name)
     _REGISTRY[name] = etype
