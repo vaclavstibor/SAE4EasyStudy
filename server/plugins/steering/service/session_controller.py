@@ -38,7 +38,7 @@ from ..study_config import (
     model_page_control,
     normalize_study_config,
 )
-from . import audit, goals
+from . import audit, goals, steering_state
 from .participation import get_effective_models, phase_display_name
 
 
@@ -189,6 +189,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         session["seed_genres"] = list(seed_genres)
         session["cumulative_adjustments"] = {}
         session["feature_adjustments"] = {}
+        # This list is built without any steering: it is the baseline the next request is compared with.
+        steering_state.remember(steering_state.steering_state())
 
         empty_adj = {}
         if is_sequential:

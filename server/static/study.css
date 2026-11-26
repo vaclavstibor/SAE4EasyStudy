@@ -1042,3 +1042,7 @@ html .auth-page .btn-link { width: 100%; justify-content: center; font-size: var
     html .q-wrap .choice-row { flex-direction: column; }
     html .recall-thumbs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
+
+/* a round without any change: why the next list changed little (all conditions, the same words) */
+html .no-change-note { margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3); font-size: var(--t-label); color: var(--ink-2);
+    background: #f6f8fc; border: 1px solid var(--line); border-left: 3px solid #94a3b8; border-radius: var(--r-sm); }

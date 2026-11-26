@@ -185,6 +185,9 @@ register(
         F("strategy", "str", required=False, doc="Reranking strategy of the approach."),
         F("modality", "str", required=False, doc="Control that produced the step (sliders, text, examples, ...)."),
         F("source", "str", required=False, doc="Where the values came from (e.g. slider, text, suggestion)."),
+        F("steering_changed", "bool", required=False,
+          doc="False when nothing that acts changed since the previous list (slider values, the text request in "
+          "force, the example marks): the page then says why the list changed little."),
     ],
     description="A steering step was applied (sliders, toggles, text, examples).",
     group="steering",

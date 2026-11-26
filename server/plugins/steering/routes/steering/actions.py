@@ -30,6 +30,8 @@ from ...study_config import (
     get_audit_approach_indices,
     get_reranking_settings,
     normalize_study_config,
+    selection_signal_weight_of,
+    selections_feed_recommendations,
 )
 
 
@@ -487,15 +489,12 @@ def reset_steering():
         session["boosted_liked_ids"] = []
         current_phase = int(session.get("current_phase", 0))
         set_approach_movie_set("persistent_liked_by_phase", current_phase, set())
-        like_weight = float(
-            active_model.get(
-                "selection_signal_weight", (conf or {}).get("selection_signal_weight", 0.5)
+        if selections_feed_recommendations(conf, active_model):
+            # weight 0: the selections never entered the seed, so there is nothing to take back
+            active_sae_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+            update_elsa_seed_with_likes(
+                set(), active_sae_id, like_weight=selection_signal_weight_of(conf, active_model), like_cap=10
             )
-        )
-        active_sae_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-        update_elsa_seed_with_likes(
-            set(), active_sae_id, like_weight=like_weight, like_cap=10
-        )
         return jsonify({"status": "ok", "scope": scope})
     except Exception as exc:
         return _audit_error_response("reset", exc)

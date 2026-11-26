@@ -1050,6 +1050,7 @@
                 </div>
                 {% else %}
                 <!-- Single Model -->
+                <div class="no-change-note" id="no-change-note" role="status" aria-live="polite" style="display:none"></div>
                 <div class="model-recommendations">
                     <div class="model-header model-a">
                         Recommendations
@@ -2072,6 +2073,19 @@
         }
 
         // Mark as sent exactly what was sent (pure; unit-tested in tests/plugins/steering).
+        // A round that changed nothing: the server says so, the page tells why the list changed little.
+        function noChangeText(data) {
+            return data && data.steering_changed === false ? String(data.no_change_message || '') : '';
+        }
+
+        function showNoChangeNote(data) {
+            const box = document.getElementById('no-change-note');
+            if (!box) return;
+            const text = noChangeText(data);
+            box.textContent = text;
+            box.style.display = text ? '' : 'none';
+        }
+
         function commitSentSnapshot(sent, snapshot) {
             for (const [k, v] of Object.entries(snapshot)) {
                 sent[k] = v;
@@ -2156,6 +2170,7 @@
                     if (data.updated_features && document.getElementById('sliders-container')) {
                         rebuildSliderGrid(data.updated_features);
                     }
+                    showNoChangeNote(data);
 
                     if (data.iteration) {
                         currentIteration = data.iteration;

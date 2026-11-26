@@ -263,6 +263,18 @@ def default_selection_signal_weight(steering_mode: str) -> float:
     return DEFAULT_SELECTION_SIGNAL_WEIGHT
 
 
+def selection_signal_weight_of(conf: dict, model: dict) -> float:
+    """How strongly the movies a participant selects feed the next list (the approach's
+    ``selection_signal_weight``, else the study's, else 0.5). 0 = selections are an outcome only."""
+    conf = conf or {}
+    return float((model or {}).get("selection_signal_weight", conf.get("selection_signal_weight", 0.5)))
+
+
+def selections_feed_recommendations(conf: dict, model: dict) -> bool:
+    """False at weight 0: no code path may let a selection change the profile (seed, genres, examples)."""
+    return selection_signal_weight_of(conf, model) > 0
+
+
 def get_study_dataset_variant(conf: dict) -> str:
     return normalize_dataset_variant((conf or {}).get("dataset"))
 

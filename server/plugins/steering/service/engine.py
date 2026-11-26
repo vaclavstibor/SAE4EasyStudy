@@ -14,6 +14,11 @@ def update_elsa_seed_with_likes(
     like_weight: float = 0.5,
     like_cap: int = 10,
 ):
+    """Seed = weighted mean of the elicitation movies (weight 1) and up to ``like_cap`` selected movies
+    (weight ``like_weight``). At weight 0 the selections cannot enter it, and the seed set when the steering
+    page was built (the elicitation mean) is left exactly as it is (no recomputation, no rounding)."""
+    if float(like_weight) <= 0:
+        return
     import torch as _torch
 
     from ..recommendation.sae_recommender import get_sae_recommender

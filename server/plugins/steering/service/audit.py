@@ -821,6 +821,7 @@ def record_feature_adjustment(
     example_adjustments: dict,
     example_metadata: dict,
     cluster_map: Optional[dict] = None,
+    steering_changed: Optional[bool] = None,
 ) -> SaeSteeringEvent:
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
     searched_feature_ids = {
@@ -890,6 +891,7 @@ def record_feature_adjustment(
             modality=modality,
             source=event_source,
             strategy=_conf(_participation(participation_id)).get("reranking_strategy"),
+            **({"steering_changed": bool(steering_changed)} if steering_changed is not None else {}),
         ),
     )
     now = utcnow()

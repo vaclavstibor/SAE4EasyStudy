@@ -233,6 +233,7 @@ A steering step was applied (sliders, toggles, text, examples).
 | `strategy` | str | no |  | Reranking strategy of the approach. |
 | `modality` | str | no |  | Control that produced the step (sliders, text, examples, ...). |
 | `source` | str | no |  | Where the values came from (e.g. slider, text, suggestion). |
+| `steering_changed` | bool | no |  | False when nothing that acts changed since the previous list (slider values, the text request in force, the example marks): the page then says why the list changed little. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `feature-search`  (source: server, schema v1, contains free text)

@@ -35,8 +35,10 @@ from ..study_config import (
     get_study_dataset_variant,
     normalize_steering_mode,
     normalize_study_config,
+    selection_signal_weight_of,
+    selections_feed_recommendations,
 )
-from . import audit
+from . import audit, steering_state
 from .engine import update_elsa_seed_with_likes
 from .participation import get_effective_models
 
@@ -62,9 +64,11 @@ def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str) -> 
     """Design A (docs/equations.md §16): ``params`` plus the request's vector, recomputed from the
     stored query (the vector is a function of the text, so no state beyond the query is kept) when
     the approach uses ``text-centroid`` as a vector and the text modality is on."""
+    if not query:
+        return params
     from ..modalities.text_grounded import text_centroid_acts_as_vector
 
-    if not query or not text_centroid_acts_as_vector(conf, model_cfg):
+    if not text_centroid_acts_as_vector(conf, model_cfg):
         return params
     from ..constants import (
         DEFAULT_TEXT_BRIDGE,
@@ -192,10 +196,15 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     active_phase_for_profile = current_phase if is_sequential_cfg else 0
     current_liked_set = {int(movie) for movie in client_liked if movie is not None}
     set_approach_movie_set("persistent_liked_by_phase", active_phase_for_profile, current_liked_set)
+    # Selection weight 0 (the interface study): selections are an outcome only. Every path by which a
+    # selection could reach the profile is gated by this one flag: the seed, the seed genres, the
+    # selected-movies-as-examples option.
+    like_weight = selection_signal_weight_of(conf, active_model_cfg)
+    selections_feed = selections_feed_recommendations(conf, active_model_cfg)
 
     example_adjustments = {}
     example_metadata = {}
-    if active_model_cfg.get("use_selected_movies_as_examples") and current_liked_set:
+    if selections_feed and active_model_cfg.get("use_selected_movies_as_examples") and current_liked_set:
         example_result = get_modality_strategy(Modalities.EXAMPLES).apply(
             {"example_movie_ids": list(current_liked_set)},
             conf=conf,
@@ -213,10 +222,10 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     already_boosted = set(int(movie) for movie in session.get("boosted_liked_ids", []))
     new_likes = [movie for movie in current_liked if movie not in already_boosted]
     removed_likes = [movie for movie in already_boosted if movie not in current_liked]
-    like_weight = float(
-        active_model_cfg.get("selection_signal_weight", conf.get("selection_signal_weight", 0.5))
-    )
-    if is_reset_iteration:
+    if not selections_feed:
+        # The seed stays the elicitation mean set when the page was built: nothing is recomputed.
+        session["boosted_liked_ids"] = []
+    elif is_reset_iteration:
         # Drop the carried-over like signal so the next iteration recomputes
         # recommendations from the original elicitation-derived ELSA seed only.
         # The audit row below still captures this iteration's liked_movies
@@ -243,7 +252,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                     seed_genres.add(genre)
         except (KeyError, AttributeError):
             pass
-    if not is_reset_iteration:
+    if selections_feed and not is_reset_iteration:
         for movie_id in current_liked:
             try:
                 row = loader.movies_df_indexed.loc[int(movie_id)]
@@ -254,6 +263,13 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             except (KeyError, AttributeError):
                 pass
     session["seed_genres"] = list(seed_genres)
+
+    text_query = _text_query_for_vector()  # after the reset above: a reset drops the request
+    # A round that changed nothing: the page says why the list changed little (the list itself skips every
+    # movie already shown in the block, as every list does).
+    state_now = steering_state.steering_state(model_adjustments, text_query)
+    steering_changed = state_now != steering_state.state_at_last_list()
+    steering_state.remember(state_now)
 
     current_iteration = session.get("iteration", 1)
     if participation_id:
@@ -278,6 +294,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 example_adjustments=example_adjustments,
                 example_metadata=example_metadata,
                 cluster_map=cluster_map,
+                steering_changed=steering_changed,
             )
 
     selected_movies = session.get("elicitation_selected_movies", [])
@@ -289,7 +306,6 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         if excluded_movie_ids:
             session["excluded_movies_from_text"] = excluded_movie_ids
 
-    text_query = _text_query_for_vector()  # after the reset above: a reset drops the request
     is_sequential = conf.get("comparison_mode", "side_by_side") == "sequential" and len(models) >= 2
     total_phases = len(models) if is_sequential else 1
     is_final_iteration_in_phase = (current_iteration + 1) > max_iterations
@@ -308,7 +324,10 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         "total_phases": total_phases,
         "interaction_mode": interaction_mode,
         "reranking_strategy": reranking_strategy,
+        "steering_changed": steering_changed,
     }
+    if not steering_changed:
+        response_data["no_change_message"] = steering_state.NO_CHANGE_MESSAGE
     debug_insights = {}
 
     if is_sequential:
