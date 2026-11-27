@@ -1195,12 +1195,12 @@ class Walkthrough:
                                       "choices": RANK_CHOICES if page.locator("#ranking").count() else FORCED_CHOICES})
 
     def rank_approaches(self, page):
-        """Rows in block order (the labels the walk met), a tie cleared by the page, then RANK_CHOICES."""
+        """Rows in the fixed order A, B, C (not the block order), a tie cleared by the page, then RANK_CHOICES."""
         rows = page.evaluate("""() => Array.from(document.querySelector('#ranking .ranking-question')
             .querySelectorAll('th[scope=row]')).map(e => e.textContent.trim())""")
-        met = ["Approach %s" % lab for lab in self.label_to_condition]
-        if rows != met:
-            self.issue("the ranking rows are not in the order the blocks were met", "%s vs %s" % (rows, met))
+        fixed = ["Approach %s" % lab for lab in sorted(self.label_to_condition)]
+        if rows != fixed:
+            self.issue("the ranking rows are not in the fixed order A, B, C", "%s vs %s" % (rows, fixed))
         cell = lambda field, label, place: page.locator(  # noqa: E731
             f'label.ranking-cell:has(input[name="{field}_{label}"][value="{place}"])')
         first = list(RANK_CHOICES["r1_preference"])

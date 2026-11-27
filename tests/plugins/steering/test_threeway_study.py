@@ -60,6 +60,11 @@ def test_the_config_has_s_t_c_with_selection_weight_0_everywhere():
         assert m["phase_questionnaire_file"] == "sae_interface_study_block_questionnaire.html"
     assert (REPO / "server/static/questionnairs" / FINAL_Q).exists()
     assert "Approach A, Approach B and Approach C" in CONFIG["text_overrides"]["study_intro"]
+    # every participant-visible time statement (orchestrator 2026-11-27)
+    assert CONFIG["time_estimate"] == "about 30 to 35 minutes"
+    assert "It takes about 30 to 35 minutes." in CONFIG["text_overrides"]["study_intro"]
+    blob = json.dumps(CONFIG)
+    assert len(re.findall(r"\d+ (?:to \d+ )?minutes", blob)) == 2
 
 
 def test_one_attention_check_per_block_three_in_all():
@@ -151,11 +156,11 @@ def test_ties_missing_places_and_bad_values_are_refused():
     assert ranking.is_ranking_page(good) and not ranking.is_ranking_page({"f1_preference": "A"})
 
 
-def test_the_ranking_markup_has_a_row_per_block_in_block_order_and_is_escaped():
+def test_the_ranking_markup_has_a_row_per_approach_in_the_fixed_order_a_b_c_and_is_escaped():
     html = ranking.render_ranking_html(["B", "A", "C"])
     assert html.count('ranking-question"') == 4 and html.count('class="ranking-row"') == 12
     rows = re.findall(r'<th scope="row">Approach ([A-Z])</th>', html)
-    assert rows == ["B", "A", "C"] * 4  # the order the participant met them
+    assert rows == ["A", "B", "C"] * 4  # fixed order (the random label mapping balances position), not block order
     assert html.count('type="radio"') == 4 * 3 * 3 and html.count(" required") == 12
     assert 'name="r3_more_control_B" value="2"' in html
     assert ranking.render_ranking_html(["<x>"]).count("<x>") == 0
@@ -213,7 +218,9 @@ def test_the_final_page_shows_the_recall_aid_for_three_blocks_and_the_rankings(e
     for goal in ("goal one", "goal two", "goal three"):
         assert goal in page
     rows = re.findall(r'<th scope="row">Approach ([A-Z])</th>', page)
-    assert rows[:3] == letters and sorted(letters) == ["A", "B", "C"]
+    assert rows == ["A", "B", "C"] * 4 and sorted(letters) == ["A", "B", "C"]
+    recall = re.findall(r'<h5 class="card-title mb-1">Approach ([A-Z])</h5>', page)
+    assert recall == letters  # the recall aid stays in block order
     assert page.index('id="recall-aid"') < page.index('id="ranking"')
     assert 'name="f1_preference"' not in page
 

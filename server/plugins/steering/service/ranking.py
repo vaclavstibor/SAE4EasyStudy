@@ -98,8 +98,10 @@ _JS = (
 
 
 def render_ranking_html(block_labels: Sequence[str], error: str = "") -> str:
-    """The ranking questions: one table per criterion, a row per approach in the order the participant met them,
-    a column per place. ``block_labels`` = the neutral letters in block order (e.g. ["B", "A", "C"])."""
+    """The ranking questions: one table per criterion, a row per approach, a column per place. The rows are in the
+    fixed order A, B, C (orchestrator 2026-11-27: the random label mapping already balances the position of each
+    condition), whatever order ``block_labels`` (the neutral letters) come in."""
+    block_labels = sorted(block_labels)
     k = len(block_labels)
     places = [_PLACES.get(r, "%dth" % r) for r in range(1, k + 1)]
     parts = ['<div class="ranking" id="ranking">',

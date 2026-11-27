@@ -45,7 +45,8 @@ Expected last lines: `SIMULATION CHECK: PASS (19 of 19 criteria passed)` (two-wa
 agent's loader (`study/analysis/threeway.py`) on the export; if that file changed since 11-26 and criterion 6 fails,
 send the log (it is then a naming question between app and analysis, see `study/analysis/FIELDS_threeway.md`).
 `qa/session_time.log`: in the container the three-way session came out at about 29 min (band 22-38), the two-way
-at about 21 min under the same assumptions.
+at about 21 min under the same assumptions. The intro and the consent page say "about 30 to 35 minutes"
+(orchestrator 11-27).
 
 ## 3. Walkthrough of the three conditions with screenshots (about 15 min)
 
@@ -83,7 +84,7 @@ What the walk checks now, beyond the two-way walk:
   button again removes a mark and undo brings it back; after Get Recommendations no card is marked and the bars stay.
 - Every block: round 1 changes something, so no note; round 2 changes nothing, so the note `Nothing was changed in
   this round ...` shows; no new list repeats a movie of the block.
-- Final page: the recall aid shows 3 blocks; the ranking rows are in the order the blocks were met; a tie (1st
+- Final page: the recall aid shows 3 blocks; the ranking rows are in the fixed order A, B, C (not the block order); a tie (1st
   twice) is cleared by the page; the rankings are submitted and the export maps them back (`rank_conditions`,
   `rank_pairwise`, `label_to_condition`); `example-mark` / `example-steering-applied` / `no_steering` counts match.
 

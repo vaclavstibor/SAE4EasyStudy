@@ -369,8 +369,8 @@ def _block_letters(conf):
 
 
 def _set_final_questionnaire_context(conf):
-    """The recall aid for the final page (each block's label, goal and last list) and, for a final page that ranks
-    the approaches, the ranking questions with the rows in block order."""
+    """The recall aid for the final page (each block's label, goal and last list, in block order) and, for a final
+    page that ranks the approaches, the ranking questions (rows in the fixed order A, B, C)."""
     participation_id = session.get("participation_id")
     blocks = []
     for phase in range(len(get_effective_models(conf))):
