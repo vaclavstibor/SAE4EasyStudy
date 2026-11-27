@@ -108,6 +108,49 @@ def _example_vector(out: dict):
     return [x / beta for x in values]
 
 
+def _example_vector_at(rounds, conf: dict, model_cfg: dict):
+    """Condition C: the vector of the marks acting at the previous list (``steering_state``'s rounds of
+    [movie id, direction] pairs), recomputed from them; None when no mark was acting (also after a reset)."""
+    rounds = [[{"movie_id": int(m), "direction": int(d)} for m, d in r] for r in rounds or [] if r]
+    if not rounds:
+        return None
+    from ..modalities.examples import compute_example_step
+
+    return _example_vector(compute_example_step(rounds, conf=conf, active_model=model_cfg))
+
+
+def _list_ids(rows) -> list:
+    return [int(r.get("movie_idx")) for r in rows or [] if r.get("movie_idx") is not None]
+
+
+def _replaced_share(recommendations, steering_changed, without_step, *, loader, exclusions, model_config, k,
+                    suppressed_genres, reranking_strategy, reranking_params, conf) -> dict:
+    """``{"replaced_share", "list_without_step"}`` for the list event (R11, study/analysis/fields.py LIST_REPLACED):
+    the share of the new list's movies that are not in the list the same request gives without this round's change
+    (the slider values, text request and marks acting at the previous list; the same exclusions and candidates; the
+    same profile). A round without change: 0.0, and that list is the list itself."""
+    shown = _list_ids(recommendations)
+    if not steering_changed:
+        return {"replaced_share": 0.0, "list_without_step": shown}
+    payload = generate_steered_recommendations_for_model(
+        loader=loader,
+        selected_movies=exclusions,
+        feature_adjustments=without_step["adjustments"],
+        model_config=model_config,
+        k=k,
+        suppressed_genres=suppressed_genres,
+        reranking_strategy=reranking_strategy,
+        reranking_params=_with_example_vector(
+            _with_text_vector(reranking_params, conf, model_config, without_step["text"]), without_step["example_vector"]
+        ),
+    )
+    other = _list_ids(unwrap_recommendation_payload(payload)[0])
+    if not shown:
+        return {"replaced_share": 0.0, "list_without_step": other}
+    keep = set(other)
+    return {"replaced_share": round(sum(1 for m in shown if m not in keep) / len(shown), 4), "list_without_step": other}
+
+
 def _with_example_vector(params: dict, vector) -> dict:
     """``params`` with condition C's vector added to the text vector (the two would add in ELSA space)."""
     if vector is None:
@@ -309,7 +352,8 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     # A round that changed nothing: the page says why the list changed little (the list itself skips every
     # movie already shown in the block, as every list does).
     state_now = steering_state.steering_state(model_adjustments, text_query, example_rounds)
-    steering_changed = state_now != steering_state.state_at_last_list()
+    state_before = steering_state.state_at_last_list()
+    steering_changed = state_now != state_before
     steering_state.remember(state_now)
 
     current_iteration = session.get("iteration", 1)
@@ -380,12 +424,23 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         response_data["no_change_message"] = steering_state.NO_CHANGE_MESSAGE
     debug_insights = {}
 
+    # R11: the list this request would give without this round's change (the steering acting at the previous
+    # list, the same exclusions, the same candidates); replaced_share = the share of the new list not in it.
+    without_step = {
+        "adjustments": _merge_adjustments(
+            {k: v for k, v in previous_adjustments_before.items() if abs(float(v)) > 0.001}, example_adjustments
+        ),
+        "text": str(state_before.get("text") or ""),
+        "example_vector": _example_vector_at(state_before.get("examples"), conf, active_model_cfg),
+    }
+
     if is_sequential:
         active_model = session.get("active_model_config", models[current_phase])
         seen_in_phase = get_approach_movie_set("seen_movies_per_phase", current_phase)
+        exclusions = list(set(selected_movies + excluded_movie_ids + list(seen_in_phase)))
         payload = generate_steered_recommendations_for_model(
             loader=loader,
-            selected_movies=list(set(selected_movies + excluded_movie_ids + list(seen_in_phase))),
+            selected_movies=exclusions,
             feature_adjustments=recommendation_adjustments,
             model_config=active_model,
             k=num_recommendations,
@@ -397,6 +452,11 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         )
         recommendations, debug_insights = unwrap_recommendation_payload(payload)
         response_data["recommendations"] = recommendations
+        replaced = _replaced_share(
+            recommendations, steering_changed, without_step, loader=loader, exclusions=exclusions,
+            model_config=active_model, k=num_recommendations, suppressed_genres=suppressed_genres,
+            reranking_strategy=reranking_strategy, reranking_params=reranking_params, conf=conf,
+        )
         if participation_id:
             audit.record_recommendation_set(
                 recommendations,
@@ -407,6 +467,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 steering_mode=steering_mode_for_iteration,
                 debug_payload=debug_insights,
                 no_steering=not steering_changed,
+                **replaced,
             )
         shown_map = get_approach_id_map("last_shown_movies_per_phase")
         shown_map[str(int(current_phase))] = [
@@ -485,10 +546,12 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         session["last_shown_movies_per_phase"] = shown_map
     else:
         seen_single = get_approach_movie_set("seen_movies_per_phase", 0)
+        exclusions = list(set(selected_movies + excluded_movie_ids + list(seen_single)))
+        replaced = {}
         if models:
             recommendations_payload = generate_steered_recommendations_for_model(
                 loader=loader,
-                selected_movies=list(set(selected_movies + excluded_movie_ids + list(seen_single))),
+                selected_movies=exclusions,
                 feature_adjustments=recommendation_adjustments,
                 model_config=models[0],
                 k=num_recommendations,
@@ -499,6 +562,11 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 ),
             )
             recommendations, debug_insights = unwrap_recommendation_payload(recommendations_payload)
+            replaced = _replaced_share(
+                recommendations, steering_changed, without_step, loader=loader, exclusions=exclusions,
+                model_config=models[0], k=num_recommendations, suppressed_genres=suppressed_genres,
+                reranking_strategy=reranking_strategy, reranking_params=reranking_params, conf=conf,
+            )
         else:
             recommendations = generate_steered_recommendations(
                 loader=loader,
@@ -517,6 +585,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 steering_mode=steering_mode_for_iteration,
                 debug_payload=debug_insights,
                 no_steering=not steering_changed,
+                **replaced,
             )
         shown_map = get_approach_id_map("last_shown_movies_per_phase")
         shown_map["0"] = [

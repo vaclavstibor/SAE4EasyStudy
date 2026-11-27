@@ -15,7 +15,8 @@ Criteria:
     loader, study/analysis/threeway.py, and the exact pairwise counts on every criterion);
  7. every Prolific finisher was redirected with the study's completion code; every direct finisher saw their code;
  8. (three approaches) every completer's rankings are in the export, mapped back to s, t, c exactly as generated.
-Criterion 5 also checks the no-steering rule (a round without change: the list says so) and condition C's events.
+Criterion 5 also checks the no-steering rule (a round without change: the list says so), the R11 field
+(replaced_share against list_without_step) and condition C's events.
 """
 
 from __future__ import annotations
@@ -242,6 +243,18 @@ def main(argv=None):
           and sum(1 for x in adjust if x.get("steering_changed") is False) == acts["no-steering-rounds"],
           "%d lists flagged, generator %d rounds without change; %d of %d lists carry the flag" % (
               n_idle, acts["no-steering-rounds"], n_flag, len(lists)))
+    r11_bad = []
+    for x in lists:
+        if "replaced_share" not in x:
+            continue  # the first list of a block follows no request
+        ids = [it["movie_id"] for it in x["items"]]
+        want = round(sum(1 for m in ids if m not in set(x.get("list_without_step") or [])) / len(ids), 4) if ids else 0.0
+        if x["replaced_share"] != want or (x.get("no_steering") and x["replaced_share"] != 0.0) or not 0 <= want <= 1:
+            r11_bad.append(x.get("recommendation_set_id"))
+    n_r11 = sum(1 for x in lists if "replaced_share" in x)
+    check("5g R11: replaced_share on every list after a request (0.0 after a round without change), equal to the "
+          "share of the list not in list_without_step", not r11_bad and n_r11 == acts["adjust"],
+          "%d lists carry it, %d requests; inconsistent %s" % (n_r11, acts["adjust"], r11_bad[:5]))
     if "c" in model_ids:
         steps = [json.loads(e["payload"]) for e in events if e["type"] == "example-steering-applied"]
         marked = sum(len(x.get("more_movie_ids") or []) + len(x.get("less_movie_ids") or []) for x in steps)

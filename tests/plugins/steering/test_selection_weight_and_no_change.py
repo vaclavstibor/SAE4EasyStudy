@@ -127,9 +127,12 @@ def test_a_round_without_change_says_why_and_skips_every_shown_movie(flow, monke
     _seed_calls(monkeypatch)
     client = client_for(app, pid)
     lists = [show_first_list(client, calls)]
-    flags = []
+    flags, actual, without = [], [], []
     for adjustments in ({}, {"cluster_2": 0.5}, {}):
+        n = len(calls)
         data = adjust(client, liked=[lists[-1][0]], adjustments=adjustments)
+        actual.append(calls[n])  # the list shown; a changed round also asks for the list without its change
+        without.append(calls[n + 1] if len(calls) > n + 1 else None)
         flags.append((data["steering_changed"], data.get("no_change_message")))
         lists.append([row["movie_idx"] for row in data["recommendations"]])
     assert flags[0] == (False, steering_state.NO_CHANGE_MESSAGE)  # nothing moved since the first list
@@ -138,17 +141,27 @@ def test_a_round_without_change_says_why_and_skips_every_shown_movie(flow, monke
     # every list skips every movie shown before in the block (also without any steering)
     for i in range(1, len(lists)):
         before = {m for lst in lists[:i] for m in lst}
-        assert before <= set(calls[i - 1]["selected_movies"])
+        assert before <= set(actual[i - 1]["selected_movies"])
         assert not before & set(lists[i]) and len(lists[i]) == 20
     events = StudyEvent.query.filter_by(participation_id=pid, type="feature-adjustment").order_by(StudyEvent.seq).all()
     assert [e.payload["steering_changed"] for e in events] == [False, True, False]
+    # R11: the list without the round's change has the same exclusions and the previous slider values (none)
+    assert without[0] is None and without[2] is None
+    assert without[1]["selected_movies"] == actual[1]["selected_movies"] and without[1]["feature_adjustments"] == {}
+    shown = [e.payload for e in StudyEvent.query.filter_by(participation_id=pid, type="recommendations-shown")
+             .order_by(StudyEvent.seq)]
+    # the stub shifts a steered list by 10 x |step|: the slider (+0.5 x gain 2 = 1.0) replaces 10 of 20 movies
+    assert [x["replaced_share"] for x in shown] == [0.0, 0.5, 0.0]
+    assert shown[0]["list_without_step"] == lists[1] and shown[2]["list_without_step"] == lists[3]
+    assert len(set(shown[1]["list_without_step"]) & set(lists[2])) == 10
     assert "It only shows movies you have not seen yet in this approach." in steering_state.NO_CHANGE_MESSAGE
 
 
 def test_a_text_request_in_force_that_stays_is_no_change_and_a_new_one_is(flow, monkeypatch):
     app, pid, calls = flow(_settings(0))
     _seed_calls(monkeypatch)
-    monkeypatch.setattr(ic, "_with_text_vector", lambda params, conf, model_cfg, query: dict(params, text_vector=[len(query)]))
+    monkeypatch.setattr(ic, "_with_text_vector",  # like the real one: no request, no vector
+                        lambda params, conf, model_cfg, query: dict(params, text_vector=[len(query)]) if query else params)
     client = client_for(app, pid, phase=1)  # block 2 = the text approach
 
     def request_in_force(query):
@@ -158,9 +171,12 @@ def test_a_text_request_in_force_that_stays_is_no_change_and_a_new_one_is(flow, 
     show_first_list(client, calls)
     request_in_force("dark thrillers")
     assert adjust(client)["steering_changed"] is True
+    assert "text_vector" not in calls[-1]["reranking_params"]  # without the change: no request acted before
     assert adjust(client)["steering_changed"] is False  # the same request still in force
     request_in_force("more romance")
     assert adjust(client)["steering_changed"] is True
+    assert calls[-2]["reranking_params"]["text_vector"] == [len("more romance")]  # the list shown
+    assert calls[-1]["reranking_params"]["text_vector"] == [len("dark thrillers")]  # the request acting before
 
 
 def test_the_page_shows_the_server_message_only_after_a_round_without_change():

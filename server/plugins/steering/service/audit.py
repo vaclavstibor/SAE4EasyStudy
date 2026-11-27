@@ -1042,6 +1042,8 @@ def record_recommendation_set(
     steering_mode: str,
     debug_payload: dict,
     no_steering: Optional[bool] = None,
+    replaced_share: Optional[float] = None,
+    list_without_step: Optional[list] = None,
 ) -> SaeRecommendationSet:
     participation = _participation(participation_id)
     conf = _conf(participation)
@@ -1115,6 +1117,8 @@ def record_recommendation_set(
             ],
             "debug": debug_payload or {},
             **({"no_steering": bool(no_steering)} if no_steering is not None else {}),
+            **({"replaced_share": float(replaced_share)} if replaced_share is not None else {}),
+            **({"list_without_step": [int(m) for m in list_without_step]} if list_without_step is not None else {}),
         },
     )
     _attach_refs(event, sae_steering_event=event.id, sae_recommendation_set=rec_set.id)

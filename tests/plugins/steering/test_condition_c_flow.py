@@ -98,7 +98,8 @@ def test_each_request_adds_one_full_step_and_earlier_steps_keep_acting(env):
     r1 = [{"movie_id": first[0], "direction": 1}, {"movie_id": first[3], "direction": -1}]
     d1 = adjust(client, example_marks=r1 + [{"movie_id": 424242, "direction": 1}])  # not on screen: ignored
     s1 = _step(ss, art, r1)
-    assert np.allclose(np.asarray(calls[-1]["reranking_params"]["text_vector"]) * BETA, s1)
+    assert np.allclose(np.asarray(calls[-2]["reranking_params"]["text_vector"]) * BETA, s1)
+    assert "text_vector" not in calls[-1]["reranking_params"]  # R11: without this round's marks nothing acts
     assert d1["steering_changed"] is True and len(d1["example_shown"]) == 2
     assert d1["example_step_norm"] == pytest.approx(0.264525)
     second = [row["movie_idx"] for row in d1["recommendations"]]
@@ -109,7 +110,9 @@ def test_each_request_adds_one_full_step_and_earlier_steps_keep_acting(env):
     r3 = [{"movie_id": third[2], "direction": -1}]
     adjust(client, example_marks=r3)
     s3 = _step(ss, art, r3)
-    assert np.allclose(np.asarray(calls[-1]["reranking_params"]["text_vector"]) * BETA, s1 + s3)
+    assert np.allclose(np.asarray(calls[-2]["reranking_params"]["text_vector"]) * BETA, s1 + s3)
+    assert np.allclose(np.asarray(calls[-1]["reranking_params"]["text_vector"]) * BETA, s1)  # the earlier step only
+    assert calls[-1]["selected_movies"] == calls[-2]["selected_movies"]
     applied = _events(pid, "example-steering-applied")
     assert [(a["more_movie_ids"], a["less_movie_ids"], a["kind"], a["rounds"]) for a in applied] == [
         ([first[0]], [first[3]], "more-minus-less", 1), ([], [], "none", 2), ([], [third[2]], "all-minus-less", 3)]
@@ -119,6 +122,10 @@ def test_each_request_adds_one_full_step_and_earlier_steps_keep_acting(env):
     assert np.allclose(applied[0]["step"], np.round(s1, 6)) and applied[0]["act"] == "dense" and applied[0]["code"]
     shown = _events(pid, "recommendations-shown")
     assert [x["no_steering"] for x in shown] == [False, True, False]
+    assert shown[1]["replaced_share"] == 0.0 and shown[1]["list_without_step"] == third
+    for x in shown:  # the share is the part of the list not in the list without the change
+        lst = [it["movie_id"] for it in x["items"]]
+        assert x["replaced_share"] == round(sum(1 for m in lst if m not in set(x["list_without_step"])) / len(lst), 4)
     assert second and third
 
 
@@ -128,8 +135,11 @@ def test_reset_drops_the_blocks_marks(env):
     adjust(client, example_marks=[{"movie_id": first[0], "direction": 1}])
     assert post(client, "/sae_steering/reset", {"scope": "all-features"}).get_json()["status"] == "ok"
     data = adjust(client, example_marks=[])
-    assert "text_vector" not in calls[-1]["reranking_params"]  # nothing acts after the reset
+    assert "text_vector" not in calls[-2]["reranking_params"]  # nothing acts after the reset
     assert data["steering_changed"] is True  # the reset was a change
+    # R11 after a reset: without the change, the marks acting at the previous list would still act
+    assert np.allclose(np.asarray(calls[-1]["reranking_params"]["text_vector"]) * BETA,
+                       _step(ss, art, [{"movie_id": first[0], "direction": 1}]))
     assert _events(pid, "example-steering-applied")[-1]["rounds"] == 1
 
 

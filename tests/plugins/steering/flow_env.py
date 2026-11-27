@@ -2,8 +2,9 @@
 recommender stubbed, the rest (iteration controller, audit, event log, session) real.
 
 ``make_flow(tmp_path, monkeypatch, settings)`` returns ``(app, pid, calls)``; ``calls`` collects the arguments of
-every list request (``selected_movies`` = what the list must skip). Lists are deterministic: the lowest catalogue ids
-not in ``selected_movies``, so a test can check exactly which movies a list skips.
+every list request (``selected_movies`` = what the list must skip). Lists are deterministic: the catalogue ids not in
+``selected_movies``, from the lowest, shifted by round(10 x the size of the steering: |slider values| + |vector|),
+so a test can check which movies a list skips and how much a step replaced.
 """
 
 import json
@@ -49,9 +50,15 @@ def make_flow(tmp_path, monkeypatch, settings):
 
     def recs(loader=None, selected_movies=(), feature_adjustments=None, model_config=None, k=20, **kw):
         taken = {int(m) for m in selected_movies or ()}
+        params = dict(kw.get("reranking_params") or {})
         calls.append({"selected_movies": sorted(taken), "feature_adjustments": dict(feature_adjustments or {}),
-                      "reranking_params": dict(kw.get("reranking_params") or {}), "model": (model_config or {}).get("id")})
-        out = [m for m in CATALOGUE if m not in taken][:k]
+                      "reranking_params": params, "model": (model_config or {}).get("id")})
+        # the list moves with the steering: unsteered = the lowest free ids, steered = shifted by 10 x the step size
+        candidates = [m for m in CATALOGUE if m not in taken]
+        size = sum(abs(float(v)) for v in (feature_adjustments or {}).values())
+        size += sum(abs(float(v)) for v in params.get("text_vector") or [])
+        shift = min(int(round(10 * size)), max(0, len(candidates) - k))
+        out = candidates[shift:shift + k]
         rows = [{"movie_idx": m, "movie_id": m, "title": "Movie %d" % m, "url": "", "metadata": "Drama"} for m in out]
         return {"recommendations": rows, "debug": {}}
 

@@ -348,6 +348,8 @@ A recommendation list was shown to the participant.
 | `steering_mode` | str | no |  |  |
 | `items` | list | yes |  | Shown list in rank order: rank, movie_id, title, genres, scores. |
 | `no_steering` | bool | no |  | True when this list followed a round without any change (slider values, text in force, marks): it then continues from the same settings, skips the movies already shown, and the page says so. False for the first list of a block and after a change. |
+| `replaced_share` | num | no |  | R11: the share of this list's movies that are not in list_without_step, the list the same request gives without this round's change (the slider values, text request and marks acting at the previous list; the same exclusions, candidates and profile). 0.0 when no_steering is true; absent on the first list of a block. |
+| `list_without_step` | list | no |  | R11: the movie ids of that list without this round's change, in rank order (the list itself when no_steering is true). |
 | `debug` | dict | no |  | Strategy, beta, matcher and other run details. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 

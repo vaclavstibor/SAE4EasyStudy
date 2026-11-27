@@ -7,7 +7,9 @@ the simulations to `qa/sim/` and `qa/sim3/` (gitignored: separate test databases
 What is new since `qa/MAC_COMMANDS_sim.md`: condition C (clicks: "More like this" / "Less like this" under every
 poster), selection weight 0 in S, T and C, the note after a round without change, the three-way config
 `qa/configs/study_s_t_c.json`, the final page that ranks the three approaches, N-32 (the export without free
-text no longer carries the request's clauses).
+text no longer carries the request's clauses), and on every list after a request `replaced_share` (R11: the share
+of the list not in `list_without_step`, the list the same request gives without the round's change; one extra list
+request per round that changed something).
 
 ## 1. Tests (about 1 min)
 
@@ -22,7 +24,7 @@ In the container (no torch) 448 pass; the 12 that fail there need torch and must
 
 ## 2. Simulations (no server; the stubbed ones take about 1 min each, the real ones 10 to 40 min)
 
-The stubbed runs (`--fake-recommender`) passed in the container: two-way 19 of 19, three-way 20 of 20 criteria.
+The stubbed runs (`--fake-recommender`) passed in the container: two-way 20 of 20, three-way 21 of 21 criteria.
 Run them here too (the Mac's Python 3.9), then the real ones (torch, the models, Qwen3 for T and for C's bars).
 
 ```bash
@@ -40,8 +42,8 @@ STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B ./server/.venv39/bin/python qa/s
 ./server/.venv39/bin/python qa/estimate_session_time.py qa/sim qa/sim3 2>&1 | tee qa/session_time.log
 ```
 
-Expected last lines: `SIMULATION CHECK: PASS (19 of 19 criteria passed)` (two-way) and
-`SIMULATION CHECK: PASS (20 of 20 criteria passed)` (three-way). The three-way check also runs the analysis
+Expected last lines: `SIMULATION CHECK: PASS (20 of 20 criteria passed)` (two-way) and
+`SIMULATION CHECK: PASS (21 of 21 criteria passed)` (three-way). The three-way check also runs the analysis
 agent's loader (`study/analysis/threeway.py`) on the export; if that file changed since 11-26 and criterion 6 fails,
 send the log (it is then a naming question between app and analysis, see `study/analysis/FIELDS_threeway.md`).
 `qa/session_time.log`: in the container the three-way session came out at about 29 min (band 22-38), the two-way
@@ -86,7 +88,8 @@ What the walk checks now, beyond the two-way walk:
   this round ...` shows; no new list repeats a movie of the block.
 - Final page: the recall aid shows 3 blocks; the ranking rows are in the fixed order A, B, C (not the block order); a tie (1st
   twice) is cleared by the page; the rankings are submitted and the export maps them back (`rank_conditions`,
-  `rank_pairwise`, `label_to_condition`); `example-mark` / `example-steering-applied` / `no_steering` counts match.
+  `rank_pairwise`, `label_to_condition`); `example-mark` / `example-steering-applied` / `no_steering` counts match, and every list after a request
+  carries `replaced_share` (R11), equal to the share of the list not in its `list_without_step`.
 
 Screenshots to look at first (per width): `*_it1_marks_*`, `*_it1_undo_mark_*`, `*_no_change_*`,
 `*final_ranking_tie_cleared_*`, `*final_ranking_*`, and the C block's `*_it1_initial_*` (the two buttons under each

@@ -134,21 +134,39 @@ def test_check_export_asserts_the_rankings_the_marks_and_the_no_change_lists(app
         stage(build_envelope("final-questionnaire", {"response_id": 1, "answer_count": 8, "answers": {},
                                                      "rank_conditions": ranks, "rank_pairwise": pairwise,
                                                      "label_to_condition": l2c}, participation_id=pid))
+    items = [{"rank": r + 1, "movie_id": 10 + r} for r in range(4)]
+    r11 = ({}, {"replaced_share": 0.0, "list_without_step": [10, 11, 12, 13]},
+           {"replaced_share": 0.5, "list_without_step": [10, 11, 90, 91]})
     for i, flag in enumerate((False, True, False)):
         with transaction():
-            stage(build_envelope("recommendations-shown", {"recommendation_set_id": i, "movie_count": 0,
-                                                           "list_id": "recs-single", "items": [],
-                                                           "no_steering": flag}, participation_id=pid))
+            stage(build_envelope("recommendations-shown", {"recommendation_set_id": i, "movie_count": 4,
+                                                           "list_id": "recs-single", "items": items,
+                                                           "no_steering": flag, **r11[i]}, participation_id=pid))
     blob = export.zip_bytes(export.build_export("g1"))
     _, problems = check_event_export.check_export(
         blob, approaches=1, iterations=1, ranks={"choices": choices, "label_to_condition": l2c},
         example_marks=3, c_requests=2, no_change_lists=1)
     joined = " | ".join(problems)
     assert "ranking" not in joined and "pairwise" not in joined and "label_to_condition" not in joined, joined
-    assert "no_steering" not in joined
+    assert "no_steering" not in joined and "replaced_share" not in joined
     assert "example-mark got 0, the walk clicked 3" in joined and "example-steering-applied got 0" in joined
     _, problems = check_event_export.check_export(
         blob, approaches=1, iterations=1, ranks={"choices": {"r1_preference": "BAC"}, "label_to_condition": l2c},
         no_change_lists=2)
     joined = " | ".join(problems)
     assert "ranking r1_preference" in joined and "no_steering 1 lists flagged" in joined
+
+
+def test_check_export_flags_a_replaced_share_that_disagrees_with_its_list(app):
+    from server.platform.eventlog import stage, transaction
+
+    pid = add_participation()
+    audit.record_global_reset(participation_id=pid, approach_index=0, iteration=1)
+    items = [{"rank": r + 1, "movie_id": 10 + r} for r in range(4)]
+    with transaction():
+        stage(build_envelope("recommendations-shown", {"recommendation_set_id": 7, "movie_count": 4, "list_id": "x",
+                                                       "items": items, "no_steering": True, "replaced_share": 0.25,
+                                                       "list_without_step": [10, 11, 12, 99]}, participation_id=pid))
+    _, problems = check_event_export.check_export(
+        export.zip_bytes(export.build_export("g1")), approaches=1, iterations=1, no_change_lists=1)
+    assert any(p.startswith("replaced_share list 7") for p in problems)

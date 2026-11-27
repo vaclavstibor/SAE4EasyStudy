@@ -37,7 +37,8 @@ def check_export(
     page): ``rank_conditions`` must hold the same rankings in condition ids, ``rank_pairwise`` agree with them.
     ``example_marks`` / ``c_requests``: marks clicked and Get Recommendations in the click block (one
     ``example-mark`` per mark, one ``example-steering-applied`` per request). ``no_change_lists``: lists that followed
-    a round without change (exactly that many ``recommendations-shown`` with ``no_steering`` true).
+    a round without change (exactly that many ``recommendations-shown`` with ``no_steering`` true); then every list
+    with ``replaced_share`` must agree with its ``list_without_step`` (R11) and be 0.0 after a round without change.
     """
     zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
     manifest = json.loads(zf.read("manifest.json"))
@@ -103,6 +104,17 @@ def check_export(
         idle = sum(1 for e in events if e["type"] == "recommendations-shown" and e["payload"].get("no_steering") is True)
         expect("no_steering", idle == no_change_lists,
                "%d lists flagged, the walk saw %d rounds without change" % (idle, no_change_lists))
+        # R11: every list that follows a request carries replaced_share, consistent with list_without_step
+        for e in events:
+            pay = e["payload"] if e["type"] == "recommendations-shown" else None
+            if not pay or "no_steering" not in pay or "replaced_share" not in pay:
+                continue
+            ids = [it.get("movie_id") for it in pay.get("items") or []]
+            want = round(sum(1 for m in ids if m not in set(pay.get("list_without_step") or [])) / len(ids), 4) if ids else 0.0
+            expect("replaced_share", pay["replaced_share"] == want and (not pay["no_steering"] or want == 0.0),
+                   "list %s: %s vs %s" % (pay.get("recommendation_set_id"), pay["replaced_share"], want))
+        after_request = sum(1 for e in events if e["type"] == "recommendations-shown" and "replaced_share" in e["payload"])
+        expect("replaced_share on every list after a request", after_request >= no_change_lists, str(after_request))
     expect("study-complete", counts["study-complete"] == 1)
     expect("completeness-checked", counts["completeness-checked"] == 1)
     expect("ui.click", counts["ui.click"] > 0, "no control clicks were recorded")
