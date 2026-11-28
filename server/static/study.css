@@ -84,7 +84,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 a:hover { color: var(--accent-hover); }
 .muted { color: var(--muted); }
 .faint { color: var(--faint); }
-small, .small, .text-muted, .form-text { color: var(--muted) !important; }
+small, .small:not(.btn), .text-muted, .form-text { color: var(--muted) !important; }   /* .btn.small is a button size */
 /* one focus ring: 2px in the accent, for the keyboard only */
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 2px; box-shadow: none !important; }

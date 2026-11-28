@@ -118,13 +118,19 @@ def join():
             for key in PREVIEW_FRESH_KEYS:
                 session.pop(key, None)
         sync_prolific_session_from_request()
-        outcome = ensure_participation_for_guid(guid, get_lang)
-        if outcome in ("already-completed", "already-started"):
-            # One participation per Prolific ID (service/channel.py).
+        # A deactivated ("closed") study takes no new participants on either channel, as the platform's own
+        # join page refuses it; a participant who already joined keeps going (only a new participation is
+        # refused), and a logged-in researcher's preview (a test participation) still opens.
+        study = UserStudy.query.filter(UserStudy.guid == guid).first()
+        open_to_new = bool(study is not None and study.active) or _preview_requested()
+        outcome = ensure_participation_for_guid(guid, get_lang, accept_new=open_to_new)
+        if outcome in ("already-completed", "already-started", "closed"):
+            # One participation per Prolific ID (service/channel.py); a closed study.
             return render_template(
                 "participation_refused.html",
-                title="You have already taken part",
+                title="This study is closed" if outcome == "closed" else "You have already taken part",
                 reason=outcome,
+                prolific=bool(session.get("PROLIFIC_PID")),
                 completion_url=channel.completion_url(conf.get("prolific_code"))
                 if outcome == "already-completed"
                 else None,

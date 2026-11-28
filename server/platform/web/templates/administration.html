@@ -77,12 +77,12 @@
                   </div>
                   <div class="actions" v-else>
                     <a v-if="study.initialized" class="btn small" target="_blank" :href="study.results">Results</a>
-                    {# Deactivate (not "Close"): the steering study's own join link does not check it, so it does not
-                       stop new participants; only the platform's join page does #}
+                    {# Close: the study takes no new participants on either join link (the steering study's own and
+                       the platform's); a participant who already joined can finish. Reopen undoes it. #}
                     <button v-if="study.initialized && study.active" type="button" class="btn small quiet"
-                            @click="setActive(study, false)">Deactivate</button>
+                            @click="setActive(study, false)">Close</button>
                     <button v-else-if="study.initialized && !study.error" type="button" class="btn small quiet"
-                            @click="setActive(study, true)">Activate</button>
+                            @click="setActive(study, true)">Reopen</button>
                     <button type="button" class="btn small quiet danger" @click="deletingId = study.id">Delete</button>
                   </div>
                 </td>
@@ -182,7 +182,7 @@
           statusOf(study) {
             if (study.error) return { text: 'Error', cls: 'status-error' };
             if (!study.initialized) return { text: 'Setting up', cls: 'status-pending' };
-            return study.active ? { text: 'Active', cls: 'status-active' } : { text: 'Inactive', cls: 'status-inactive' };
+            return study.active ? { text: 'Open', cls: 'status-active' } : { text: 'Closed', cls: 'status-inactive' };
           },
           // the framework's examples in one short line each (any other plugin: its own description)
           templateLine(template) {

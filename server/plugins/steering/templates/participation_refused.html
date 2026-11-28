@@ -3,7 +3,10 @@
 
 <main class="p-col narrow">
     <h1 id="refused-title">{{ title }}</h1>
-    {% if reason == 'already-completed' %}
+    {% if reason == 'closed' %}
+    {# a deactivated study: no new participants (a Prolific participant returns the study, as on the started page) #}
+    <p class="lead" id="refused-closed">It no longer accepts new participants{% if prolific %}, so please return the study on Prolific{% endif %}.</p>
+    {% elif reason == 'already-completed' %}
     <p class="lead" id="refused-completed">You have already completed this study with this Prolific ID. Each person can take part once.</p>
     {% if completion_url %}
     <div class="end"><a class="btn primary lg" id="refused-completion-link" href="{{ completion_url }}">Back to Prolific</a></div>

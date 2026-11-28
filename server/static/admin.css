@@ -29,11 +29,6 @@ body.r-page { background: var(--bg); }
 .r-page .util a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .r-page .util a:hover { color: var(--ink); }
 .r-page .muted { color: var(--muted); }
-/* the button size class "small" is also Bootstrap's .small utility, which study.css colours muted (!important): the
-   researcher pages' small buttons keep the button system's colours */
-.r-page .btn.small:not(.quiet) { color: var(--ink) !important; }
-.r-page .btn.small.primary { color: var(--accent-ink) !important; }
-.r-page .btn.small.danger, .r-page .btn.small.quiet.danger { color: var(--danger) !important; }
 .r-page .btn.danger, .r-page .btn.quiet.danger { color: var(--danger); }
 .r-page .btn.danger:hover, .r-page .btn.quiet.danger:hover { color: var(--danger); background: var(--danger-tint); }
 

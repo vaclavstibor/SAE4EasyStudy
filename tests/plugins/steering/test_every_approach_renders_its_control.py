@@ -298,7 +298,8 @@ def test_the_administration_page_names_each_study_by_its_design():
         "3 approaches: sliders, text, clicks", "2 approaches: sliders, text", "1 approach: sliders"]
     assert out["names"] == ["3 approaches: sliders, text, clicks", "Pilot"]
     assert out["people"] == ["no participants yet", "1 participant", "2 participants"]
-    assert out["status"] == ["Active", "Inactive", "Setting up", "Error"]
+    # "Closed" is true since the steering study's own join refuses new participants of a deactivated study
+    assert out["status"] == ["Open", "Closed", "Setting up", "Error"]
 
 
 @needs_node

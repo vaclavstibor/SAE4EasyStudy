@@ -347,12 +347,14 @@ def phase_display_name(conf, phase_idx, fallback=None):
     return label or fallback
 
 
-def ensure_participation_for_guid(guid: str, get_lang):
+def ensure_participation_for_guid(guid: str, get_lang, accept_new: bool = True):
     """Create (or keep) the session's participation in study ``guid``.
 
     Returns ``"ok"``, or for a Prolific PID that already has a participation in this study in another
     session ``"already-completed"`` / ``"already-started"`` (one participation per PID; the caller shows
-    a page instead of the study)."""
+    a page instead of the study). With ``accept_new`` False (a closed study) a participant who already
+    joined still gets in (the same browser, or the same Prolific PID resuming), but no new participation
+    is created: ``"closed"``."""
     existing_id = session.get("participation_id")
     if existing_id and session.get("user_study_guid") == guid:
         current = Participation.query.filter(Participation.id == existing_id).first()
@@ -393,6 +395,9 @@ def ensure_participation_for_guid(guid: str, get_lang):
     if decision != "new":
         LOG.info("Prolific join refused (%s) for an earlier participation %s", decision, earlier.id)
         return decision
+    if not accept_new:
+        LOG.info("Join refused: study %s is closed to new participants", guid)
+        return "closed"
 
     # A new participation gets a fresh uuid: the export code derives from it (hmac), so two
     # participations of one browser never share a code.

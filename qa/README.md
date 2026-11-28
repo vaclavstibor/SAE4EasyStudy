@@ -119,6 +119,23 @@ python qa/ui_inprocess.py --check --order s,t,c --out /tmp/shots
 python qa/compare_mockups.py --shots /tmp/shots --out qa/screenshots/2026-11-28-rebuild
 ```
 
+The researcher pages (administration, new study, custom design, login, sign-up, notify, results; their rules are in
+`server/static/admin.css`) the same way. `--admin-form` makes studies THROUGH the create form and checks what is
+stored: both presets equal their config files (plus the completion code and name typed), an untouched custom design
+equals the three-way config, custom studies get one approach per control, and the questionnaire switch: with
+"A different one for each approach" A keeps the block questionnaire, B an old template, C a pasted one, which is
+stored with the uploads word for word and counted like an upload (kind, size, statements); the end of the study keeps
+its default. `--admin-mockup` builds the mockups' states instead (three studies, one unnamed and closed; the three-way
+preset chosen with a name typed; the custom design with a pasted questionnaire on C) and `--researcher` makes
+`compare_mockups.py` pair them with `admin`, `create` and `create_custom` (`compare_admin.png`, `compare_create.png`,
+`compare_create_custom.png`). Both runs remove the studies' questionnaire copies and the files they uploaded:
+
+```bash
+python qa/ui_inprocess.py --admin-form --out /tmp/admin_shots --work /tmp/admin_db
+python qa/ui_inprocess.py --admin-mockup --out /tmp/admin_mockup --work /tmp/admin_mockup_db
+python qa/compare_mockups.py --researcher --shots /tmp/admin_mockup --out qa/screenshots/2026-11-28-rebuild
+```
+
 The researcher pages the same way: `--admin-form` signs up, makes a study from each preset THROUGH the create form
 (clicks the choice, fills the completion code and, for one, a study name, presses Create Study) and checks that the
 stored settings equal the config file plus those fields; then it sets a custom design with three approaches (sliders,
