@@ -7,7 +7,8 @@ database, not the anonymised export.
 """
 
 from flask import jsonify
-from flask_login import login_required
+
+from server.platform.auth.access import JSON, by_participation_arg, study_required
 
 from server.platform.eventlog.models import StudyEvent
 from server.platform.persistence.base_models import Participation, UserStudy
@@ -31,7 +32,7 @@ def _section(step) -> str:
 
 
 @bp.route("/journey/<int:participation_id>")
-@login_required
+@study_required(JSON, by_participation_arg("participation_id", "sae_steering"), "Participation not found")
 def participant_journey(participation_id):
     participation = Participation.query.filter(Participation.id == participation_id).first()
     if not participation:

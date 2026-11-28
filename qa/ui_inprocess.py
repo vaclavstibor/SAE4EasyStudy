@@ -352,6 +352,7 @@ def build_app(work: Path, config_path: Path):
     os.environ["EVENT_OUTBOX_PATH"] = str(work / "outbox" / "events.jsonl")
     os.environ.setdefault("APP_SECRET_KEY", "ui-inprocess")
     os.environ["BACKUP_INTERVAL_MINUTES"] = "0"
+    os.environ["EASYSTUDY_ALLOW_SIGNUP"] = "1"  # the walk signs up its QA account (also in a --work database that has one)
     (work / "outbox").mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(REPO))
     sys.path.insert(0, str(QA))

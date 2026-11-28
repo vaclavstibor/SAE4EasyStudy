@@ -6,6 +6,7 @@ canonical study plugins, and configures persistence, sessions, and CSRF protecti
 
 import os
 import random
+import secrets
 import time
 from importlib import import_module
 from pathlib import Path
@@ -22,7 +23,7 @@ from server.platform.eventlog import models as _eventlog_models  # noqa: F401  (
 from server.platform.eventlog import routes as eventlog_routes
 from server.platform.eventlog.sqlite import install_sqlite_pragmas
 from server.platform.persistence.base_models import User
-from server.platform.persistence.db import csrf, db, resolve_database_url, sess
+from server.platform.persistence.db import DEFAULT_INSTANCE_PATH, csrf, db, resolve_database_url, sess
 from server.platform.persistence.sessions import configure_sessions, guard_session_saves, limit_session_lock_wait
 from server.platform.runtime.plugin_registry import load_canonical_plugin_contracts
 
@@ -54,6 +55,39 @@ def release_connections_before_fork(app: flask.Flask) -> None:
             engine.dispose()
 
 
+#: what the env examples (deployment/app.env.example, docker/compose.env.example) put in APP_SECRET_KEY
+SECRET_KEY_PLACEHOLDERS = {"", "change-me"}
+
+
+def resolve_secret_key(instance_path: Path = DEFAULT_INSTANCE_PATH) -> str:
+    """``APP_SECRET_KEY``, or else a random key made once and kept in ``<instance>/secret_key`` (git-ignored).
+
+    The key signs the login's remember cookie and the CSRF tokens: a key written in the repository (the fallback
+    until 2026-11-28) would let anyone forge a researcher's login. A placeholder from the env examples counts as
+    unset. The file survives restarts (the instance folder is the persistent volume of a deployment).
+    """
+    explicit = os.environ.get("APP_SECRET_KEY", "").strip()
+    if explicit not in SECRET_KEY_PLACEHOLDERS:
+        return explicit
+    path = Path(instance_path) / "secret_key"
+    try:
+        kept = path.read_text(encoding="utf-8").strip()
+        if kept:
+            return kept
+    except FileNotFoundError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = secrets.token_hex(32)
+    try:
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:  # another process made it first
+        return path.read_text(encoding="utf-8").strip()
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(key)
+    print(f"[startup] APP_SECRET_KEY not set: made a random key in {path}", flush=True)
+    return key
+
+
 def create_app() -> flask.Flask:
     """Build and return the configured Flask application.
 
@@ -71,7 +105,7 @@ def create_app() -> flask.Flask:
     def healthz():
         return "ok", 200
 
-    app.config["SECRET_KEY"] = os.environ.get("APP_SECRET_KEY", "8bf29bd88d0bfb94509f5fb0")
+    app.config["SECRET_KEY"] = resolve_secret_key()
     app.config["STUDY_AUTHOR_NAME"] = os.environ.get(
         "STUDY_AUTHOR_NAME", "Václav Stibor"
     )

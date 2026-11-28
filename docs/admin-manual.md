@@ -25,7 +25,7 @@ This is the researcher-facing manual. For the participant perspective see [`user
 
 1. Visit the deployment root.
 2. The landing page redirects to `/login`.
-3. Log in with an admin account if you have one, otherwise sign up with a new account. Each account has its own set of studies and can only see and manage its own studies.
+3. Log in. Sign-up is open only on a database without any account (that first account becomes the administrator) or when the server's environment sets `EASYSTUDY_ALLOW_SIGNUP=1` (development and the QA scripts; `scripts/run-dev.sh` sets it, a production server never does). Each account sees and manages only the studies it created; an administrator (`User.admin`) sees all of them and alone may download the database backup. `python -m server.scripts.make_admin <email>` (with the server's `DATABASE_URL`) makes an existing account an administrator; `--list` shows the accounts. The rule for every route is in `server/platform/auth/access.py` and is tested route by route in `tests/platform/test_access_control.py`.
 
 ## 2. Create a study
 
@@ -98,7 +98,7 @@ For each approach, the **Approach Questionnaires** stack lets you pick the bundl
 
 Use the **Final questionnaire** field to upload an end-of-study file or keep the bundled default. Use the optional **Prolific completion code** field if you recruit participants through Prolific.
 
-After configuring the form, click **Create study**. The server runs initialization (loads dataset caches, prepares SAE clusters). Once `initialized = true` in `/user-studies`, set the study to **active** to start accepting participants.
+After configuring the form, click **Create study**. The server runs initialization (loads dataset caches, prepares SAE clusters). Once the study shows as set up on the administration page, set it to **active** to start accepting participants.
 
 ## 3. Invite participants
 
@@ -108,13 +108,13 @@ After configuring the form, click **Create study**. The server runs initializati
 
 ## 4. Monitor a running study
 
-- `/administration` lists all studies you can see with participant counts and an **active** toggle.
+- `/administration` lists your studies (an administrator: all) with participant counts and an **active** toggle.
 - `/existing-user-studies` returns the same data as JSON (login required).
-- `/participations` returns the live participation rows (login required).
+- The upstream list endpoints (`/participations`, `/user-studies`, `/user-study-participants`, `/user-participated-user-studies`, `GET /user-study`) were removed on 2026-11-28: they listed every study or participation to any logged-in account.
 
 ## 5. Inspect results
 
-The researcher dashboard is at `/sae_steering/results?guid=<study-guid>` (login required). It has five tabs (FR-16):
+The researcher dashboard is at `/sae_steering/results?guid=<study-guid>` (the study's creator and administrators; anyone else gets 404). It has five tabs (FR-16):
 
 ### Overview
 

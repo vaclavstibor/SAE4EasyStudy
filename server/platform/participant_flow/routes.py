@@ -16,6 +16,7 @@ from flask_login import current_user
 from markupsafe import Markup
 from werkzeug.utils import secure_filename
 
+from server.platform.auth.access import JSON, PAGE, by_guid_query, login_required_for, study_required
 from server.platform.persistence.base_models import UserStudy
 from server.platform.shared.common import (
     get_abs_project_root_path,
@@ -110,7 +111,9 @@ def participant_flow_context():
 
 
 @bp.route("/results", methods=["GET"])
+@study_required(PAGE, by_guid_query())
 def results():
+    """The fallback of /results/<plugin>/<guid> for a plugin without its own results page."""
     return "Default results implementation"
 
 
@@ -406,13 +409,18 @@ def movie_search():
 
 
 @bp.route("/upload", methods=["POST"])
+@login_required_for(JSON)
 def upload():
+    """A researcher's questionnaire file (the create form), stored with the plugin's uploads."""
     uploaded_file = request.files["file"]
     safe_name = secure_filename(uploaded_file.filename)
+    plugin_name = request.form.get("plugin_name") or UTILS_BLUEPRINT_NAME
+    if plugin_name not in flask.current_app.blueprints:  # it names a folder: never a path of the caller's choice
+        return jsonify({"error": "unknown plugin_name"}), 400
     cache_dir = (
         get_abs_project_root_path()
         / "cache"
-        / (request.form.get("plugin_name") or UTILS_BLUEPRINT_NAME)
+        / plugin_name
         / "uploads"
     )
     cache_dir.mkdir(parents=True, exist_ok=True)

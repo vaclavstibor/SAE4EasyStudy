@@ -12,6 +12,14 @@ from server.plugins.utils.preference_elicitation import recommend_2_3, rlprop, w
 from server.plugins.utils.data_loading import load_ml_dataset
 from server.plugins.utils.interaction_logging import log_interaction, study_ended
 
+from server.platform.auth.access import (
+    PAGE,
+    by_guid_query,
+    dispose_required,
+    login_required_for,
+    safe_continuation,
+    study_required,
+)
 from server.platform.persistence.base_models import Interaction, Participation, UserStudy
 from server.platform.persistence.db import db
 from server.platform.runtime import PluginMetadata, StudyPluginContract
@@ -64,6 +72,7 @@ def plugin_name():
     }
 
 @bp.route("/create")
+@login_required_for(PAGE)
 def create():
     return render_template("create.html")
 
@@ -385,6 +394,7 @@ def iteration_ended(iteration, selected, selected_variants, new_weights, dont_li
     log_interaction(session["participation_id"], "iteration-ended", **data)
 
 @bp.route("/results", methods=["GET"])
+@study_required(PAGE, by_guid_query(PLUGIN_NAME))
 def results():
     return "Unlike FASTCOMPARE, layoutshuffling is here only for illustration purposes as it was one our plugins we used to create an internal study. As such, it does not provide custom evaluation component since we did all our paper evaluations on raw data from the database."
 
@@ -665,6 +675,7 @@ def send_feedback():
     return redirect(url_for("layoutshuffling.compare_algorithms"))
 
 @bp.route("/initialize", methods=["GET"])
+@study_required(PAGE, by_guid_query(PLUGIN_NAME))
 def initialize():
     # Synchronous activation: no TF prepare step in this build (the
     # original heavy daemon-process initialisation belonged to the
@@ -673,17 +684,19 @@ def initialize():
     # piece the admin panel needs to wire a Join URL.
     guid = request.args.get("guid")
     if guid:
-        study = UserStudy.query.filter_by(guid=guid).first()
+        study = UserStudy.query.filter_by(guid=guid, parent_plugin=PLUGIN_NAME).first()
         if study is not None:
             study.initialized = True
             study.active = True
             db.session.commit()
-    return redirect(request.args.get("continuation_url") or url_for("layoutshuffling.join", guid=guid))
+    continuation_url = request.args.get("continuation_url")
+    return redirect(safe_continuation(continuation_url) if continuation_url else url_for("layoutshuffling.join", guid=guid))
 
 # Plugin specific disposal procedure
 # E.g. removing plugin-specific cache etc.
 # Leaving empty if no disposal is needed
 @bp.route("/dispose", methods=["DELETE"])
+@dispose_required(PLUGIN_NAME)
 def dispose():
     return "OK"
 

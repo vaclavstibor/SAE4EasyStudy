@@ -103,7 +103,7 @@
         </template>
 
         <footer class="util">
-          <a href="{{ url_for('main.administration_db_backup') }}">Download a database backup</a>
+          {% if is_admin %}<a href="{{ url_for('main.administration_db_backup') }}">Download a database backup</a>{% endif %}{# administrators only #}
           <a href="https://github.com/vaclavstibor/SAE4EasyStudy" target="_blank" rel="noopener">Source repository</a>
           <span>Contact: {{ study_author_contact }}</span>
         </footer>

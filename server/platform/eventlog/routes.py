@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Callable, Dict, Optional
 
 from flask import Blueprint, jsonify, request, session
-from flask_login import current_user, login_required
 from flask_wtf.csrf import validate_csrf
 from markupsafe import Markup
 from wtforms import ValidationError
 
+from server.platform.auth.access import JSON, PAGE, by_guid_arg, is_admin, study_required
 from server.platform.persistence.base_models import Participation, UserStudy
 from server.platform.persistence.db import csrf, db
 
@@ -172,9 +172,9 @@ def ingest_events():
 
 
 @bp.route("/admin/status/<guid>")
-@login_required
+@study_required(JSON, by_guid_arg(), "study not found")
 def admin_status(guid):
-    """Live counters and the per-participation completeness verdicts of one study."""
+    """Live counters and the per-participation completeness verdicts of one study (its creator, administrators)."""
     from . import monitor
 
     study = UserStudy.query.filter(UserStudy.guid == guid).first()
@@ -211,17 +211,17 @@ def admin_status(guid):
 
 
 @bp.route("/admin/export/<guid>")
-@login_required
+@study_required(PAGE, by_guid_arg())
 def admin_export(guid):
-    """Versioned export of one study. Anonymised by default; ``raw=1`` (admin only) keeps
-    participant identifiers and must stay outside git; ``free_text=1`` includes free text
+    """Versioned export of one study (its creator, administrators). Anonymised by default; ``raw=1`` (admin only)
+    keeps participant identifiers and must stay outside git; ``free_text=1`` includes free text
     in an anonymised export and is meant for use after a privacy review."""
     from flask import Response
 
     from . import export
 
     raw = request.args.get("raw") == "1"
-    if raw and not getattr(current_user, "admin", False):
+    if raw and not is_admin():
         return jsonify({"error": "the raw export is for administrators"}), 403
     try:
         files = export.build_export(

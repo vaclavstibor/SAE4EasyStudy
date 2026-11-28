@@ -1,4 +1,5 @@
-"""Results dashboard, export, and cleanup routes."""
+"""Results dashboard, export, and cleanup routes (a study's creator and administrators only:
+server/platform/auth/access.py)."""
 
 import csv
 import datetime
@@ -8,8 +9,8 @@ import shutil
 import zipfile
 
 from flask import Response, jsonify, render_template, request, url_for
-from flask_login import login_required
 
+from server.platform.auth.access import JSON, PAGE, by_guid_arg, by_guid_query, dispose_required, study_required
 from server.platform.persistence.base_models import Participation, UserStudy
 from server.plugins.steering.persistence.models import (
     SaeApproachRun,
@@ -38,7 +39,7 @@ from ...service.study_monitor import excluded_ids
 
 
 @bp.route("/results")
-@login_required
+@study_required(PAGE, by_guid_query(PLUGIN_NAME))
 def results():
     guid = request.args.get("guid")
     return render_template(
@@ -54,14 +55,14 @@ def results():
 
 
 @bp.route("/fetch-results/<guid>")
-@login_required
+@study_required(JSON, by_guid_arg(PLUGIN_NAME))
 def fetch_results(guid):
     payload, status = build_results_payload(guid)
     return jsonify(payload), status
 
 
 @bp.route("/export-raw/<guid>")
-@login_required
+@study_required(PAGE, by_guid_arg(PLUGIN_NAME))
 def export_raw_data(guid):
     user_study = UserStudy.query.filter(UserStudy.guid == guid).first()
     if not user_study:
@@ -959,7 +960,7 @@ def _csv_response(study_run_ids: list[int], participation_ids: list[int]) -> dic
 
 
 @bp.route("/export-csv/<guid>")
-@login_required
+@study_required(PAGE, by_guid_arg(PLUGIN_NAME))
 def export_csv_data(guid):
     user_study = UserStudy.query.filter(UserStudy.guid == guid).first()
     if not user_study:
@@ -984,9 +985,13 @@ def export_csv_data(guid):
 
 
 @bp.route("/dispose", methods=["DELETE"])
-@login_required
+@dispose_required(PLUGIN_NAME)
 def dispose():
+    from server.platform.shared.questionnaire_cache import is_plain_file_name
+
     guid = request.args.get("guid")
+    if not is_plain_file_name(guid):  # it names a folder under the plugin's cache
+        return "OK"
     cache_path = get_cache_path(guid)
     if os.path.exists(cache_path):
         shutil.rmtree(cache_path)

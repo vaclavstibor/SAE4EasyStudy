@@ -2,6 +2,14 @@
 
 from flask import Blueprint, abort, redirect, render_template, request
 
+from server.platform.auth.access import (
+    PAGE,
+    by_guid_query,
+    dispose_required,
+    login_required_for,
+    safe_continuation,
+    study_required,
+)
 from server.platform.runtime import PluginMetadata, StudyPluginContract
 
 PLUGIN_NAME = "emptytemplate"
@@ -15,6 +23,7 @@ bp = Blueprint(
 
 
 @bp.route("/create", methods=["GET"])
+@login_required_for(PAGE)
 def create():
     return render_template("empty_template_create.html")
 
@@ -27,11 +36,13 @@ def join():
 
 
 @bp.route("/initialize", methods=["GET"])
+@study_required(PAGE, by_guid_query(PLUGIN_NAME))
 def initialize():
-    return redirect(request.args.get("continuation_url", f"/{PLUGIN_NAME}/join"))
+    return redirect(safe_continuation(request.args.get("continuation_url"), f"/{PLUGIN_NAME}/join"))
 
 
 @bp.route("/dispose", methods=["DELETE"])
+@dispose_required(PLUGIN_NAME)
 def dispose():
     return "OK"
 

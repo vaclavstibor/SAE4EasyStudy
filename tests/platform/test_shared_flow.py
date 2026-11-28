@@ -96,19 +96,41 @@ def test_study_intro_renders_with_utils_continuation(app_ctx):
     assert "/utils/preference-elicitation" in body
 
 
-def test_utils_upload_route_accepts_file(app_ctx):
-    app, _ = app_ctx
-    app.config["WTF_CSRF_ENABLED"] = False
-    client = app.test_client()
+def test_utils_upload_route_accepts_file(app_ctx, tmp_path, monkeypatch):
+    """The create form's questionnaire upload: a logged-in researcher's (2026-11-28), stored under the plugin's
+    uploads (here under tmp_path, never the repository's server/cache)."""
+    import flask
 
-    response = client.post(
-        "/utils/upload",
-        data={
-            "plugin_name": "sae_steering",
-            "file": (BytesIO(b"hello"), "questionnaire.txt"),
-        },
-        content_type="multipart/form-data",
-    )
+    from server.platform.participant_flow import routes as flow_routes
+    from server.platform.persistence.base_models import User
+
+    app, db = app_ctx
+    app.config["WTF_CSRF_ENABLED"] = False
+    monkeypatch.setattr(flow_routes, "get_abs_project_root_path", lambda: tmp_path)
+    db.session.add(User(email="researcher@example.com", password="x", authenticated=True, admin=False))
+    db.session.commit()
+
+    def post(client, plugin_name="sae_steering"):
+        flask.g.pop("_login_user", None)  # the test's outer app context caches the logged-in user
+        return client.post(
+            "/utils/upload",
+            data={"plugin_name": plugin_name, "file": (BytesIO(b"hello"), "questionnaire.txt")},
+            content_type="multipart/form-data",
+        )
+
+    assert post(app.test_client()).status_code == 401  # anonymous: nothing is written
+    assert not (tmp_path / "cache").exists()
+
+    client = app.test_client()
+    with client.session_transaction() as s:
+        s["_user_id"] = "researcher@example.com"
+        s["_fresh"] = True
+    response = post(client)
 
     assert response.status_code == 200
-    assert response.get_json()["upload_name"].endswith("_questionnaire.txt")
+    name = response.get_json()["upload_name"]
+    assert name.endswith("_questionnaire.txt")
+    assert (tmp_path / "cache" / "sae_steering" / "uploads" / name).read_bytes() == b"hello"
+    # the plugin name names a folder: never a path of the caller's choice
+    for bad in ("../../static", "/tmp", "no-such-plugin"):
+        assert post(client, bad).status_code == 400, bad

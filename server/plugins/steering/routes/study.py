@@ -111,6 +111,11 @@ def join():
     if "guid" not in request.args:
         abort(400, "GUID must be provided")
     guid = request.args.get("guid")
+    if request.args.get("preview") is not None and not _preview_requested():
+        # the preview as a participant is the study's creator's or an administrator's (server/platform/auth/access.py)
+        from server.platform.auth.access import PAGE, account, login_answer, not_found_answer
+
+        return login_answer(PAGE) if account() is None else not_found_answer(PAGE)
     conf = normalize_study_config(load_user_study_config_by_guid(guid))
     if conf.get("skip_participation_details", True):
         if _preview_requested():
@@ -154,13 +159,19 @@ PREVIEW_FRESH_KEYS = (
 
 
 def _preview_requested():
-    from flask_login import current_user
+    """A preview link (``preview=<approach index>``) opened by the study's creator or an administrator."""
+    if request.args.get("preview") is None:
+        return False
+    from server.platform.auth.access import account, can_manage, study_by_guid
 
-    return request.args.get("preview") is not None and getattr(current_user, "is_authenticated", False)
+    if account() is None:  # a participant: never a preview (also with LOGIN_DISABLED)
+        return False
+    return can_manage(study_by_guid(request.args.get("guid"), PLUGIN_NAME))
 
 
 def _start_preview_if_requested(conf):
-    """Admin 'preview as participant' (join link with preview=<approach index>, logged-in admins only):
+    """Admin 'preview as participant' (join link with preview=<approach index>; the study's creator or an
+    administrator only, see _preview_requested):
     the participation is flagged as a test (left out of every export and count, holds no order slot)
     and the previewed approach comes first."""
     if not _preview_requested():

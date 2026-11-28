@@ -1,21 +1,34 @@
-"""Study setup and administration endpoints."""
+"""Study setup and administration endpoints.
+
+Who may use them (server/platform/auth/access.py): the create form and its helpers need a login; a study's monitor,
+its participations' marks and its initialization are for its creator and administrators.
+"""
 
 import re
 import traceback
 
 from flask import jsonify, redirect, render_template, request
-from flask_login import login_required
 
+from server.platform.auth.access import (
+    JSON,
+    PAGE,
+    by_guid_arg,
+    by_guid_query,
+    by_participation_arg,
+    login_required_for,
+    safe_continuation,
+    study_required,
+)
 from server.platform.shared.common import get_tr
 
-from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, Modalities
+from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, PLUGIN_NAME, Modalities
 from ..plugin import bp, get_lang, languages
 from ..recommendation.semantic_registry import load_semantic_clusters
 from ..service.initialization import long_initialization
 
 
 @bp.route("/create")
-@login_required
+@login_required_for(PAGE)
 def create():
     tr = get_tr(languages, get_lang())
     params = {
@@ -93,7 +106,7 @@ def questionnaire_info() -> dict:
 
 
 @bp.route("/study-presets")
-@login_required
+@login_required_for(JSON)
 def study_presets():
     """The frozen study configs the create form offers as one click (study_presets.py)."""
     from ..study_presets import load_study_presets
@@ -102,7 +115,7 @@ def study_presets():
 
 
 @bp.route("/study-monitor/<guid>")
-@login_required
+@study_required(JSON, by_guid_arg(PLUGIN_NAME))
 def study_monitor_view(guid):
     """Counts without test / withdrawn participations, slot fill by order and channel, incomplete
     participations, preview links (service/study_monitor.py)."""
@@ -115,7 +128,7 @@ def study_monitor_view(guid):
 
 
 @bp.route("/participation/<int:participation_id>/flag", methods=["POST"])
-@login_required
+@study_required(JSON, by_participation_arg("participation_id", PLUGIN_NAME), "Participation not found")
 def flag_participation(participation_id):
     """Mark a participation as a test or as withdrawn (or clear the mark); it then leaves every export and count."""
     from server.platform.persistence.base_models import Participation
@@ -135,6 +148,7 @@ def flag_participation(participation_id):
 
 
 @bp.route("/available-datasets")
+@login_required_for(JSON)  # the create form's helper
 def available_datasets():
     return jsonify(
         [
@@ -148,6 +162,7 @@ def available_datasets():
 
 
 @bp.route("/available-sae-models")
+@login_required_for(JSON)  # the create form's helper
 def available_sae_models():
     from ..recommendation.sae_recommender import get_available_models
 
@@ -155,6 +170,7 @@ def available_sae_models():
 
 
 @bp.route("/available-steering-modes")
+@login_required_for(JSON)  # the create form's helper
 def available_steering_modes():
     return jsonify(
         [
@@ -190,6 +206,7 @@ def available_steering_modes():
 
 
 @bp.route("/available-feature-selection-algorithms")
+@login_required_for(JSON)  # the create form's helper
 def available_feature_selection_algorithms():
     return jsonify(
         [
@@ -212,6 +229,7 @@ def available_feature_selection_algorithms():
 
 
 @bp.route("/available-neurons")
+@login_required_for(JSON)  # the create form's helper
 def available_neurons():
     model_id = request.args.get("model_id") or DEFAULT_TOPK_SAE_MODEL_ID
     if not model_id or str(model_id).strip().lower() == "none":
@@ -238,6 +256,7 @@ def available_neurons():
 
 
 @bp.route("/text-evidence-stats")
+@login_required_for(JSON)  # the create form's helper
 def text_evidence_stats():
     """What a text map kind (``text_evidence``) grounds phrases on, for the
     create page: the sources and, for t0 / t1 / t2, the artifact's stats."""
@@ -261,8 +280,9 @@ def text_evidence_stats():
 
 
 @bp.route("/initialize", methods=["GET"])
-@login_required
+@study_required(PAGE, by_guid_query(PLUGIN_NAME))
 def initialize():
+    """Set the study up and open it (create-user-study redirects its creator here)."""
     guid = request.args.get("guid")
     long_initialization(guid)
-    return redirect(request.args.get("continuation_url"))
+    return redirect(safe_continuation(request.args.get("continuation_url")))

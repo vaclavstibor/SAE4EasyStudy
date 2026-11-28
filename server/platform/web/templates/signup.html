@@ -37,6 +37,7 @@
     <!-- Our application root element -->
     <div id="app">
       <header class="top"><a class="brand" href="{{ url_for('main.administration') }}">EasyStudy</a></header>
+      {% if signup_open %}
       <main class="auth">
         <h1>Create an account</h1>
         <p class="lead">For researchers who run studies.</p>
@@ -55,9 +56,14 @@
         </form>
         <p class="alt"><a href="{{url_for('auth.login')}}">Already have an account? Log in</a></p>
       </main>
+      {% else %}
+      {# sign-up closed (auth/routes.py signup_open): one sentence, nothing to fill in #}
+      <main class="auth"><p class="lead">{{ closed_text }}</p></main>
+      {% endif %}
     </div>
 
     <!-- Start running your app -->
+    {% if signup_open %}
     <script>
       window.app = new Vue({
         el: '#app',
@@ -122,5 +128,6 @@
         }
       })
     </script>
+    {% endif %}
   </body>
 </html>

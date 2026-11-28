@@ -48,7 +48,7 @@
           <button class="btn primary big" type="submit">Log in</button>
           <div class="alert alert-danger" role="alert" v-if="showAlert">[[ errorMessage ]]</div>
         </form>
-        <p class="alt"><a href="{{url_for('auth.signup')}}">No account yet? Create one</a></p>
+        {% if signup_open %}<p class="alt"><a href="{{url_for('auth.signup')}}">No account yet? Create one</a></p>{% endif %}
       </main>
 
       <main class="auth" v-else>

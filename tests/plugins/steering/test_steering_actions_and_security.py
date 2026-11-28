@@ -715,10 +715,20 @@ def test_export_csv_unknown_guid_returns_404(app_ctx):
 RESEARCHER_GET_ROUTES = [
     "/loaded-plugins",
     "/existing-user-studies",
-    "/user-study?user_study_id=1",
-    "/user-study-participants?user_study_id=1",
-    "/user-participated-user-studies?user_email=admin@example.com",
     "/results/sae_steering/study-guid",
+    "/sae_steering/fetch-results/study-guid",
+    "/eventlog/admin/status/study-guid",
+    "/eventlog/admin/export/study-guid",
+    "/administration/db-backup",
+]
+
+# the upstream list endpoints nobody used; they listed every study or participation to any login (removed 2026-11-28)
+REMOVED_LEGACY_ROUTES = [
+    "/user-study?user_study_id=1",
+    "/user-studies",
+    "/participations",
+    "/user-study-participants?user_study_id=1",
+    "/user-participated-user-studies?user_email=participant@example.com",
 ]
 
 
@@ -733,6 +743,15 @@ def test_researcher_routes_require_login(app_ctx, path):
     )
     if response.status_code == 302:
         assert "/login" in response.headers["Location"]
+
+
+@pytest.mark.parametrize("path", REMOVED_LEGACY_ROUTES)
+def test_removed_legacy_list_routes_are_gone(app_ctx, path):
+    app, db = app_ctx
+    admin, _, _ = _seed(db)
+    client = app.test_client()
+    _login_session(client, admin.email)  # not even an administrator gets them
+    assert client.get(path).status_code == 404
 
 
 # Latent-share steering: grounded text and suggestions (docs/equations.md §11)
@@ -1021,6 +1040,12 @@ def test_text_evidence_stats_endpoint(app_ctx, monkeypatch, tmp_path):
     monkeypatch.setattr(lr, "DATA_DIR", str(tmp_path))
     client = app.test_client()
     url = "/sae_steering/text-evidence-stats"
+    assert client.get(f"{url}?kind=t2").status_code == 401  # the create form's helper: researchers only
+    admin, _, _ = _seed(app_ctx[1])
+    _login_session(client, admin.email)
+    import flask
+
+    flask.g.pop("_login_user", None)  # the test's outer app context cached the anonymous visitor
     missing = client.get(f"{url}?kind=t2").get_json()
     assert missing["available"] is False and "build_evidence_map.py" in missing["message"]
     assert missing["sources"] == ["text", "genres", "plot", "tags", "reviews"]

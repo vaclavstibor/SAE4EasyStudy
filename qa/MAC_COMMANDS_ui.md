@@ -47,6 +47,13 @@ PORT=5055 \
 ./scripts/run-dev.sh 2>&1 | tee qa/server_ui.log
 ```
 
+`run-dev.sh` sets `EASYSTUDY_ALLOW_SIGNUP=1` (since 2026-11-28 sign-up is otherwise closed once the database has an
+account), so `QA_SIGNUP=1` below still signs up `qa@example.com`. The administration lists only the studies of the
+account that is logged in (an administrator sees all): to see the walkthrough's studies log in as `qa@example.com`
+(password `qa-walkthrough`), or make your own account an administrator of this database first:
+`DATABASE_URL=sqlite:///qa_walk3.sqlite ./server/.venv39/bin/python -m server.scripts.make_admin --list` shows the
+accounts, and the same command with your e-mail instead of `--list` makes that account an administrator.
+
 Terminal 2, once `curl -s http://localhost:5055/healthz` prints `ok`:
 
 ```bash

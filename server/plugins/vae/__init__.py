@@ -13,6 +13,7 @@ from flask import Blueprint, redirect, request
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from server.platform.auth.access import PAGE, by_guid_query, safe_continuation, study_required
 from server.platform.persistence.base_models import UserStudy
 from server.platform.runtime import PluginMetadata, StudyPluginContract
 
@@ -54,10 +55,11 @@ def _long_initialization(guid: str) -> None:
 
 
 @bp.route("/initialize", methods=["GET"])
+@study_required(PAGE, by_guid_query(PLUGIN_NAME))
 def initialize():
     guid = request.args.get("guid")
     Process(target=_long_initialization, daemon=True, args=(guid,)).start()
-    return redirect(request.args.get("continuation_url", f"/{PLUGIN_NAME}/join"))
+    return redirect(safe_continuation(request.args.get("continuation_url"), f"/{PLUGIN_NAME}/join"))
 
 
 PLUGIN = StudyPluginContract(

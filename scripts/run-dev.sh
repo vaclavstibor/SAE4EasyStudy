@@ -13,6 +13,11 @@ fi
 # model download on a home network (2026-10-25). Set HF_HUB_DISABLE_XET=0 to use it.
 export HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 
+# Development only: anyone may sign up (the QA walkthrough signs up qa@example.com). Without it sign-up is open
+# only on a database without any account (server/platform/auth/routes.py); a production start never sets it.
+# EASYSTUDY_ALLOW_SIGNUP=0 ./scripts/run-dev.sh tries the closed sign-up.
+export EASYSTUDY_ALLOW_SIGNUP="${EASYSTUDY_ALLOW_SIGNUP:-1}"
+
 # One process, several threads (gthread). A sync worker reads each connection to the end
 # of its request, and with --timeout 0 nothing ever cuts that short: a browser's idle
 # pre-connect (or a VS Code port forward) then blocked every other request, and a

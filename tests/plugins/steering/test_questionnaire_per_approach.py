@@ -22,6 +22,9 @@ PASTED = ('<div class="q-wrap"><div class="form-group"><label class="font-weight
 
 
 def _upload(client, name, text):
+    # the upload is the researcher's (create form; login required, tests/platform/test_access_control.py): this
+    # minimal app has no login manager, so the login check is switched off as flask-login's tests do
+    client.application.config["LOGIN_DISABLED"] = True
     r = client.post("/utils/upload", data={"file": (io.BytesIO(text.encode("utf-8")), name), "plugin_name": "sae_steering"},
                     content_type="multipart/form-data")
     assert r.status_code == 200

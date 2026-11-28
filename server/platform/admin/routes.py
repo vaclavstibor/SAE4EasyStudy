@@ -1,4 +1,10 @@
-"""Administration endpoints: study list, study creation, DB backup, and exports."""
+"""Administration endpoints: study list, study creation, DB backup, and exports.
+
+Who may use what: server/platform/auth/access.py (a study's endpoints are for its creator and administrators; the
+backup is for administrators; the rest needs a login). The legacy list endpoints of upstream EasyStudy
+(/user-studies, /participations, /user-study-participants, /user-participated-user-studies, GET /user-study) were
+removed on 2026-11-28: nothing used them and they listed every study or participation to any logged-in account.
+"""
 
 import datetime
 import json
@@ -6,8 +12,22 @@ import secrets
 
 import flask
 import sqlalchemy
-from flask_login import current_user, login_required
+from flask_login import current_user
 
+from server.platform.auth.access import (
+    JSON,
+    PAGE,
+    admin_required,
+    by_guid_arg,
+    by_guid_query,
+    by_id_arg,
+    by_json_study_id,
+    can_manage,
+    is_admin,
+    login_required_for,
+    remember_disposal,
+    study_required,
+)
 from server.platform.persistence.base_models import Participation, UserStudy
 from server.platform.persistence.db import db
 from server.platform.shared.common import gen_url_prefix
@@ -17,13 +37,15 @@ main = flask.Blueprint("main", __name__)
 
 
 @main.route("/administration")
+@login_required_for(PAGE)
 def administration():
-    if current_user.is_authenticated:
-        return flask.render_template("administration.html", current_user=current_user.email)
-    return flask.redirect(flask.url_for("auth.login"))
+    return flask.render_template(
+        "administration.html", current_user=getattr(current_user, "email", ""), is_admin=is_admin()
+    )
 
 
 @main.route("/administration/db-backup", methods=["GET"])
+@admin_required(PAGE)
 def administration_db_backup():
     """Create a fresh DB snapshot on demand and stream it back.
 
@@ -32,11 +54,8 @@ def administration_db_backup():
     :func:`server.scripts.backup_db.create_backup_now`, so the on-disk
     snapshot is preserved (subject to ``KEEP_LAST`` rolling retention) and
     available for the CLI / external schedulers that prefer to call the
-    script directly.
+    script directly. Administrators only (it holds every study, participant and password hash).
     """
-    if not current_user.is_authenticated:
-        return flask.redirect(flask.url_for("auth.login"))
-
     try:
         latest = create_backup_now()
     except BackupError as exc:
@@ -66,10 +85,9 @@ def index():
 
 
 @main.route("/notify")
+@study_required(PAGE, by_guid_query())
 def notify():
-    if current_user.is_authenticated:
-        return flask.render_template("notify.html", guid=flask.request.args.get("guid"))
-    return flask.redirect(flask.url_for("auth.login"))
+    return flask.render_template("notify.html", guid=flask.request.args.get("guid"))
 
 
 def get_loaded_plugins():
@@ -103,14 +121,15 @@ def get_loaded_plugin_names():
 
 
 @main.route("/loaded-plugins")
-@login_required
+@login_required_for(JSON)
 def loaded_plugins():
     return get_loaded_plugins()
 
 
 @main.route("/existing-user-studies")
-@login_required
+@login_required_for(JSON)
 def existing_user_studies():
+    """The studies of the logged-in account (an administrator: all)."""
     result = (
         db.session.query(UserStudy, sqlalchemy.func.count(Participation.participant_email))
         .outerjoin(Participation, UserStudy.id == Participation.user_study_id)
@@ -119,9 +138,7 @@ def existing_user_studies():
     )
 
     def filter_cond(study):
-        if current_user.is_admin():
-            return True
-        return study.creator == current_user.get_id()
+        return can_manage(study)
 
     return flask.jsonify(
         [
@@ -157,36 +174,20 @@ def gen_user_study_invitation_url(parent_plugin, guid):
     return f"{gen_url_prefix()}/{parent_plugin}/join?guid={guid}"
 
 
-def get_vars(obj):
-    return {name: value for name, value in vars(obj).items() if not name.startswith("_")}
-
-
 @main.route("/results/<parent_plugin>/<guid>", methods=["GET"])
-@login_required
+@study_required(PAGE, by_guid_arg())
 def get_results(parent_plugin, guid):
+    study = getattr(flask.g, "study", None)
+    plugin = study.parent_plugin if study is not None else parent_plugin  # the study's own plugin
     try:
-        url = flask.url_for(f"{parent_plugin}.results", guid=guid)
+        url = flask.url_for(f"{plugin}.results", guid=guid)
     except Exception:
         url = flask.url_for("utils.results", guid=guid)
     return flask.redirect(url)
 
 
-@main.route("/user-study", methods=["GET"])
-@login_required
-def get_user_study():
-    user_study_id = flask.request.args.get("user_study_id")
-    if not user_study_id:
-        flask.abort(400, "user_study_id is required")
-    studies = UserStudy.query.filter(UserStudy.id == user_study_id).all()
-    if len(studies) > 1:
-        flask.abort(500, "Multiple studies share the same id")
-    if studies:
-        return flask.jsonify(get_vars(studies[0]))
-    return "Not found", 404
-
-
 @main.route("/user-study/<id>", methods=["DELETE"])
-@login_required
+@study_required(JSON, by_id_arg("id"), "Not found")
 def delete_user_study(id):
     study_query = UserStudy.query.filter(UserStudy.id == id)
     study = study_query.first()
@@ -196,11 +197,13 @@ def delete_user_study(id):
     parent_plugin = study.parent_plugin
     study_query.delete()
     db.session.commit()
+    # the plugin's /dispose (the redirect) cleans up the study's files for the account that deleted it
+    remember_disposal(parent_plugin, guid)
     return flask.redirect(flask.url_for(f"{parent_plugin}.dispose", guid=guid))
 
 
 @main.route("/user-study-active", methods=["POST"])
-@login_required
+@study_required(JSON, by_json_study_id("user_study_id"), "Not found")
 def set_user_study_active():
     data = flask.request.get_json()
     user_study_id = data["user_study_id"]
@@ -215,48 +218,16 @@ def set_user_study_active():
     return "OK"
 
 
-@main.route("/user-studies", methods=["GET"])
-@login_required
-def get_user_studies():
-    studies = UserStudy.query.all()
-    return flask.jsonify([get_vars(study) for study in studies])
-
-
-@main.route("/participations", methods=["GET"])
-@login_required
-def get_participations():
-    participations = Participation.query.all()
-    return flask.jsonify([get_vars(participation) for participation in participations])
-
-
-@main.route("/user-study-participants", methods=["GET"])
-@login_required
-def get_user_study_participants():
-    user_study_id = flask.request.args.get("user_study_id")
-    participants = (
-        Participation.query.filter(Participation.user_study_id == user_study_id)
-        .with_entities(Participation.participant_email)
-        .all()
-    )
-    return flask.jsonify([{"participant_email": row[0]} for row in participants])
-
-
-@main.route("/user-participated-user-studies", methods=["GET"])
-@login_required
-def get_user_participated_user_studies():
-    user_email = flask.request.args.get("user_email")
-    studies = Participation.query.filter(
-        Participation.participant_email == user_email
-    ).with_entities(Participation.user_study_id)
-    return flask.jsonify([{"user_study_id": row[0]} for row in studies])
-
-
 @main.route("/add-participant", methods=["POST"])
 def add_participant():
+    """The shared join page's (utils.join) participation; participant side, no login."""
     json_data = flask.request.get_json()
     user_study = UserStudy.query.filter(UserStudy.guid == json_data["user_study_guid"]).first()
     if not user_study:
         return "GUID not found", 404
+    if not (user_study.initialized and user_study.active):
+        # a closed study takes no new participants (the join page refuses it; this is its form's post)
+        return "The study is closed", 403
 
     extra_data = {}
     if "PROLIFIC_PID" in flask.session:
@@ -287,7 +258,7 @@ def add_participant():
 
 
 @main.route("/create-user-study", methods=["POST"])
-@login_required
+@login_required_for(JSON)
 def create_user_study():
     guid = secrets.token_urlsafe(24)
     json_data = flask.request.get_json()

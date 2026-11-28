@@ -38,7 +38,9 @@ PORT=5055 \
 ## 3. Run the walkthrough (terminal 2)
 
 **Create a new study from the QA config and walk it** (the account is created on the
-first run with `QA_SIGNUP=1`; the password needs at least 6 characters):
+first run with `QA_SIGNUP=1`; the password needs at least 6 characters; the server must allow sign-up, which
+`scripts/run-dev.sh` does with `EASYSTUDY_ALLOW_SIGNUP=1`, and `--inprocess` sets it itself; the walk reads the event
+export as the study's creator):
 
 ```bash
 cd SAE4EasyStudy

@@ -19,7 +19,7 @@ def test_layoutshuffling_contract_metadata():
 
 
 def test_layoutshuffling_initialize_activates_study_and_join_is_reachable(app_ctx):
-    """`/layoutshuffling/initialize?guid=...` must flip the UserStudy row to
+    """`/layoutshuffling/initialize?guid=...` (by the study's creator) must flip the UserStudy row to
     initialized + active synchronously, and `/layoutshuffling/join` must
     render a public-facing page so the admin → create → initialize → join
     flow works end-to-end.
@@ -44,7 +44,15 @@ def test_layoutshuffling_initialize_activates_study_and_join_is_reachable(app_ct
     )
     db.session.commit()
 
+    anonymous = app.test_client()  # an anonymous visitor cannot open a study (2026-11-28: auth/access.py)
+    assert "/login" in anonymous.get("/layoutshuffling/initialize?guid=layoutshuffling-demo-guid").headers["Location"]
+    import flask
+
+    flask.g.pop("_login_user", None)  # the test's outer app context caches the (anonymous) user
     client = app.test_client()
+    with client.session_transaction() as s:
+        s["_user_id"] = "admin@example.com"
+        s["_fresh"] = True
     init_response = client.get(
         "/layoutshuffling/initialize"
         "?guid=layoutshuffling-demo-guid&continuation_url=/administration"

@@ -658,7 +658,7 @@ If a route would write a row that violates the contract (missing participation, 
 
 ### 8.1 FR-16 researcher dashboard
 
-`GET /sae_steering/results?guid=<guid>` (login required) renders `sae_steering_results.html`, which fetches its data from `GET /sae_steering/fetch-results/<guid>`. The fetch endpoint calls `results/analytics.py::build_results_payload`, which is **entirely** column-driven over the typed tables.
+`GET /sae_steering/results?guid=<guid>` (the study's creator and administrators: `server/platform/auth/access.py`) renders `sae_steering_results.html`, which fetches its data from `GET /sae_steering/fetch-results/<guid>`. The fetch endpoint calls `results/analytics.py::build_results_payload`, which is **entirely** column-driven over the typed tables.
 
 The dashboard is split into five tabs:
 
@@ -717,7 +717,7 @@ Three condition keys are supported per field: `expected` (exact string equality 
 
 ### 8.4 FR-17 CSV export
 
-`GET /sae_steering/export-csv/<guid>` (login required) returns a ZIP. One CSV per typed table:
+`GET /sae_steering/export-csv/<guid>` (the study's creator and administrators: `server/platform/auth/access.py`) returns a ZIP. One CSV per typed table:
 
 ```
 sae_study_run.csv
@@ -746,7 +746,7 @@ Column headers in each CSV are emitted directly from the typed ORM models (Secti
 
 ### 8.5 Raw event export
 
-`GET /sae_steering/export-raw/<guid>` (login required) returns per-participant JSON event logs. Mouse-movement noise is filtered. Use this for payment reconciliation and manual journey reconstruction. The CSV bundle is preferable for statistics. It holds participant identifiers (uuid, e-mail, Prolific IDs): keep it outside git. Like every export, it and the CSV bundle leave out test and withdrawn participations (since 2026-11-28; before, both held them).
+`GET /sae_steering/export-raw/<guid>` (the study's creator and administrators: `server/platform/auth/access.py`) returns per-participant JSON event logs. Mouse-movement noise is filtered. Use this for payment reconciliation and manual journey reconstruction. The CSV bundle is preferable for statistics. It holds participant identifiers (uuid, e-mail, Prolific IDs): keep it outside git. Like every export, it and the CSV bundle leave out test and withdrawn participations (since 2026-11-28; before, both held them).
 
 ---
 
@@ -842,7 +842,7 @@ and starts gunicorn.
 
 | Var                       | Default                                         | Purpose                                                                                                    |
 | ------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `APP_SECRET_KEY`          | random per run                                  | Flask secret. **Set this in production.**                                                                  |
+| `APP_SECRET_KEY`          | random, made once in `server/instance/secret_key` | Flask secret. **Set this in production.**                                                                  |
 | `DATABASE_URL`            | `sqlite:////data/instance/db.sqlite`            | SQLAlchemy URI. Points into the persistent volume.                                                         |
 | `DATA_ROOT`               | `/data`                                         | Root of the persistent volume. The entrypoint symlinks all state dirs under this path.                     |
 | `DATASET_BOOTSTRAP`       | `0`                                             | Set to `1` to download the dataset from GitHub Releases on first boot. Skips if already present.           |

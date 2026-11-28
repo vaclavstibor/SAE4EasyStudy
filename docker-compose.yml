@@ -7,7 +7,8 @@ services:
     ports:
       - "${HOST_PORT:-5001}:5000"
     environment:
-      APP_SECRET_KEY: "${APP_SECRET_KEY:-8bf29bd88d0bfb94509f5fb0}"
+      # unset: the app makes a random key once and keeps it in /data/instance/secret_key (server/platform/app.py)
+      APP_SECRET_KEY: "${APP_SECRET_KEY:-}"
       SESSION_COOKIE_NAME: "${SESSION_COOKIE_NAME:-study-framework}"
       DATABASE_URL: "sqlite:////data/instance/db.sqlite"
       DATA_ROOT: "/data"

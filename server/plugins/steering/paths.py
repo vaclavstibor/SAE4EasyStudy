@@ -22,7 +22,9 @@ def get_bundled_questionnaire_path(name=""):
 
 
 def ensure_questionnaire_cached(guid, filename):
-    if not guid or not filename:
+    from server.platform.shared.questionnaire_cache import is_plain_file_name
+
+    if not guid or not is_plain_file_name(filename):  # a file name, never a path
         return False
 
     destination = Path(get_cache_path(guid, filename))

@@ -27,9 +27,21 @@ def _bundled_dir() -> Path:
     return get_abs_project_root_path() / "static" / "questionnairs"
 
 
+def is_plain_file_name(name) -> bool:
+    """True for a file name without any folder (``a.html``): a questionnaire is named by the study's settings or by
+    the page's link, and a name such as ``../../instance/x`` would reach any text file of the server (2026-11-28)."""
+    return (
+        isinstance(name, str)
+        and name not in ("", ".", "..")
+        and "/" not in name
+        and "\\" not in name
+        and "\x00" not in name
+    )
+
+
 def ensure_questionnaire_cached_for(parent_plugin: str, guid: str, filename: str) -> bool:
     """Materialize ``filename`` into the study cache, return True on success."""
-    if not parent_plugin or not guid or not filename:
+    if not parent_plugin or not guid or not is_plain_file_name(filename):
         return False
 
     destination = _cache_dir(parent_plugin, guid) / filename
