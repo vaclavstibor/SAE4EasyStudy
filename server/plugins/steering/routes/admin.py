@@ -48,7 +48,48 @@ def create():
     except Exception:  # pragma: no cover
         pass
     params["slider_pool_sizes"] = sizes
+    params["questionnaire_info"] = questionnaire_info()
     return render_template("sae_steering_create.html", **params)
+
+
+#: the shipped questionnaires the create form offers after an approach or at the end
+SHIPPED_QUESTIONNAIRES = (
+    "sae_interface_study_block_questionnaire.html",
+    "sae_implicit_feedback_approach_questionnaire.html",
+    "sae_explicit_feedback_approach_questionnaire.html",
+    "sae_interface_study_final_questionnaire_ranks.html",
+    "sae_interface_study_final_questionnaire.html",
+    "sae_final_questionnaire.html",
+)
+_RADIO = re.compile(r"<input\b[^>]*>", re.I)
+
+
+def statement_count(html: str) -> int:
+    """How many statements a questionnaire asks: one per group of radio buttons (the create form counts a pasted or
+    uploaded questionnaire the same way, statementCount in sae_steering_create.html)."""
+    names = set()
+    for tag in _RADIO.findall(html or ""):
+        if re.search(r"type\s*=\s*[\"']?radio", tag, re.I):
+            m = re.search(r"name\s*=\s*[\"']([^\"']+)[\"']", tag, re.I)
+            if m:
+                names.add(m.group(1))
+    return len(names)
+
+
+def questionnaire_info() -> dict:
+    """{files: {file: statements}, rankings: n} for the create form's facts and choices (read from the files)."""
+    from server.platform.shared.common import get_abs_project_root_path
+
+    from ..service import ranking
+
+    folder = get_abs_project_root_path() / "static" / "questionnairs"
+    files = {}
+    for name in SHIPPED_QUESTIONNAIRES:
+        try:
+            files[name] = statement_count((folder / name).read_text(encoding="utf-8"))
+        except OSError:  # pragma: no cover - a missing file is simply not described
+            pass
+    return {"files": files, "rankings": len(ranking.CRITERIA)}
 
 
 @bp.route("/study-presets")

@@ -3,331 +3,308 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Create SAE Steering Study</title>
+    <title>New steering study</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system (section 14: researcher pages): linked last #}
+<link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: tokens, buttons, inputs, panel #}
+<link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"> {# the researcher pages' own rules, after study.css #}
 </head>
-<body class="researcher-page">
-    <div class="container create-page">
-        <a class="back-link" href="{{ url_for('main.administration') }}">&larr; Administration</a>
-        <h1>{{ title }}</h1>
-        <p class="lead">Choose a design, then press {{ create }}. Participants join with the link the administration page
-            shows for the new study.</p>
+<body class="r-page">
+    {# the researcher pages' top bar (admin.css section 1) #}
+    <header class="top">
+        <a class="brand" href="{{ url_for('main.administration') }}">EasyStudy</a>
+        {% if current_user is defined and current_user.is_authenticated %}
+        <div class="acct"><span>{{ current_user.get_id() }}</span><a class="btn small" href="{{ url_for('auth.logout') }}">Log out</a></div>
+        {% endif %}
+    </header>
+    <form id="create-study-form" data-ready="0">
+    <div class="form create-page">
+        <h1>New steering study</h1>
+        <p class="lead" id="create-lead">Choose a design. The two interface studies are fixed configurations: there is nothing else to set.</p>
 
-        <form id="create-study-form" data-ready="0">
-            {# ---- the design: the shipped studies as one click, or a custom design -------------------------------- #}
-            <section class="card config-card" id="study-design-card">
-                <div class="card-header"><h5 class="mb-0">Study design</h5></div>
-                <div class="card-body">
-                    <div class="design-choices" role="radiogroup" aria-label="Study design">
-                        {% for preset in presets %}
-                        <label class="design-choice">
-                            <input type="radio" name="study-design" value="{{ preset.id }}" {% if loop.first %}checked{% endif %}>
-                            <span class="design-choice-text">
-                                <span class="design-choice-name">{{ preset.name }}</span>
-                                <span class="design-choice-line">{{ preset.design|capitalize }}; nothing to set.{% if loop.first %} The study planned for December 2026.{% else %} As pre-registered.{% endif %}</span>
-                            </span>
-                        </label>
-                        {% endfor %}
-                        <label class="design-choice">
-                            <input type="radio" name="study-design" value="custom" {% if not presets %}checked{% endif %}>
-                            <span class="design-choice-text">
-                                <span class="design-choice-name">Custom design</span>
-                                <span class="design-choice-line">Choose the approaches and every setting yourself. Starts from
-                                    the three-way study, so what you leave alone stays as in that study.</span>
-                            </span>
-                        </label>
-                    </div>
-                    <div class="preset-summary" id="preset-summary" aria-live="polite"></div>
+        {# ---- 1 the design: the shipped studies as one click, or a custom design ------------------------------------- #}
+        <section class="sec" id="study-design-card">
+            <h2><span class="num"></span>Design</h2>
+            <div class="design-choices" role="radiogroup" aria-label="Study design">
+                {% for preset in presets %}
+                <label class="choice" data-design="{{ preset.id }}">
+                    <input type="radio" name="study-design" value="{{ preset.id }}" {% if loop.first %}checked{% endif %}>
+                    <div class="row1"><span class="radio"></span><span class="ti">{% if preset.id == 'three-way-study' %}Interface study with three approaches: {{ preset.design.split(': ', 1)[1] }}{% elif preset.id == 'interface-study' %}Interface study with two approaches: {{ preset.design.split(': ', 1)[1] }}{% else %}{{ preset.name }}{% endif %}</span></div>
+                    <div class="de">{% if preset.id == 'three-way-study' %}The December study. Every participant uses all three, as Approach A, B and C in a random order.{% elif preset.id == 'interface-study' %}The design approved on 18 November 2026. No clicks approach; a direct comparison of two.{% else %}{{ preset.design|capitalize }}; nothing to set.{% endif %}</div>
+                    <div class="facts-slot"></div>
+                </label>
+                {% endfor %}
+                <label class="choice" data-design="custom">
+                    <input type="radio" name="study-design" value="custom" {% if not presets %}checked{% endif %}>
+                    <div class="row1"><span class="radio"></span><span class="ti">Custom design</span></div>
+                    <div class="de">Start from the three-approach study and change approaches, steering, questionnaires or texts.</div>
+                    <div class="facts-slot"></div>
+                </label>
+            </div>
+            {# the chosen design's facts (moved into its card by the page) #}
+            <div class="preset-summary" id="preset-summary" aria-live="polite"></div>
+        </section>
+
+        {# ---- the custom design: shown only when chosen, in the order a person thinks ---------------------------- #}
+        <div id="custom-design" hidden>
+            <section class="sec">
+                <h2><span class="num"></span>Approaches</h2>
+                <div class="panel" id="approach-configs"></div>
+                <div class="add-row">
+                    <button type="button" class="btn small" id="add-approach">Add an approach</button>
+                    <span class="muted" id="approach-order-note">Participants see them as Approach A, B, C in a random order.</span>
                 </div>
             </section>
 
-            <section class="card config-card" id="recruitment-card">
-                <div class="card-header"><h5 class="mb-0">Name and recruitment</h5></div>
-                <div class="card-body">
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label for="study-name" class="form-label">Study name (only you see it)</label>
-                            <input type="text" class="form-control" id="study-name" maxlength="80"
-                                placeholder="e.g. Pilot, December 7">
-                            <div class="form-text">Shown on the administration page to tell your studies apart. Never shown
-                                to participants; changes nothing in the study.</div>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="prolific-code" class="form-label">Prolific completion code</label>
-                            <input type="text" class="form-control" id="prolific-code" placeholder="e.g. C123ABCD">
-                            <div class="form-text">From your Prolific study. Prolific participants are sent back with it
-                                when they finish. Leave empty if nobody comes from Prolific.</div>
-                        </div>
+            <section class="sec">
+                <h2><span class="num"></span>Rounds and lists</h2>
+                <div class="fields">
+                    <div class="fld">
+                        <label for="num-iterations">Rounds of steering per approach</label>
+                        <input type="number" class="input" id="num-iterations" value="3" min="1" max="10">
+                        <div class="help">A final list follows the last round (selection only). Both interface studies use 3.</div>
+                    </div>
+                    <div class="fld">
+                        <label for="num-recommendations">Movies per list</label>
+                        <input type="number" class="input" id="num-recommendations" value="20" min="5" max="30">
+                        <div class="help">Both interface studies use 20.</div>
                     </div>
                 </div>
             </section>
 
-            {# ---- the custom design: shown only when chosen, in the order a person thinks --------------------------- #}
-            <div id="custom-design" hidden>
-                <section class="card config-card form-step">
-                    <div class="card-header"><h5 class="mb-0"><span class="step-number">1</span>Approaches</h5></div>
-                    <div class="card-body">
-                        <div class="row g-3 mb-3">
-                            <div class="col-md-4">
-                                <label for="approach-count" class="form-label">Number of approaches</label>
-                                <input type="number" class="form-control" id="approach-count" min="1" max="5" value="3">
-                                <div class="form-text">Each participant tries every approach, one block after the other.</div>
-                            </div>
-                            <div class="col-md-8" id="approach-order-wrapper">
-                                <label class="form-label d-block">Order</label>
-                                <div class="form-check form-switch mt-2">
-                                    <input class="form-check-input" type="checkbox" id="randomize-approach-order" checked>
-                                    <label class="form-check-label" for="randomize-approach-order">A different order for each
-                                        participant (balanced), with neutral labels Approach A, B, C</label>
-                                </div>
-                                <div class="form-text">Off: every participant gets the approaches in the order below.</div>
-                            </div>
+            <section class="sec">
+                <h2><span class="num"></span>Study options</h2>
+                <p class="sec-note">The three-way study: a goal, no history panel, the line on the final page, no example requests.</p>
+                <div class="panel">
+                    <div class="opt">
+                        <div><div class="t">Sliders offered</div><div class="help">The concepts a participant can be shown and can search. Only approaches with sliders or toggles use it.</div></div>
+                        <div class="seg" data-input="slider-pool">
+                            <button type="button" data-value="all">All{% if slider_pool_sizes.all %} {{ slider_pool_sizes.all }}{% endif %}</button>
+                            <button type="button" data-value="not_mixed">The{% if slider_pool_sizes.not_mixed %} {{ slider_pool_sizes.not_mixed }}{% endif %} clear</button>
                         </div>
-                        <div class="approach-grid" id="approach-configs"></div>
+                        <select id="slider-pool" hidden>
+                            <option value="not_mixed">The clear concepts only{% if slider_pool_sizes.not_mixed %} ({{ slider_pool_sizes.not_mixed }}){% endif %} (the three-way study)</option>
+                            <option value="all">Every concept{% if slider_pool_sizes.all %} ({{ slider_pool_sizes.all }}){% endif %}</option>
+                        </select>
                     </div>
-                </section>
+                    <div class="opt" id="approach-order-wrapper">
+                        <div><div class="t">Order of the approaches</div><div class="help">A different order for each participant (balanced), with neutral labels Approach A, B, C; otherwise every participant gets the order above.</div></div>
+                        <div class="seg" data-input="randomize-approach-order"><button type="button" data-value="1">Balanced</button><button type="button" data-value="0">As listed</button></div>
+                        <input type="checkbox" id="randomize-approach-order" checked hidden>
+                    </div>
+                    <div class="opt">
+                        <div><div class="t">Goal before each approach</div><div class="help">The participant writes what they want from the approach.</div></div>
+                        <div class="seg" data-input="require-goal"><button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button></div>
+                        <input type="checkbox" id="require-goal" checked hidden>
+                    </div>
+                    <div class="opt">
+                        <div><div class="t">Line on the final page saying how each approach was steered</div><div class="help">Helps participants tell A, B and C apart when ranking.</div></div>
+                        <div class="seg" data-input="recall-line"><button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button></div>
+                        <input type="checkbox" id="recall-line" checked hidden>
+                    </div>
+                    <div class="opt">
+                        <div><div class="t">Example requests under the text box</div><div class="help">Examples steer what people type.</div></div>
+                        <div class="seg" data-input="text-examples"><button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button></div>
+                        <input type="checkbox" id="text-examples" hidden>
+                    </div>
+                    <div class="opt">
+                        <div><div class="t">History panel under the list</div><div class="help">"Your Steering History": lets a participant undo earlier selections.</div></div>
+                        <div class="seg" data-input="show-history"><button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button></div>
+                        <input type="checkbox" id="show-history" hidden>
+                    </div>
+                </div>
+            </section>
 
-                <section class="card config-card form-step">
-                    <div class="card-header"><h5 class="mb-0"><span class="step-number">2</span>Steering</h5></div>
-                    <div class="card-body">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label for="reranking-strategy" class="form-label">Steering step</label>
-                                <select class="form-select" id="reranking-strategy">
-                                    <option value="latent-centroid" selected>Centroid step (both interface studies)</option>
-                                    <option value="latent-encoder">Encoder step</option>
-                                    <option value="latent-additive">Decoder step</option>
-                                    <option value="latent-share">Concept shares (Knots to Knobs)</option>
-                                    <option value="feature-conditioned">Score blend (the 2025 slider study)</option>
-                                    <optgroup label="Legacy (not described in the thesis)">
-                                        <option value="latent-perturbation">Latent perturbation</option>
-                                        <option value="constrained-subset">Constrained subset</option>
-                                    </optgroup>
-                                </select>
-                                <div class="form-text" id="reranking-strategy-help"></div>
-                            </div>
-                            <div class="col-md-6" id="latent-encoder-beta-group">
-                                <label for="latent-encoder-beta" class="form-label">&beta; of the encoder step</label>
-                                <input type="number" class="form-control" id="latent-encoder-beta" placeholder="12.0123" min="0" step="any">
-                                <div class="form-text">Empty keeps the default 12.0123.</div>
-                            </div>
-                            <div class="col-md-6" id="text-method-group">
-                                <label for="text-evidence" class="form-label">Text method (every approach with text)</label>
-                                <select class="form-select" id="text-evidence">
-                                    <option value="text-bridge" selected>Text bridge (both interface studies)</option>
-                                    <option value="t0">Names only (baseline)</option>
-                                    <option value="text-centroid">Sentence-chosen examples (earlier method)</option>
-                                    <optgroup label="Legacy (not described in the thesis)">
-                                        <option value="fusion">Fusion map</option>
-                                        <option value="t1">Names + genres, plot, tags</option>
-                                        <option value="t2">Names + genres, plot, tags, reviews</option>
-                                    </optgroup>
-                                </select>
-                                <div class="form-text text-evidence-info" data-text-evidence-kind=""></div>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="selection-strength" class="form-label">How much the selected movies pull the list</label>
-                                <input type="number" class="form-control" id="selection-strength" min="0" max="1" step="0.05" value="0">
-                                <div class="form-text">0 to 1. The three-way study uses 0 (only the steering moves the list); the
-                                    two-way study uses 0.25.</div>
-                            </div>
-                        </div>
+            <section class="sec">
+                <h2><span class="num"></span>Questionnaires</h2>
+                <div class="qhead">
+                    <span class="t">After each approach</span>
+                    <div class="seg" role="radiogroup" aria-label="Questionnaire after each approach">
+                        <label><input type="radio" name="questionnaire-mode" value="same" id="q-mode-same">The same for every approach</label>
+                        <label><input type="radio" name="questionnaire-mode" value="each" id="q-mode-each">A different one for each approach</label>
                     </div>
-                </section>
+                </div>
+                <div class="panel" id="approach-questionnaire-stack"></div>
+                <div class="help" id="questionnaire-mode-note">A comparison between approaches needs the same statements after each of them; use different questionnaires only when the approaches are not compared on them.</div>
+                <div class="qend">At the end of the study</div>
+                <div class="panel" id="final-questionnaire-item"></div>
+            </section>
 
-                <section class="card config-card form-step">
-                    <div class="card-header"><h5 class="mb-0"><span class="step-number">3</span>Rounds and lists</h5></div>
-                    <div class="card-body">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label for="num-iterations" class="form-label">Rounds of steering per approach</label>
-                                <input type="number" class="form-control" id="num-iterations" value="3" min="1" max="10">
-                                <div class="form-text">A final list follows the last round (selection only). Both interface
-                                    studies use 3.</div>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="num-recommendations" class="form-label">Movies per list</label>
-                                <input type="number" class="form-control" id="num-recommendations" value="20" min="5" max="30">
-                                <div class="form-text">Both interface studies use 20.</div>
-                            </div>
-                        </div>
+            <section class="sec">
+                <h2><span class="num"></span>Steering</h2>
+                <div class="panel">
+                    <div class="opt">
+                        <div><div class="t">Steering step</div><div class="help" id="reranking-strategy-help"></div></div>
+                        <select class="form-select" id="reranking-strategy">
+                            <option value="latent-centroid" selected>Centroid step (both interface studies)</option>
+                            <option value="latent-encoder">Encoder step</option>
+                            <option value="latent-additive">Decoder step</option>
+                            <option value="latent-share">Concept shares (Knots to Knobs)</option>
+                            <option value="feature-conditioned">Score blend (the 2025 slider study)</option>
+                            <optgroup label="Legacy (not described in the thesis)">
+                                <option value="latent-perturbation">Latent perturbation</option>
+                                <option value="constrained-subset">Constrained subset</option>
+                            </optgroup>
+                        </select>
                     </div>
-                </section>
+                    <div class="opt" id="latent-encoder-beta-group">
+                        <div><div class="t">&beta; of the encoder step</div><div class="help">Empty keeps the default 12.0123.</div></div>
+                        <input type="number" class="form-control" id="latent-encoder-beta" placeholder="12.0123" min="0" step="any">
+                    </div>
+                    <div class="opt" id="text-method-group">
+                        <div><div class="t">Text method (every approach with text)</div><div class="help text-evidence-info" data-text-evidence-kind=""></div></div>
+                        <select class="form-select" id="text-evidence">
+                            <option value="text-bridge" selected>Text bridge (both interface studies)</option>
+                            <option value="t0">Names only (baseline)</option>
+                            <option value="text-centroid">Sentence-chosen examples (earlier method)</option>
+                            <optgroup label="Legacy (not described in the thesis)">
+                                <option value="fusion">Fusion map</option>
+                                <option value="t1">Names + genres, plot, tags</option>
+                                <option value="t2">Names + genres, plot, tags, reviews</option>
+                            </optgroup>
+                        </select>
+                    </div>
+                    <div class="opt">
+                        <div><div class="t">How much the selected movies pull the list</div><div class="help">0 to 1. The three-way study uses 0 (only the steering moves the list); the two-way study uses 0.25.</div></div>
+                        <input type="number" class="form-control" id="selection-strength" min="0" max="1" step="0.05" value="0">
+                    </div>
+                </div>
+            </section>
 
-                <section class="card config-card form-step">
-                    <div class="card-header"><h5 class="mb-0"><span class="step-number">4</span>Study options</h5></div>
-                    <div class="card-body">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label for="slider-pool" class="form-label">Concepts the sliders offer</label>
-                                <select class="form-select" id="slider-pool">
-                                    <option value="not_mixed">The clear concepts only{% if slider_pool_sizes.not_mixed %} ({{ slider_pool_sizes.not_mixed }}){% endif %} (the three-way study)</option>
-                                    <option value="all">Every concept{% if slider_pool_sizes.all %} ({{ slider_pool_sizes.all }}){% endif %}</option>
-                                </select>
-                                <div class="form-text">Only approaches with sliders or toggles use it.</div>
-                            </div>
-                            <div class="col-md-6 option-switches">
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="require-goal" checked>
-                                    <label class="form-check-label" for="require-goal">A goal before each block (the participant writes what they want)</label>
-                                </div>
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="show-history">
-                                    <label class="form-check-label" for="show-history">"Your Steering History" panel under the list</label>
-                                </div>
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="recall-line" checked>
-                                    <label class="form-check-label" for="recall-line">Final page: say how each approach was steered</label>
-                                </div>
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="text-examples">
-                                    <label class="form-check-label" for="text-examples">Example requests under the text box</label>
-                                </div>
-                                <div class="form-text">The three-way study: a goal, no history panel, the line on the final
-                                    page, no example requests.</div>
-                            </div>
-                        </div>
+            <section class="sec">
+                <h2><span class="num"></span>Texts and timing</h2>
+                <div class="fields three">
+                    <div class="fld wide">
+                        <label for="study-intro-text">Intro page text (HTML)</label>
+                        <textarea class="input" id="study-intro-text" rows="5" placeholder="Empty: the generic intro screen."></textarea>
+                        <div class="help" id="study-intro-hint">Shown before the consent. Filled with the interface study's text for three (or two) approaches until you edit it.</div>
                     </div>
-                </section>
+                    <div class="fld">
+                        <label for="time-estimate">Time estimate (intro page)</label>
+                        <input type="text" class="input" id="time-estimate" placeholder="e.g. about 30 to 35 minutes">
+                    </div>
+                    <div class="fld">
+                        <label for="min-width">Minimum window width (px)</label>
+                        <input type="number" class="input" id="min-width" min="320" step="1">
+                    </div>
+                    <div class="fld">
+                        <label for="min-height">Minimum window height (px)</label>
+                        <input type="number" class="input" id="min-height" min="320" step="1">
+                    </div>
+                    <div class="help span-all">The three-way study: 1280 &times; 600 (a 1366 &times; 768 laptop leaves about 650).</div>
+                </div>
+            </section>
+        </div>
 
-                <section class="card config-card form-step">
-                    <div class="card-header"><h5 class="mb-0"><span class="step-number">5</span>Questionnaires</h5></div>
-                    <div class="card-body">
-                        <p class="form-text mt-0">After each approach: the interface study's block questionnaire, the same
-                            items whatever the control (sliders, text or clicks), with the goal shown again. At the end: a
-                            ranking of the approaches (three or more) or the two-way comparison (two).</p>
-                        <div class="questionnaire-stack" id="approach-questionnaire-stack"></div>
-                        <div class="questionnaire-item mt-3" id="final-questionnaire-item">
-                            <div class="questionnaire-item-title">At the end of the study</div>
-                            <div id="final-questionnaire-choices" class="d-flex flex-column gap-1 mb-2"></div>
-                            <input type="file" class="form-control form-control-sm" id="questionnaire-file" accept=".html,.htm">
-                            <div class="form-text" id="final-questionnaire-hint">Upload an HTML file to use your own.</div>
-                        </div>
-                    </div>
-                </section>
-
-                <section class="card config-card form-step">
-                    <div class="card-header"><h5 class="mb-0"><span class="step-number">6</span>Texts and timing</h5></div>
-                    <div class="card-body">
-                        <div class="row g-3">
-                            <div class="col-md-12">
-                                <label for="study-intro-text" class="form-label">Intro page text (HTML)</label>
-                                <textarea class="form-control" id="study-intro-text" rows="5"
-                                    placeholder="Empty: the generic intro screen."></textarea>
-                                <div class="form-text" id="study-intro-hint">Shown before the consent. Filled with the interface
-                                    study's text for three (or two) approaches until you edit it.</div>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="time-estimate" class="form-label">Time estimate (shown on the intro page)</label>
-                                <input type="text" class="form-control" id="time-estimate" placeholder="e.g. about 30 to 35 minutes">
-                            </div>
-                            <div class="col-md-4">
-                                <label for="min-width" class="form-label">Minimum browser window, width (px)</label>
-                                <input type="number" class="form-control" id="min-width" min="320" step="1">
-                            </div>
-                            <div class="col-md-4">
-                                <label for="min-height" class="form-label">Minimum browser window, height (px)</label>
-                                <input type="number" class="form-control" id="min-height" min="320" step="1">
-                                <div class="form-text">The three-way study: 1280 &times; 600 (a 1366 &times; 768 laptop leaves about 650).</div>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {# everything kept only for the 2025 slider study and old demos: one place, collapsed #}
-                <details class="legacy-settings card config-card" id="legacy-settings">
-                    <summary class="card-header"><span>Settings for the 2025 slider study and old demos</span>
-                        <span class="legacy-note">collapsed: the interface studies leave all of these as they are</span></summary>
-                    <div class="card-body">
-                        <div class="row g-3">
-                            <div class="col-md-4">
-                                <label for="dataset-select" class="form-label">{{ select_dataset }}</label>
-                                <select class="form-select" id="dataset-select"></select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="base-recommender" class="form-label">Base recommender</label>
-                                <select class="form-select" id="base-recommender"><option value="elsa" selected>ELSA</option></select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="sae-model" class="form-label">SAE model</label>
-                                <select class="form-select" id="sae-model"></select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="comparison-mode" class="form-label">Two approaches shown</label>
-                                <select class="form-select" id="comparison-mode">
-                                    <option value="sequential" selected>One after the other</option>
-                                    <option value="side_by_side">Side by side (two approaches only)</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="interaction-mode" class="form-label">Earlier rounds</label>
-                                <select class="form-select" id="interaction-mode">
-                                    <option value="cumulative" selected>Keep acting (cumulative)</option>
-                                    <option value="reset">Forgotten each round</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="feature-selection" class="form-label">Which concepts the sliders show first</label>
-                                <select class="form-select" id="feature-selection">
-                                    <option value="personalized_grouped_topk" selected>From the participant's picks</option>
-                                    <option value="global_label_topk">The same strong concepts for everyone</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="text-composition" class="form-label">A second text request</label>
-                                <select class="form-select" id="text-composition">
-                                    <option value="replace" selected>Replaces the first</option>
-                                    <option value="add">Adds to the first</option>
-                                    <option value="intersect">Intersects with the first</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="text-top-k" class="form-label">Concepts per text request (names only)</label>
-                                <input type="number" class="form-control" id="text-top-k" min="1" max="12" value="6">
-                            </div>
-                            <div class="col-md-4">
-                                <label for="toggle-weight" class="form-label">Toggle strength (toggles only)</label>
-                                <input type="number" class="form-control" id="toggle-weight" min="0.1" max="1" step="0.05" value="0.65">
-                            </div>
-                            <div class="col-md-6 option-switches">
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="reset-button" checked>
-                                    <label class="form-check-label" for="reset-button">A "Reset all controls" button</label>
-                                </div>
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="text-suggestions">
-                                    <label class="form-check-label" for="text-suggestions">Personalised suggestion chips under the text box</label>
-                                </div>
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="examples-from-selection">
-                                    <label class="form-check-label" for="examples-from-selection">Selected movies also steer, as hidden concept boosts</label>
-                                </div>
-                            </div>
-                            <div class="col-md-3" id="example-top-k-group">
-                                <label for="example-top-k" class="form-label">Boosted concepts</label>
-                                <input type="number" class="form-control" id="example-top-k" min="1" max="12" value="6">
-                            </div>
-                            <div class="col-md-3" id="example-weight-group">
-                                <label for="example-weight" class="form-label">Boost strength</label>
-                                <input type="number" class="form-control" id="example-weight" min="0" max="1" step="0.05" value="0.65">
-                            </div>
-                        </div>
-                    </div>
-                </details>
+        {# ---- name and recruitment: every design ----------------------------------------------------------------- #}
+        <section class="sec" id="recruitment-card">
+            <h2><span class="num"></span>Name and recruitment</h2>
+            <div class="fields">
+                <div class="fld">
+                    <label for="study-name">Study name</label>
+                    <input type="text" class="input" id="study-name" maxlength="80" placeholder="e.g. December pilot">
+                    <div class="help">Only you see it, in the list of studies.</div>
+                </div>
+                <div class="fld">
+                    <label for="prolific-code">Prolific completion code</label>
+                    <input type="text" class="input" id="prolific-code" placeholder="e.g. C123ABCD">
+                    <div class="help">Leave empty if nobody comes from Prolific.</div>
+                </div>
             </div>
+        </section>
 
-            <div class="form-actions">
-                <button type="submit" class="btn btn-primary btn-lg" id="create-study-submit">{{ create }}</button>
-                <a href="{{ url_for('main.administration') }}" class="btn btn-secondary btn-lg">{{ cancel }}</a>
+        {# everything kept only for the 2025 slider study and old demos: one place, collapsed, last #}
+        <div id="custom-legacy" hidden>
+        <details class="legacy-settings" id="legacy-settings">
+            <summary><span>Settings for the 2025 slider study and old demos</span>
+                <span class="legacy-note">collapsed: the interface studies leave all of these as they are</span></summary>
+            <div class="legacy-body">
+                <div class="fields three">
+                    <div class="fld">
+                        <label for="dataset-select">{{ select_dataset }}</label>
+                        <select class="input" id="dataset-select"></select>
+                    </div>
+                    <div class="fld">
+                        <label for="base-recommender">Base recommender</label>
+                        <select class="input" id="base-recommender"><option value="elsa" selected>ELSA</option></select>
+                    </div>
+                    <div class="fld">
+                        <label for="sae-model">SAE model</label>
+                        <select class="input" id="sae-model"></select>
+                    </div>
+                    <div class="fld">
+                        <label for="comparison-mode">Two approaches shown</label>
+                        <select class="input" id="comparison-mode">
+                            <option value="sequential" selected>One after the other</option>
+                            <option value="side_by_side">Side by side (two approaches only)</option>
+                        </select>
+                    </div>
+                    <div class="fld">
+                        <label for="interaction-mode">Earlier rounds</label>
+                        <select class="input" id="interaction-mode">
+                            <option value="cumulative" selected>Keep acting (cumulative)</option>
+                            <option value="reset">Forgotten each round</option>
+                        </select>
+                    </div>
+                    <div class="fld">
+                        <label for="feature-selection">Which concepts the sliders show first</label>
+                        <select class="input" id="feature-selection">
+                            <option value="personalized_grouped_topk" selected>From the participant's picks</option>
+                            <option value="global_label_topk">The same strong concepts for everyone</option>
+                        </select>
+                    </div>
+                    <div class="fld">
+                        <label for="text-composition">A second text request</label>
+                        <select class="input" id="text-composition">
+                            <option value="replace" selected>Replaces the first</option>
+                            <option value="add">Adds to the first</option>
+                            <option value="intersect">Intersects with the first</option>
+                        </select>
+                    </div>
+                    <div class="fld">
+                        <label for="text-top-k">Concepts per text request (names only)</label>
+                        <input type="number" class="input" id="text-top-k" min="1" max="12" value="6">
+                    </div>
+                    <div class="fld">
+                        <label for="toggle-weight">Toggle strength (toggles only)</label>
+                        <input type="number" class="input" id="toggle-weight" min="0.1" max="1" step="0.05" value="0.65">
+                    </div>
+                    <div class="fld wide">
+                        <label class="check"><input type="checkbox" id="reset-button" checked> A "Reset all controls" button</label>
+                        <label class="check"><input type="checkbox" id="text-suggestions"> Personalised suggestion chips under the text box</label>
+                        <label class="check"><input type="checkbox" id="examples-from-selection"> Selected movies also steer, as hidden concept boosts</label>
+                    </div>
+                    <div class="fld" id="example-top-k-group">
+                        <label for="example-top-k">Boosted concepts</label>
+                        <input type="number" class="input" id="example-top-k" min="1" max="12" value="6">
+                    </div>
+                    <div class="fld" id="example-weight-group">
+                        <label for="example-weight">Boost strength</label>
+                        <input type="number" class="input" id="example-weight" min="0" max="1" step="0.05" value="0.65">
+                    </div>
+                </div>
             </div>
-        </form>
+        </details>
+        </div>
     </div>
+
+    {# the bar at the bottom of the window: a one-line summary, Cancel, the one primary button #}
+    <div class="submit">
+        <div class="in">
+            <span class="sum" id="create-summary"></span>
+            <div class="go">
+                <a href="{{ url_for('main.administration') }}" class="btn quiet" id="create-cancel">{{ cancel }}</a>
+                <button type="submit" class="btn primary" id="create-study-submit">{{ create }}</button>
+            </div>
+        </div>
+    </div>
+    </form>
 
     <script>
         // ---- the shipped designs (study_presets.py) and what the page shows of them --------------------------------
         const STUDY_PRESETS = {{ presets|default([])|tojson }};
         const POOL_SIZES = {{ slider_pool_sizes|default({})|tojson }};
+        // statements per shipped questionnaire and the number of rankings on the final page (read from the files)
+        const QUESTIONNAIRE_INFO = {{ questionnaire_info|default({})|tojson }};
 
         // One control per approach: every page control the steering page really renders (study_config.Modalities).
         const CONTROLS = [
@@ -448,9 +425,13 @@
             const models = (base && base.models) || [];
             const first = models[0] || {};
             const textModel = models.find(m => isTextControl(m.steering_mode)) || {};
+            const approaches = models.map(m => ({ control: m.steering_mode, name: m.name, nameEdited: false,
+                questionnaire: m.phase_questionnaire_file || QUESTIONNAIRES.block }));
             return {
-                approaches: models.map(m => ({ control: m.steering_mode, name: m.name, nameEdited: false,
-                    questionnaire: m.phase_questionnaire_file || QUESTIONNAIRES.block })),
+                approaches,
+                // after each approach: "same" (one questionnaire for every approach, as both presets) or "each"
+                questionnaire_mode: questionnaireModeOf(approaches),
+                shared_questionnaire: (approaches[0] && approaches[0].questionnaire) || QUESTIONNAIRES.block,
                 randomize: base.randomize_approach_order !== false,
                 reranking_strategy: base.reranking_strategy || 'latent-centroid',
                 latent_encoder_beta: base.latent_encoder_beta || '',
@@ -494,7 +475,8 @@
             const next = clone(form);
             while (next.approaches.length < count) {
                 const control = defaultControl(next.approaches.length);
-                next.approaches.push({ control, name: templates[control].name, nameEdited: false, questionnaire: QUESTIONNAIRES.block });
+                next.approaches.push({ control, name: templates[control].name, nameEdited: false,
+                    questionnaire: next.shared_questionnaire || QUESTIONNAIRES.block });
             }
             next.approaches = next.approaches.slice(0, count);
             if (!next.finalEdited) next.final_questionnaire = defaultFinalQuestionnaire(count);
@@ -502,6 +484,41 @@
             if (!next.introEdited) next.intro_html = like ? ((like.text_overrides && like.text_overrides.study_intro) || '') : '';
             if (!next.timeEdited && like && like.time_estimate) next.time_estimate = like.time_estimate;
             return next;
+        }
+
+        // Remove one approach; the defaults that follow the number of approaches follow it (as resizeForm).
+        function removeApproach(form, index, templates, designs) {
+            const next = clone(form);
+            next.approaches.splice(index, 1);
+            return resizeForm(next, next.approaches.length, templates, designs);
+        }
+
+        // "same" when every approach has the same questionnaire, otherwise "each".
+        function questionnaireModeOf(approaches) {
+            return new Set((approaches || []).map(a => a.questionnaire || '')).size <= 1 ? 'same' : 'each';
+        }
+
+        // The questionnaire after an approach: the shared one ("The same for every approach") or its own.
+        function approachQuestionnaire(form, index) {
+            const own = form.approaches[index] && form.approaches[index].questionnaire;
+            if (form.questionnaire_mode === 'each') return own;
+            return form.shared_questionnaire || own;
+        }
+
+        // How many statements a questionnaire asks: one per group of radio buttons (a 7-point statement is one group).
+        function statementCount(html) {
+            const names = new Set();
+            (String(html || '').match(/<input\b[^>]*>/gi) || []).forEach(tag => {
+                if (!/type\s*=\s*["']?radio/i.test(tag)) return;
+                const m = tag.match(/name\s*=\s*["']([^"']+)["']/i);
+                if (m) names.add(m[1]);
+            });
+            return names.size;
+        }
+
+        // A pasted questionnaire becomes a file and takes the upload's path (the same checks, the same storage).
+        function pastedQuestionnaireFile(text) {
+            return { name: 'pasted_questionnaire.html', type: 'text/html', text: String(text || '') };
         }
 
         // The study config the custom design sends: the base config with the form's choices applied.
@@ -525,7 +542,8 @@
                 model.id = ids[i] || nextId(a.control, used);
                 used.add(model.id);
                 model.name = a.name || approachLabel(i);
-                if (a.questionnaire) model.phase_questionnaire_file = a.questionnaire; else delete model.phase_questionnaire_file;
+                const questionnaire = approachQuestionnaire(form, i);
+                if (questionnaire) model.phase_questionnaire_file = questionnaire; else delete model.phase_questionnaire_file;
                 model.selection_signal_weight = form.selection_signal_weight;
                 model.base = legacy.base;
                 model.sae = legacy.sae;
@@ -608,46 +626,64 @@
                 .map(({ model, index }) => model.name || approachLabel(index));
         }
 
-        // The summary of a design in plain rows [label, text] (what a participant goes through, then the files).
-        function presetSummaryRows(config, source) {
+        // The facts of a design in plain rows [label, text], in the words of the approved mockup.
+        const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+        const CONTROL_PHRASES = { sliders: 'Sliders with concept search', examples: 'Clicks (more / less like this)',
+            both: 'Sliders and text', toggles: 'Toggles', none: 'No steering' };
+
+        function capitalize(text) {
+            const s = String(text || '');
+            return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+        }
+
+        function questionnaireWords(files, finalFile) {
+            const info = (QUESTIONNAIRE_INFO.files || {});
+            const distinct = Array.from(new Set(files.filter(Boolean)));
+            let after = 'no questionnaire after the approaches';
+            if (distinct.length === 1) {
+                const n = info[distinct[0]];
+                after = n ? `${n} statements after each approach` : 'your own questionnaire after each approach';
+            } else if (distinct.length > 1) {
+                after = 'a different questionnaire after each approach';
+            }
+            const ranks = QUESTIONNAIRE_INFO.rankings;
+            const end = finalFile === QUESTIONNAIRES.ranks
+                ? `${ranks ? NUMBER_WORDS[ranks] || ranks : 'the'} rankings and a few questions at the end`
+                : finalFile === QUESTIONNAIRES.twoWay ? 'a comparison of the two and a few questions at the end'
+                : finalFile === QUESTIONNAIRES.final ? 'the old final questionnaire at the end'
+                : finalFile ? 'your own questionnaire at the end' : 'nothing at the end';
+            return `${capitalize(after)} · ${end}`;
+        }
+
+        function presetSummaryRows(config) {
             const models = config.models || [];
             const n = models.length || 1;
-            const names = models.map((m, i) => {
-                const control = CONTROL_WORDS[m.steering_mode] || m.steering_mode;
-                const method = isTextControl(m.steering_mode)
-                    ? `, ${TEXT_METHOD_NAMES[m.text_evidence || config.text_evidence] || 'the server\'s text method'}` : '';
-                return `${String.fromCharCode(65 + i)}: ${m.name || approachLabel(i)} (${control}${method})`;
-            });
+            const approaches = models.map(m => isTextControl(m.steering_mode) && m.steering_mode === 'text'
+                ? `Text (${TEXT_METHOD_NAMES[m.text_evidence || config.text_evidence] || 'text'})`
+                : CONTROL_PHRASES[m.steering_mode] || m.steering_mode);
             const sliders = models.some(m => ['sliders', 'both', 'toggles'].includes(m.steering_mode));
             const pool = config.slider_pool === 'not_mixed'
-                ? `the clear concepts only${POOL_SIZES.not_mixed ? ` (${POOL_SIZES.not_mixed})` : ''}`
-                : `every concept${POOL_SIZES.all ? ` (${POOL_SIZES.all})` : ''}`;
-            const finalQ = config.questionnaire_file === QUESTIONNAIRES.ranks ? 'a ranking of the approaches'
-                : config.questionnaire_file === QUESTIONNAIRES.twoWay ? 'a comparison of the two approaches'
-                : config.questionnaire_file ? config.questionnaire_file : 'none';
-            const blockQs = new Set(models.map(m => m.phase_questionnaire_file).filter(Boolean));
-            const blockQ = blockQs.size === 1 && blockQs.has(QUESTIONNAIRES.block) ? 'the block questionnaire (the same items for every approach)'
-                : blockQs.size ? Array.from(blockQs).join(', ') : 'none';
+                ? `The ${POOL_SIZES.not_mixed || ''} concepts with a clear name${POOL_SIZES.all ? ` (of ${POOL_SIZES.all})` : ''}`.replace('The  ', 'The ')
+                : `All ${POOL_SIZES.all || ''} concepts`.replace('All  ', 'All ');
             const rows = [
-                ['Approaches', names.join(' · ')],
-                ['Order', n > 1 ? (config.randomize_approach_order !== false
-                    ? 'a balanced, different order for each participant; neutral labels Approach A, B, C'
-                    : 'the same order for everyone') : 'one approach'],
-                ['Rounds', `${config.num_iterations || 3} rounds of steering, then a final list; ${config.num_recommendations || 20} movies per list`],
-                ['Steering', `${STRATEGY_NAMES[config.reranking_strategy] || config.reranking_strategy}; selected movies pull the list: `
-                    + `${config.selection_signal_weight ? config.selection_signal_weight : 'no (0)'}`],
+                ['Approaches', approaches.join(' · ')],
+                ['Each approach', `${config.require_goal ? 'A goal first, then ' : ''}${config.num_iterations || 3} rounds of steering `
+                    + `and a final list, ${config.num_recommendations || 20} movies per list`],
             ];
-            if (sliders) rows.push(['Sliders offer', pool]);
-            rows.push(['Goal', config.require_goal ? 'the participant writes a goal before each block' : 'no goal']);
-            rows.push(['Questionnaires', `after each approach: ${blockQ}; at the end: ${finalQ}`]);
-            rows.push(['Pages', [
-                config.show_steering_history === false ? 'no history panel' : 'the history panel',
-                config.recall_steering_line ? 'the final page says how each approach was steered' : null,
-                models.some(m => isTextControl(m.steering_mode)) ? (config.text_examples === false ? 'no example requests' : 'example requests under the text box') : null,
-            ].filter(Boolean).join('; ')]);
-            rows.push(['Window and time', `at least ${config.min_resolution_width || 1280} × ${config.min_resolution_height || 720} pixels; ${config.time_estimate || 'no time estimate'}`]);
-            if (source) rows.push(['File', source]);
+            if (sliders) rows.push(['Sliders offered', pool]);
+            rows.push(['Questionnaires', questionnaireWords(models.map(m => m.phase_questionnaire_file), config.questionnaire_file)]);
+            rows.push(['Order and labels', n > 1 ? (config.randomize_approach_order !== false ? 'Randomised per participant'
+                : 'The same order for everyone') : 'One approach']);
+            rows.push(['Time and window', `${capitalize(config.time_estimate || 'no time estimate')} · browser window of at least `
+                + `${config.min_resolution_width || 1280} × ${config.min_resolution_height || 720}`]);
+            rows[1][1] = capitalize(rows[1][1]);
             return rows;
+        }
+
+        // The bar at the bottom: "Three approaches · about 30 to 35 minutes per participant".
+        function summaryLine(count, time) {
+            const word = capitalize(NUMBER_WORDS[count] || String(count));
+            return `${word} approach${count === 1 ? '' : 'es'}${time ? ` · ${time} per participant` : ''}`;
         }
 
         // ---- the page ------------------------------------------------------------------------------------------------
@@ -664,55 +700,77 @@
             return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
         }
 
+        // the chosen design's facts sit in its card; the bar at the bottom says what is being created
         function renderSummary() {
             const box = document.getElementById('preset-summary');
             const preset = STUDY_PRESETS.find(p => p.id === studyDesign);
-            const rows = preset ? presetSummaryRows(preset.config, preset.source)
-                : [['Custom', 'Set the sections below. What you leave alone stays as in the three-way study.']];
-            box.innerHTML = `<dl class="summary-rows">${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>`;
+            const slot = document.querySelector(`.choice[data-design="${studyDesign}"] .facts-slot`);
+            if (slot && box.parentElement !== slot) slot.appendChild(box);
+            box.innerHTML = preset ? `<dl class="facts">${presetSummaryRows(preset.config).map(([k, v]) =>
+                `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>` : '';
             if (preset && (preset.config.models || []).some(m => m.text_evidence === 'text-bridge')) {
                 // T needs the Qwen3 encoder; a server started with another encoder answers every text request with an
-                // error (Mac log of 2026-11-19), so the page says it here, before anyone joins
+                // error (Mac log of 2026-11-19), so the page says it here, before anyone joins: a quiet line when
+                // ready, a clear warning when not
                 const line = document.createElement('div');
                 line.id = 'preset-text-bridge-status';
-                line.className = 'summary-status';
+                line.className = 'bridge-line';
                 box.appendChild(line);
                 fetchTextEvidence('text-bridge', 'TopKSAE-1024').then(info => {
                     line.textContent = describeTextEvidence(info);
                     line.classList.toggle('is-bad', !(info && info.available));
                 });
             }
+            document.getElementById('create-lead').textContent = preset
+                ? 'Choose a design. The two interface studies are fixed configurations: there is nothing else to set.'
+                : 'Custom design. It starts as a copy of the three-approach interface study.';
+            renderFooterSummary();
+        }
+
+        function renderFooterSummary() {
+            const preset = STUDY_PRESETS.find(p => p.id === studyDesign);
+            const line = preset ? summaryLine((preset.config.models || []).length || 1, preset.config.time_estimate)
+                : summaryLine(form.approaches.length, form.time_estimate);
+            document.getElementById('create-summary').textContent = line;
         }
 
         function setStudyDesign(value) {
             studyDesign = value;
             document.getElementById('custom-design').hidden = value !== 'custom';
+            document.getElementById('custom-legacy').hidden = value !== 'custom';
             renderSummary();
         }
 
+        // ---- approaches: one row each (letter, name, control, remove) ----------------------------------------------
+        const MAX_APPROACHES = 5;
+
         function renderApproaches() {
             const n = form.approaches.length;
-            document.getElementById('approach-count').value = n;
-            document.getElementById('approach-order-wrapper').style.visibility = n > 1 ? '' : 'hidden';
             document.getElementById('approach-configs').innerHTML = form.approaches.map((a, i) => `
-                <div class="approach-card" data-approach="${i}">
-                    <h6><span class="approach-badge">${String.fromCharCode(65 + i)}</span>${approachLabel(i)}</h6>
-                    <label class="form-label" for="approach-name-${i}">Name (only you see it; participants see ${approachLabel(i)})</label>
-                    <input type="text" class="form-control mb-3" id="approach-name-${i}" value="${escapeHtml(a.name)}"
+                <div class="appr" data-approach="${i}">
+                    <div class="letter">${String.fromCharCode(65 + i)}</div>
+                    <input type="text" class="input" id="approach-name-${i}" value="${escapeHtml(a.name)}"
+                        aria-label="${approachLabel(i)}: name (only you see it; participants see ${approachLabel(i)})"
                         onchange="setApproachName(${i}, this.value)">
-                    <div class="form-label">Control</div>
-                    <div class="control-options" role="radiogroup" aria-label="${approachLabel(i)} control">
+                    <div class="seg small" role="radiogroup" aria-label="${approachLabel(i)} control">
                         ${CONTROLS.map(([value, label, line]) => `
-                            <label class="control-option">
-                                <input type="radio" name="control-${i}" value="${value}" ${a.control === value ? 'checked' : ''}
-                                    onchange="setApproachControl(${i}, '${value}')">
-                                <span><span class="control-option-name">${label}</span><span class="control-option-line">${line}</span></span>
-                            </label>`).join('')}
+                            <label title="${escapeHtml(line)}"><input type="radio" name="control-${i}" value="${value}"
+                                ${a.control === value ? 'checked' : ''} onchange="setApproachControl(${i}, '${value}')">${escapeHtml(label.replace(/ \(.*\)$/, ''))}</label>`).join('')}
                     </div>
+                    <button type="button" class="btn quiet remove" id="remove-approach-${i}" aria-label="Remove ${approachLabel(i)}"
+                        title="Remove ${approachLabel(i)}" onclick="removeApproachAt(${i})" ${n <= 1 ? 'disabled' : ''}>&times;</button>
                 </div>`).join('');
+            document.getElementById('add-approach').disabled = n >= MAX_APPROACHES;
+            const letters = form.approaches.map((_, i) => approachLabel(i).replace('Approach ', ''));
+            const listed = letters.length > 1 ? `${letters.slice(0, -1).join(', ')} and ${letters[letters.length - 1]}` : letters[0];
+            document.getElementById('approach-order-note').textContent = n > 1
+                ? `Participants see them as Approach ${listed}${form.randomize ? ', in a different order for each participant' : ', in this order'}.`
+                : 'One approach: participants see it as Approach A.';
+            document.getElementById('approach-order-wrapper').hidden = n <= 1;
             document.getElementById('text-method-group').style.display = form.approaches.some(a => isTextControl(a.control)) ? '' : 'none';
             renderQuestionnaires();
             refreshTextEvidenceInfo();
+            renderFooterSummary();
         }
 
         function setApproachControl(index, control) {
@@ -728,82 +786,178 @@
             renderQuestionnaires();
         }
 
-        function renderQuestionnaires() {
-            const choices = [[QUESTIONNAIRES.block, 'The block questionnaire (default; the same items for every control, clicks included)'],
-                [QUESTIONNAIRES.implicit, 'Old template: implicit feedback'], [QUESTIONNAIRES.explicit, 'Old template: explicit feedback']];
-            document.getElementById('approach-questionnaire-stack').innerHTML = form.approaches.map((a, i) => {
-                const known = choices.some(([file]) => file === a.questionnaire);
-                return `
-                <div class="questionnaire-item">
-                    <div class="questionnaire-item-title">After ${approachLabel(i)} (${escapeHtml(a.name)})</div>
-                    <div class="d-flex flex-column gap-1 mb-2">
-                        ${choices.map(([file, label]) => `
-                        <label class="form-check d-flex align-items-center gap-2 m-0">
-                            <input class="form-check-input m-0" type="radio" name="approach-questionnaire-${i}" value="${file}"
-                                ${a.questionnaire === file ? 'checked' : ''} onchange="setApproachQuestionnaire(${i}, this.value)">
-                            <span class="form-check-label">${label} <code class="small">${file}</code></span>
-                        </label>`).join('')}
-                        <label class="form-check d-flex align-items-center gap-2 m-0">
-                            <input class="form-check-input m-0" type="radio" name="approach-questionnaire-${i}" value=""
-                                ${known ? '' : 'checked'} onchange="document.getElementById('approach-questionnaire-file-${i}').click()">
-                            <span class="form-check-label">Your own file ${known || !a.questionnaire ? '' : `<code class="small">${escapeHtml(a.questionnaire)}</code>`}</span>
-                        </label>
-                    </div>
-                    <input type="file" class="form-control form-control-sm" id="approach-questionnaire-file-${i}" accept=".html,.htm"
-                        onchange="uploadQuestionnaire(this, value => setApproachQuestionnaire(${i}, value))">
-                </div>`;
-            }).join('');
-            renderFinalQuestionnaire();
+        function addApproach() {
+            if (form.approaches.length >= MAX_APPROACHES) return;
+            form = resizeForm(form, form.approaches.length + 1, TEMPLATES, DESIGNS_BY_COUNT);
+            renderApproaches();
+            syncInputs();
         }
 
-        function setApproachQuestionnaire(index, file) {
-            form.approaches[index].questionnaire = file;
-            renderQuestionnaires();
+        function removeApproachAt(index) {
+            if (form.approaches.length <= 1) return;
+            form = removeApproach(form, index, TEMPLATES, DESIGNS_BY_COUNT);
+            renderApproaches();
+            syncInputs();
+        }
+
+        // ---- questionnaires: the same for every approach, or one each; at the end; upload or paste your own -----------
+        const ownInfo = {};   // upload name -> {kind, bytes, statements} (display only)
+
+        function choiceLabel(file, name) {
+            const n = (QUESTIONNAIRE_INFO.files || {})[file];
+            return n ? `${name}, ${n} statements` : name;
+        }
+
+        function approachChoices() {
+            return [[QUESTIONNAIRES.block, choiceLabel(QUESTIONNAIRES.block, 'Interface study')],
+                [QUESTIONNAIRES.implicit, choiceLabel(QUESTIONNAIRES.implicit, 'Old template: implicit feedback')],
+                [QUESTIONNAIRES.explicit, choiceLabel(QUESTIONNAIRES.explicit, 'Old template: explicit feedback')]];
+        }
+
+        function finalChoices(count) {
+            const fallback = defaultFinalQuestionnaire(count);
+            return [[QUESTIONNAIRES.ranks, 'Rankings of the approaches'], [QUESTIONNAIRES.twoWay, 'Comparison of two approaches'],
+                [QUESTIONNAIRES.final, 'The old final questionnaire (2025 demos)']]
+                .map(([file, label]) => [file, file === fallback ? `${label} (default for ${count})` : label]);
+        }
+
+        function ownNote(file) {
+            const info = ownInfo[file];
+            if (!info) return file ? `your own file · ${escapeHtml(file.replace(/^[A-Za-z0-9_-]{22}_/, ''))}` : '';
+            const kb = info.bytes >= 1024 ? `${(info.bytes / 1024).toFixed(1)} kB` : `${info.bytes} B`;
+            return `${info.kind} · ${kb} · ${info.statements} statement${info.statements === 1 ? '' : 's'}`;
+        }
+
+        // one row: [letter] title, the choice, Upload a file, Paste HTML (key: "shared", an approach's index, "final")
+        function questionnaireRow(key, letter, title, current, choices, withNone, fileInputId) {
+            const known = choices.some(([file]) => file === current);
+            const own = current && !known;
+            const options = choices.map(([file, label]) => `<option value="${file}" ${file === current ? 'selected' : ''}>${escapeHtml(label)}</option>`)
+                .concat(own ? [`<option value="${escapeHtml(current)}" selected>Your own</option>`] : [])
+                .concat(withNone ? [`<option value="" ${current ? '' : 'selected'}>None</option>`] : []).join('');
+            const note = own ? `<div class="qnote" id="q-note-${key}">${ownNote(current)}</div>` : '';
+            return `
+                <div class="qrow" data-questionnaire="${key}">
+                    ${letter ? `<div class="letter">${letter}</div>` : '<div></div>'}
+                    <div class="who">${escapeHtml(title)}</div>
+                    <div><select class="input" id="q-select-${key}" aria-label="Questionnaire: ${escapeHtml(title)}"
+                        onchange="setQuestionnaireFor('${key}', this.value)">${options}</select>${note}</div>
+                    <div class="qbtns">
+                        <button type="button" class="btn small" id="upload-questionnaire-${key}"
+                            onclick="document.getElementById('${fileInputId}').click()">Upload a file</button>
+                        <button type="button" class="btn small" id="paste-questionnaire-${key}"
+                            onclick="togglePaste('${key}')">Paste HTML</button>
+                        <input type="file" id="${fileInputId}" accept=".html,.htm"
+                            onchange="uploadQuestionnaire(this, (value, info) => setQuestionnaireFor('${key}', value, info))">
+                    </div>
+                    <div class="paste" id="paste-area-${key}" hidden>
+                        <textarea class="input" id="paste-text-${key}" placeholder="Paste the questionnaire's HTML here"></textarea>
+                        <div class="row">
+                            <button type="button" class="btn small quiet" onclick="togglePaste('${key}')">Cancel</button>
+                            <button type="button" class="btn small" id="paste-use-${key}" onclick="usePasted('${key}')">Use this questionnaire</button>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        function renderQuestionnaires() {
+            const mode = form.questionnaire_mode === 'each' ? 'each' : 'same';
+            document.getElementById('q-mode-same').checked = mode === 'same';
+            document.getElementById('q-mode-each').checked = mode === 'each';
+            const choices = approachChoices();
+            document.getElementById('approach-questionnaire-stack').innerHTML = mode === 'same'
+                ? questionnaireRow('shared', '', 'Every approach', form.shared_questionnaire, choices, false, 'approach-questionnaire-file-shared')
+                : form.approaches.map((a, i) => questionnaireRow(String(i), String.fromCharCode(65 + i), a.name || approachLabel(i),
+                    a.questionnaire, choices, false, `approach-questionnaire-file-${i}`)).join('');
+            renderFinalQuestionnaire();
         }
 
         function renderFinalQuestionnaire() {
-            const current = form.final_questionnaire;
-            const fallback = defaultFinalQuestionnaire(form.approaches.length);
-            const known = FINAL_CHOICES.some(([file]) => file === current);
-            document.getElementById('final-questionnaire-choices').innerHTML = FINAL_CHOICES.map(([file, label]) => `
-                <label class="form-check d-flex align-items-center gap-2 m-0">
-                    <input class="form-check-input m-0" type="radio" name="final-questionnaire" value="${file}"
-                        ${current === file ? 'checked' : ''} onchange="setFinalQuestionnaire(this.value)">
-                    <span class="form-check-label">${label}${file === fallback ? ' (default for this number of approaches)' : ''}
-                        <code class="small">${file}</code></span>
-                </label>`).join('') + `
-                <label class="form-check d-flex align-items-center gap-2 m-0">
-                    <input class="form-check-input m-0" type="radio" name="final-questionnaire" value="__upload"
-                        ${current && !known ? 'checked' : ''} onchange="document.getElementById('questionnaire-file').click()">
-                    <span class="form-check-label">Your own file ${current && !known ? `<code class="small">${escapeHtml(current)}</code>` : ''}</span>
-                </label>
-                <label class="form-check d-flex align-items-center gap-2 m-0">
-                    <input class="form-check-input m-0" type="radio" name="final-questionnaire" value=""
-                        ${current ? '' : 'checked'} onchange="setFinalQuestionnaire('')">
-                    <span class="form-check-label">None</span>
-                </label>`;
+            document.getElementById('final-questionnaire-item').innerHTML = questionnaireRow('final', '', 'After the last approach',
+                form.final_questionnaire, finalChoices(form.approaches.length), true, 'questionnaire-file');
         }
 
-        function setFinalQuestionnaire(file) {
-            form.final_questionnaire = file;
-            form.finalEdited = true;
-            renderFinalQuestionnaire();
+        function setQuestionnaireMode(mode) {
+            form.questionnaire_mode = mode === 'each' ? 'each' : 'same';
+            if (form.questionnaire_mode === 'each') {
+                // a different one each: every approach starts from the questionnaire they all had
+                form.approaches.forEach(a => { a.questionnaire = form.shared_questionnaire || a.questionnaire; });
+            }
+            renderQuestionnaires();
+            renderSummary();
+        }
+
+        function setQuestionnaireFor(key, file, info) {
+            if (info) ownInfo[file] = info;
+            if (key === 'final') {
+                form.final_questionnaire = file;
+                form.finalEdited = true;
+            } else if (key === 'shared') {
+                form.shared_questionnaire = file;
+                form.approaches.forEach(a => { a.questionnaire = file; });
+            } else {
+                form.approaches[Number(key)].questionnaire = file;
+            }
+            renderQuestionnaires();
+        }
+
+        function togglePaste(key) {
+            const area = document.getElementById(`paste-area-${key}`);
+            area.hidden = !area.hidden;
+            if (!area.hidden) document.getElementById(`paste-text-${key}`).focus();
+        }
+
+        async function usePasted(key) {
+            const text = document.getElementById(`paste-text-${key}`).value;
+            if (!text.trim()) return;
+            const pasted = pastedQuestionnaireFile(text);
+            const file = new File([pasted.text], pasted.name, { type: pasted.type });
+            await uploadQuestionnaireFile(file, 'pasted HTML', (value, info) => setQuestionnaireFor(key, value, info));
         }
 
         async function uploadQuestionnaire(input, assign) {
             const file = input.files && input.files[0];
             if (!file) return;
+            await uploadQuestionnaireFile(file, 'uploaded file', assign);
+        }
+
+        // an uploaded and a pasted questionnaire take the same path: /utils/upload stores it with the study's uploads
+        async function uploadQuestionnaireFile(file, kind, assign) {
             const data = new FormData();
             data.append('file', file);
             data.append('plugin_name', 'sae_steering');
             try {
+                const text = await file.text();
                 const resp = await fetch('/utils/upload', { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token() }}' }, body: data });
                 const json = await resp.json();
-                assign(json.upload_name);
+                assign(json.upload_name, { kind, bytes: file.size, statements: statementCount(text) });
             } catch (error) {
                 console.error(error);
                 alert('The questionnaire could not be uploaded.');
             }
+        }
+
+        // ---- the two-way switches of the study options (each drives its hidden input, which the form state reads) ----
+        function bindSwitches() {
+            document.querySelectorAll('.seg[data-input]').forEach(seg => {
+                const input = document.getElementById(seg.dataset.input);
+                seg.querySelectorAll('button[data-value]').forEach(button => button.addEventListener('click', () => {
+                    if (input.type === 'checkbox') input.checked = button.dataset.value === '1'; else input.value = button.dataset.value;
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                    refreshSwitches();
+                }));
+            });
+        }
+
+        function refreshSwitches() {
+            document.querySelectorAll('.seg[data-input]').forEach(seg => {
+                const input = document.getElementById(seg.dataset.input);
+                const value = input.type === 'checkbox' ? (input.checked ? '1' : '0') : input.value;
+                seg.querySelectorAll('button[data-value]').forEach(button => {
+                    button.classList.toggle('on', button.dataset.value === value);
+                    button.setAttribute('aria-pressed', String(button.dataset.value === value));
+                });
+            });
         }
 
         // the fixed inputs of sections 2-4, 6 and the legacy block <-> the form state
@@ -850,6 +1004,7 @@
             FIELDS.forEach(([id, key]) => setInput(document.getElementById(id), form[key]));
             LEGACY_FIELDS.forEach(([id, key]) => setInput(document.getElementById(id), form.legacy[key]));
             refreshDependent();
+            refreshSwitches();
         }
 
         function refreshDependent() {
@@ -860,6 +1015,7 @@
             document.getElementById('example-top-k-group').style.display = boosts;
             document.getElementById('example-weight-group').style.display = boosts;
             document.getElementById('comparison-mode').disabled = form.approaches.length !== 2;
+            renderFooterSummary();
         }
 
         function bindInputs() {
@@ -870,6 +1026,7 @@
                     if (edited) form[edited] = true;
                     refreshDependent();
                     if (key === 'text_evidence') refreshTextEvidenceInfo();
+                    if (key === 'randomize') renderApproaches();
                 });
             });
             LEGACY_FIELDS.forEach(([id, key, read]) => {
@@ -879,17 +1036,12 @@
                     refreshDependent();
                 });
             });
-            document.getElementById('approach-count').addEventListener('input', event => {
-                const count = Math.max(1, Math.min(5, parseInt(event.target.value || '1', 10) || 1));
-                if (count === form.approaches.length) return;
-                form = resizeForm(form, count, TEMPLATES, DESIGNS_BY_COUNT);
-                renderApproaches();
-                syncInputs();
-            });
-            document.getElementById('questionnaire-file').addEventListener('change', event =>
-                uploadQuestionnaire(event.target, value => setFinalQuestionnaire(value)));
+            document.getElementById('add-approach').addEventListener('click', addApproach);
+            document.querySelectorAll('input[name="questionnaire-mode"]').forEach(radio =>
+                radio.addEventListener('change', () => setQuestionnaireMode(radio.value)));
             document.querySelectorAll('input[name="study-design"]').forEach(radio =>
                 radio.addEventListener('change', () => setStudyDesign(radio.value)));
+            bindSwitches();
         }
 
         // ---- text method information (as before: what a text map grounds phrases on) -------------------------------

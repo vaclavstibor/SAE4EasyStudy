@@ -30,91 +30,84 @@
     <!-- <script src="https://unpkg.com/bootstrap-vue@2.22.0/dist/bootstrap-vue.js"></script> -->
     <script src="{{ url_for('static', filename='bootstrap-vue.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system (section 14: researcher pages): linked last #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"> {# the researcher pages' own rules, after study.css #}
   </head>
-  <body class="researcher-page">
+  <body class="r-page">
     <div id="app">
-      <div class="admin-shell">
-        <header class="admin-top">
-          <div class="admin-title">
-            <h1>EasyStudy Administration</h1>
-            <p>Create a study, share its participant link and follow its results.</p>
+      {# the researcher pages' top bar (admin.css section 1) #}
+      <header class="top">
+        <a class="brand" href="{{ url_for('main.administration') }}">EasyStudy</a>
+        <div class="acct"><span>{{ current_user }}</span><a class="btn small" href="{{ url_for('auth.logout') }}">Log out</a></div>
+      </header>
+      <main class="page admin-page">
+        <div class="page-head">
+          <div>
+            <h1>Studies</h1>
+            <p>Create a study, send its link to participants, and read the results.</p>
           </div>
-          <div class="admin-account">
-            <span>Signed in as <strong>{{ current_user }}</strong></span>
-            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('auth.logout') }}">Log out</a>
-          </div>
-        </header>
+          <a class="btn primary" id="new-steering-study" :href="steeringCreateUrl">New steering study</a>
+        </div>
 
-        <section class="admin-section" id="create-section">
-          <h2>Create a study</h2>
-          <div class="template-list">
-            <div class="template-row" v-for="(template, index) in orderedTemplates" :key="template.plugin_name"
-                 :class="{ 'is-primary': template.plugin_name === PRIMARY_TEMPLATE }">
-              <div class="template-text">
-                <div class="template-name">[[ templateName(template.plugin_name) ]]
-                  <span class="template-version">v[[ template.plugin_version ]]</span></div>
-                <div class="template-description">[[ template.plugin_description ]]</div>
-              </div>
-              <a class="btn" :class="template.plugin_name === PRIMARY_TEMPLATE ? 'btn-primary' : 'btn-outline-secondary btn-sm'"
-                 :href="template.create_url">[[ template.plugin_name === PRIMARY_TEMPLATE ? 'Create study' : 'Create' ]]</a>
+        <div class="panel" id="studies-section">
+          <table class="r-table studies-table" v-if="sortedStudies.length">
+            <thead><tr><th>Study</th><th>Created</th><th>Participants</th><th>Status</th><th>Participant link</th><th></th></tr></thead>
+            <tbody>
+              <tr class="study-row" v-for="study in sortedStudies" :key="study.id" :data-guid="study.guid">
+                <td class="study-cell">
+                  <div class="name">[[ studyName(study) ]]</div>
+                  <div class="sub" v-if="studyName(study) !== studyDesign(study)">[[ studyDesign(study) ]]</div>
+                  <div class="err" v-if="study.error">[[ errorLine(study.error) ]]</div>
+                </td>
+                <td>[[ formatDate(study.time_created) ]]</td>
+                <td>[[ participantText(study.participants) ]]</td>
+                <td><span class="status" :class="statusOf(study).cls">[[ statusOf(study).text ]]</span></td>
+                <td>
+                  <div class="linkbox" v-if="study.initialized && !study.error">
+                    <a class="code-link" target="_blank" rel="noopener" :href="study.join_url"
+                       :title="'Open the participant link: ' + study.join_url"><code>[[ shortGuid(study.guid) ]]</code></a>
+                    <button type="button" class="btn small" @click="copyLink(study)">[[ copiedId === study.id ? 'Copied' : 'Copy link' ]]</button>
+                  </div>
+                  <span v-else class="muted">[[ study.error ? 'No link: the study failed to start' : 'Link ready once set up' ]]</span>
+                </td>
+                <td>
+                  <div class="actions" v-if="deletingId === study.id">
+                    <span class="confirm-text">Delete this study and all its data?</span>
+                    <button type="button" class="btn small quiet" @click="deletingId = null">Cancel</button>
+                    <button type="button" class="btn small danger" @click="confirmDelete(study)">Delete</button>
+                  </div>
+                  <div class="actions" v-else>
+                    <a v-if="study.initialized" class="btn small" target="_blank" :href="study.results">Results</a>
+                    {# Deactivate (not "Close"): the steering study's own join link does not check it, so it does not
+                       stop new participants; only the platform's join page does #}
+                    <button v-if="study.initialized && study.active" type="button" class="btn small quiet"
+                            @click="setActive(study, false)">Deactivate</button>
+                    <button v-else-if="study.initialized && !study.error" type="button" class="btn small quiet"
+                            @click="setActive(study, true)">Activate</button>
+                    <button type="button" class="btn small quiet danger" @click="deletingId = study.id">Delete</button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="empty-line" v-else>No studies yet. Create one with New steering study.</div>
+        </div>
+
+        <template v-if="otherTemplates.length">
+          <div class="section-title">Other study templates of the framework</div>
+          <div class="panel" id="templates-section">
+            <div class="tmpl" v-for="template in otherTemplates" :key="template.plugin_name">
+              <div><b>[[ template.plugin_name ]]</b> <span class="muted">· [[ templateLine(template) ]]</span></div>
+              <a class="btn small" :href="template.create_url">New study</a>
             </div>
-            <p v-if="orderedTemplates.length > 1" class="template-note">The framework examples come with EasyStudy; the
-              thesis does not use them.</p>
-            <p v-if="!orderedTemplates.length" class="empty-copy">No study templates are available.</p>
           </div>
-        </section>
+        </template>
 
-        <section class="admin-section" id="studies-section">
-          <div class="section-head">
-            <h2>Studies</h2>
-            <span class="section-count">[[ studyCountText ]]</span>
-          </div>
-          <p v-if="!sortedStudies.length" class="empty-copy">No studies yet. Create one above.</p>
-          <div class="study-list">
-            <article class="study-row" v-for="study in sortedStudies" :key="study.id" :data-guid="study.guid">
-              <div class="study-main">
-                <div class="study-name">[[ studyName(study) ]]</div>
-                <div class="study-design" v-if="studyName(study) !== studyDesign(study)">[[ studyDesign(study) ]]</div>
-                <div class="study-meta">Created [[ formatDate(study.time_created) ]] · [[ participantText(study.participants) ]]
-                  <span v-if="study.creator" class="study-creator">· [[ study.creator ]]</span></div>
-                <div class="study-error" v-if="study.error">[[ errorLine(study.error) ]]</div>
-              </div>
-              <div class="study-status">
-                <span class="status-pill" :class="statusOf(study).cls">[[ statusOf(study).text ]]</span>
-              </div>
-              <div class="study-link">
-                <template v-if="study.initialized && !study.error">
-                  <span class="study-link-label">Participant link</span>
-                  <a class="btn btn-sm btn-outline-secondary" target="_blank" :href="study.join_url">Open</a>
-                  <button type="button" class="btn btn-sm btn-outline-secondary" @click="copyLink(study)">
-                    [[ copiedId === study.id ? 'Copied' : 'Copy' ]]</button>
-                </template>
-                <span v-else class="empty-copy">[[ study.error ? 'No link: the study failed to start' : 'Link ready once set up' ]]</span>
-              </div>
-              <div class="study-actions">
-                <a v-if="study.initialized" class="btn btn-sm btn-primary" target="_blank" :href="study.results">Results</a>
-                <button v-if="study.initialized && study.active" type="button" class="btn btn-sm btn-outline-secondary"
-                        @click="setActive(study, false)">Deactivate</button>
-                <button v-else-if="study.initialized && !study.error" type="button" class="btn btn-sm btn-outline-secondary"
-                        @click="setActive(study, true)">Activate</button>
-                <span class="action-gap"></span>
-                <template v-if="deletingId === study.id">
-                  <span class="confirm-text">Delete this study and all its data?</span>
-                  <button type="button" class="btn btn-sm btn-outline-secondary" @click="deletingId = null">Cancel</button>
-                  <button type="button" class="btn btn-sm btn-danger" @click="confirmDelete(study)">Delete</button>
-                </template>
-                <button v-else type="button" class="btn btn-sm btn-outline-danger" @click="deletingId = study.id">Delete</button>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <footer class="admin-utilities">
+        <footer class="util">
           <a href="{{ url_for('main.administration_db_backup') }}">Download a database backup</a>
-          <a href="https://github.com/vaclavstibor/SAE4EasyStudy" target="_blank" rel="noopener">Source code (GitHub)</a>
-          <span>Contact: <a href="mailto:{{ study_author_contact }}">{{ study_author_contact }}</a></span>
+          <a href="https://github.com/vaclavstibor/SAE4EasyStudy" target="_blank" rel="noopener">Source repository</a>
+          <span>Contact: {{ study_author_contact }}</span>
         </footer>
-      </div>
+      </main>
     </div>
 
     <script>
@@ -137,6 +130,15 @@
           orderedTemplates() {
             const list = Array.isArray(this.availableTemplates) ? this.availableTemplates.slice() : [];
             return list.sort((a, b) => (b.plugin_name === this.PRIMARY_TEMPLATE) - (a.plugin_name === this.PRIMARY_TEMPLATE));
+          },
+          // the page's one primary button opens the steering study's create form; the framework's other templates
+          // are listed below the studies
+          steeringCreateUrl() {
+            const own = this.orderedTemplates.find(t => t.plugin_name === this.PRIMARY_TEMPLATE);
+            return own ? own.create_url : '/sae_steering/create';
+          },
+          otherTemplates() {
+            return this.orderedTemplates.filter(t => t.plugin_name !== this.PRIMARY_TEMPLATE);
           },
           sortedStudies() {
             const list = Array.isArray(this.existingUserStudies) ? this.existingUserStudies.slice() : [];
@@ -181,6 +183,16 @@
             if (study.error) return { text: 'Error', cls: 'status-error' };
             if (!study.initialized) return { text: 'Setting up', cls: 'status-pending' };
             return study.active ? { text: 'Active', cls: 'status-active' } : { text: 'Inactive', cls: 'status-inactive' };
+          },
+          // the framework's examples in one short line each (any other plugin: its own description)
+          templateLine(template) {
+            return { fastcompare: 'a minimal comparison study, kept as a reference for new plugins',
+                     layoutshuffling: 'compares two recommenders while shuffling the layout of the results' }[template.plugin_name]
+              || template.plugin_description;
+          },
+          shortGuid(guid) {
+            const g = String(guid || '');
+            return g.length > 14 ? `${g.slice(0, 8)}\u2026${g.slice(-4)}` : g;
           },
           errorLine(error) {
             const lines = String(error || '').trim().split('\n');

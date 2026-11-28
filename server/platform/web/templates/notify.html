@@ -32,17 +32,21 @@
     <script src="{{ url_for('static', filename='bootstrap-vue.js') }}"></script>
     <script src="https://unpkg.com/bootstrap-vue@2.22.0/dist/bootstrap-vue-icons.js"></script> <!-- Needed just for the Icons -->
   <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"> {# the researcher pages' own rules, after study.css #}
   </head>
-  <body>
+  <body class="r-page">
     <!-- Our application root element -->
     <div id="app">
-      <b-container fluid align-h="center">
-        <b-jumbotron header="Notify participants" lead="Sending e-mails to past participants is not available in this version of EasyStudy.">
-            <p>Share a study's participant link from the administration page instead.</p>
-            <b-btn variant="primary" href="{{ url_for('main.administration') }}">Back to the administration</b-btn>
-          </b-jumbotron>
-      
-      </b-container>
+      <header class="top"><a class="brand" href="{{ url_for('main.administration') }}">EasyStudy</a>
+        {% if current_user is defined and current_user.is_authenticated %}<div class="acct"><span>{{ current_user.get_id() }}</span><a class="btn small" href="{{ url_for('auth.logout') }}">Log out</a></div>{% endif %}</header>
+      <main class="auth">
+        <h1>Notify participants</h1>
+        <p class="lead">Sending e-mails to past participants is not available in this version of EasyStudy.</p>
+        <div class="panel">
+          <p>Share a study's participant link from the administration page instead.</p>
+          <a class="btn primary big" href="{{ url_for('main.administration') }}">Back to the administration</a>
+        </div>
+      </main>
     </div>
 
     <!-- Start running your app -->

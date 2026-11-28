@@ -1118,6 +1118,12 @@ def participant(w, page, guid, conf):
 # ---- the researcher pages (UI fix 2026-11-28, admin pass) ----------------------------------------------------
 
 ADMIN = ("qa@example.com", "qa-walkthrough")
+UPLOADED = []   # questionnaire files the walk uploaded (removed at the end)
+PASTED_QUESTIONNAIRE = "<div class=\"q-wrap\"><div class=\"card mb-3\"><div class=\"card-header\">QA pasted questionnaire</div><div class=\"card-body\">" + "".join(
+    "<div class=\"form-group\"><label class=\"font-weight-bold\">QA statement %d.</label><div class=\"likert-row\">%s</div>"
+    "<div class=\"likert-anchors\"><span>Strongly disagree</span><span>Indifferent</span><span>Strongly agree</span></div></div>"
+    % (k, "".join("<label><input type=\"radio\" name=\"qa_pasted_%d\" value=\"%d\"%s><span>%d</span></label>"
+                  % (k, v, " required" if v == 1 else "", v) for v in range(1, 8))) for k in range(1, 10)) + "</div></div></div>"
 CONFIGS = {"interface-study": QA / "configs" / "study_s_vs_t.json", "three-way": QA / "configs" / "study_s_t_c.json"}
 
 
@@ -1172,6 +1178,9 @@ def admin_walk(args):
         w.shoot("admin_empty")
         go("/sae_steering/create")
         w.shoot("create_default")
+        page.fill("#study-name", "December pilot")   # the mockup's state (create): the three-way study, named
+        w.shoot("create_three_way_named")
+        page.fill("#study-name", "")
         choices = page.eval_on_selector_all('input[name="study-design"]', "els => els.map(e => e.value)")
         metrics["design_choices"] = choices
         for value in choices:
@@ -1201,7 +1210,30 @@ def admin_walk(args):
                            k for k in set(settings) | set(expected) if settings.get(k) != expected.get(k)))
             return row
 
-        if not args.admin_form:  # the studies by the JSON endpoint, as the walkthrough makes them
+        if args.admin_mockup:  # the mockups' states: three studies, one unnamed and deactivated; the custom design
+            mock = [("three-way", "December pilot"), ("three-way", "Walkthrough test"), ("interface-study", "")]
+            for how, name in mock:
+                conf = json.loads(CONFIGS[how].read_text(encoding="utf-8"))
+                if name:
+                    conf["study_name"] = name
+                api.post("/create-user-study", data=json.dumps({"parent_plugin": "sae_steering", "config": conf}),
+                         headers={"Content-Type": "application/json", "X-CSRFToken": csrf_of(page)})
+                keep("mockup:%s" % (name or "unnamed"), newest_study())
+            api.post("/user-study-active", data=json.dumps({"user_study_id": newest_study()["id"], "active": False}),
+                     headers={"Content-Type": "application/json", "X-CSRFToken": csrf_of(page)})
+            go("/sae_steering/create")
+            page.check('input[name="study-design"][value="custom"]')
+            page.wait_for_timeout(300)
+            page.check("#q-mode-each")
+            page.click("#paste-questionnaire-2")
+            page.fill("#paste-text-2", PASTED_QUESTIONNAIRE)
+            with page.expect_response(lambda r: "/utils/upload" in r.url):
+                page.click("#paste-use-2")
+            page.wait_for_selector("#q-note-2")
+            stored = page.eval_on_selector("#q-select-2", "el => el.value")
+            UPLOADED.append(REPO / "server" / "cache" / "sae_steering" / "uploads" / stored)
+            w.shoot("create_custom_each_pasted")
+        elif not args.admin_form:  # the studies by the JSON endpoint, as the walkthrough makes them
             for how, path in CONFIGS.items():
                 conf = json.loads(path.read_text(encoding="utf-8"))
                 api.post("/create-user-study", data=json.dumps({"parent_plugin": "sae_steering", "config": conf}),
@@ -1220,6 +1252,10 @@ def admin_walk(args):
         metrics["shots"] = w.shots
         browser.close()
     root = (REPO / "server" / "cache" / "sae_steering").resolve()
+    for f in UPLOADED:  # the questionnaires this walk uploaded or pasted (only those)
+        f = Path(f).resolve()
+        if f.parent == root / "uploads" and f.is_file():
+            f.unlink()
     for row in created:  # the throwaway studies' questionnaire copies (the walkthrough makes its own when it joins)
         cache = (root / row["guid"]).resolve()
         if cache.parent == root and cache.is_dir():
@@ -1268,12 +1304,14 @@ def form_studies(page, go, w, newest_study, keep, choices):
         arrive(page)
         expected = dict(presets[value]["config"], prolific_code=code, **({"study_name": name} if name else {}))
         keep("form:" + value, newest_study(), expected)
+    three_way = json.loads(CONFIGS["three-way"].read_text(encoding="utf-8"))
     for n, controls in ((3, ("sliders", "text", "examples")), (2, ("sliders", "text"))):
         go("/sae_steering/create")
         page.check('input[name="study-design"][value="custom"]')
-        page.fill("#approach-count", str(n))
-        page.dispatch_event("#approach-count", "input")
         page.wait_for_timeout(300)
+        while page.locator("#approach-configs .appr").count() > n:   # remove the last approach (its x button)
+            page.click("#remove-approach-%d" % (page.locator("#approach-configs .appr").count() - 1))
+            page.wait_for_timeout(200)
         for i, control in enumerate(controls):
             page.check('input[name="control-%d"][value="%s"]' % (i, control))
             page.wait_for_timeout(100)
@@ -1286,6 +1324,43 @@ def form_studies(page, go, w, newest_study, keep, choices):
         modes = [m.get("steering_mode") for m in row["settings"].get("models") or []]
         record("custom study: one approach per control, as set in the form", "form:custom-%d" % n,
                modes == list(controls), str(modes))
+        if n == 3:  # untouched otherwise: the custom design starts from the three-way study, so it is that file
+            record("an untouched custom design stores the three-way config exactly (questionnaires: the same for every "
+                   "approach)", "form:custom-3", row["settings"] == three_way,
+                   "differs: %s" % sorted(k for k in set(row["settings"]) | set(three_way)
+                                          if row["settings"].get(k) != three_way.get(k)))
+    # "A different one for each approach": A the block questionnaire, B an old template, C a pasted one
+    go("/sae_steering/create")
+    page.check('input[name="study-design"][value="custom"]')
+    page.wait_for_timeout(300)
+    page.check("#q-mode-each")
+    page.wait_for_timeout(200)
+    page.select_option("#q-select-1", "sae_explicit_feedback_approach_questionnaire.html")
+    page.click("#paste-questionnaire-2")
+    page.fill("#paste-text-2", PASTED_QUESTIONNAIRE)
+    with page.expect_response(lambda r: "/utils/upload" in r.url):
+        page.click("#paste-use-2")
+    page.wait_for_selector("#q-note-2")
+    note = page.inner_text("#q-note-2")
+    record("a pasted questionnaire is counted as the upload's (kind, size, statements)", "form:custom-each",
+           note.startswith("pasted HTML") and "9 statements" in note, note)
+    w.shoot("create_custom_each_pasted")
+    with page.expect_navigation(url=lambda u: "/administration" in u, timeout=60000):
+        page.click("#create-study-submit")
+    arrive(page)
+    row = keep("form:custom-each", newest_study())
+    files = [m.get("phase_questionnaire_file") for m in row["settings"].get("models") or []]
+    pasted = files[2] if len(files) == 3 else ""
+    stored = REPO / "server" / "cache" / "sae_steering" / "uploads" / pasted
+    UPLOADED.append(stored)
+    record("each approach stores its own questionnaire (A block, B old template, C the pasted one)", "form:custom-each",
+           files[:2] == ["sae_interface_study_block_questionnaire.html", "sae_explicit_feedback_approach_questionnaire.html"]
+           and re.fullmatch(r"[A-Za-z0-9_-]{22}_pasted_questionnaire\.html", pasted or "") is not None, str(files))
+    record("the pasted questionnaire is stored with the uploads, word for word", "form:custom-each",
+           stored.is_file() and stored.read_text(encoding="utf-8") == PASTED_QUESTIONNAIRE, str(stored))
+    record("the end of the study keeps its default (rankings for three approaches)", "form:custom-each",
+           row["settings"].get("questionnaire_file") == "sae_interface_study_final_questionnaire_ranks.html",
+           str(row["settings"].get("questionnaire_file")))
 
 
 def rerender(args):
@@ -1335,8 +1410,11 @@ def main(argv=None):
     ap.add_argument("--order", default="s,c,t", help="the walk's block order as model ids ('' = the app's own)")
     ap.add_argument("--admin", action="store_true", help="shoot the researcher pages instead (see admin_walk)")
     ap.add_argument("--admin-form", action="store_true", help="with --admin: make the studies through the form")
+    ap.add_argument("--admin-mockup", action="store_true",
+                    help="the researcher pages in the mockups' states (three studies, one unnamed and deactivated; the "
+                         "custom design with a different questionnaire on one approach), for qa/compare_mockups.py")
     a = ap.parse_args(argv)
-    if a.admin or a.admin_form:
+    if a.admin or a.admin_form or a.admin_mockup:
         return admin_walk(a)
     if a.rerender:
         rerender(a)

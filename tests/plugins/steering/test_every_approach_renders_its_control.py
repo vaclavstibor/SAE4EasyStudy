@@ -141,6 +141,8 @@ FORM_PURE = (
             "clone", "approachLabel", "isTextControl", "designWords", "modelTemplates", "defaultControl", "nextId",
             "defaultFinalQuestionnaire", "minWindowMessage", "defaultForm", "resizeForm", "customStudyConfig",
             "withRecruitment", "presetStudyConfig", "approachesWithoutControl",
+            # the questionnaire switch of the custom design (2026-11-28): the same for every approach / one each
+            "questionnaireModeOf", "approachQuestionnaire", "removeApproach", "statementCount", "pastedQuestionnaireFile",
         )
     ]
 )
@@ -314,3 +316,62 @@ def test_the_create_forms_script_is_valid_javascript(tmp_path):
     path = tmp_path / "form.js"
     path.write_text("\n;\n".join(scripts), encoding="utf-8")
     subprocess.run(["node", "--check", str(path)], check=True, capture_output=True, timeout=30)
+
+
+# ---- the questionnaire switch of the custom design (2026-11-28) ---------------------------------------------------
+
+@needs_node
+def test_the_same_questionnaire_for_every_approach_is_the_default_and_stores_todays_settings():
+    """Both presets have one block questionnaire for every approach: the form opens on "The same for every approach"
+    and, untouched, sends each config exactly (no new settings key)."""
+    got = _run_form_js("""
+        const f3 = defaultForm(BASE), f2 = defaultForm(TWO);
+        console.log(JSON.stringify({modes: [f3.questionnaire_mode, f2.questionnaire_mode],
+            shared: f3.shared_questionnaire, three: customStudyConfig(BASE, f3, {}), two: customStudyConfig(TWO, f2, {})}))""")
+    assert got["modes"] == ["same", "same"] and got["shared"] == "sae_interface_study_block_questionnaire.html"
+    assert got["three"] == THREE_WAY
+    assert [m["phase_questionnaire_file"] for m in got["two"]["models"]] == [
+        m["phase_questionnaire_file"] for m in TWO_WAY["models"]]
+
+
+@needs_node
+def test_a_different_questionnaire_per_approach_lands_on_its_approach():
+    got = _run_form_js("""
+        const f = defaultForm(BASE);
+        f.questionnaire_mode = 'each';
+        f.approaches[1].questionnaire = 'sae_explicit_feedback_approach_questionnaire.html';
+        f.approaches[2].questionnaire = 'abc_pasted_questionnaire.html';
+        const each = customStudyConfig(BASE, f, {});
+        f.questionnaire_mode = 'same';            // back to one for all: the shared one, everywhere
+        const same = customStudyConfig(BASE, f, {});
+        const g = defaultForm(BASE);              // one shared choice reaches every approach
+        g.shared_questionnaire = 'sae_implicit_feedback_approach_questionnaire.html';
+        console.log(JSON.stringify([each, same, customStudyConfig(BASE, g, {})].map(c =>
+            [c.models.map(m => [m.id, m.phase_questionnaire_file]), c.questionnaire_file])))""")
+    each, same, shared = got
+    assert each[0] == [["s", "sae_interface_study_block_questionnaire.html"],
+                       ["t", "sae_explicit_feedback_approach_questionnaire.html"], ["c", "abc_pasted_questionnaire.html"]]
+    assert [f for _, f in same[0]] == ["sae_interface_study_block_questionnaire.html"] * 3
+    assert [f for _, f in shared[0]] == ["sae_implicit_feedback_approach_questionnaire.html"] * 3
+    assert each[1] == same[1] == shared[1] == THREE_WAY["questionnaire_file"]  # the end of the study is untouched
+
+
+@needs_node
+def test_removing_an_approach_keeps_the_others_and_the_defaults_follow_the_count():
+    got = _run_form_js("""
+        const f = removeApproach(defaultForm(BASE), 1, modelTemplates(BASE), {3: BASE, 2: TWO});
+        const c = customStudyConfig(BASE, f, {});
+        console.log(JSON.stringify([c.models.map(m => [m.id, m.steering_mode]), c.questionnaire_file, c.approach_count]))""")
+    assert [mode for _, mode in got[0]] == ["sliders", "examples"] and got[2] == 2
+    assert got[1] == TWO_WAY["questionnaire_file"]  # two approaches: the two-way comparison at the end
+
+
+@needs_node
+def test_a_pasted_questionnaire_becomes_a_file_and_is_counted_like_the_server_counts():
+    from server.plugins.steering.routes.admin import statement_count
+
+    block = (ROOT / "server/static/questionnairs/sae_interface_study_block_questionnaire.html").read_text(encoding="utf-8")
+    got = _run_form_js("console.log(JSON.stringify([statementCount(%s), pastedQuestionnaireFile('<p>x</p>')]))"
+                       % json.dumps(block))
+    assert got[0] == statement_count(block) == 13
+    assert got[1] == {"name": "pasted_questionnaire.html", "type": "text/html", "text": "<p>x</p>"}

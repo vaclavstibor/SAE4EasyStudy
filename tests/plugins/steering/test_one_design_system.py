@@ -21,14 +21,42 @@ PAGES = [
 ]
 
 
+RESEARCHER_PAGES = {
+    "plugins/steering/templates/sae_steering_create.html", "plugins/steering/templates/sae_steering_results.html",
+    "platform/web/templates/administration.html", "platform/web/templates/login.html",
+    "platform/web/templates/signup.html", "platform/web/templates/notify.html",
+}
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_every_page_links_the_one_stylesheet_last_in_its_head(page):
+    """study.css last on the participant pages; on the researcher pages study.css and then admin.css (their own rules,
+    2026-11-28), nothing after it."""
     src = (ROOT / page).read_text(encoding="utf-8")
     head = src[: src.index("</head>")]
     assert "study.css" in head
+    last = "admin.css" if page in RESEARCHER_PAGES else "study.css"
+    assert ("admin.css" in head) == (page in RESEARCHER_PAGES), page
+    if page in RESEARCHER_PAGES:
+        assert head.index("study.css") < head.index("admin.css")
     # nothing that styles the page comes after it
-    tail = head[head.index("study.css"):]
+    tail = head[head.index(last):]
     assert "<style" not in tail and 'rel="stylesheet"' not in tail.split("\n", 1)[1]
+
+
+def test_the_researcher_rules_live_in_admin_css_only():
+    """The participant pages' stylesheet holds no researcher rule; every admin.css rule is scoped to a researcher page
+    (body.r-page), so a researcher rule can never reach a participant page."""
+    admin = (ROOT / "static" / "admin.css").read_text(encoding="utf-8")
+    for marker in (".r-page", ".results-page", ".admin-shell", ".create-page", ".study-row", ".auth-page", ".hero-card"):
+        assert marker not in CSS, marker
+    body = re.sub(r"/\*.*?\*/", "", admin, flags=re.S)
+    body = re.sub(r"@media[^{]*\{", "", body)
+    for block in re.findall(r"([^{}]+)\{[^{}]*\}", body):
+        for selector in block.split(","):
+            selector = selector.strip()
+            if selector:
+                assert selector.startswith(("body.r-page", ".r-page", ".results-page")), selector
 
 
 def test_participant_pages_are_built_on_the_shared_header():
