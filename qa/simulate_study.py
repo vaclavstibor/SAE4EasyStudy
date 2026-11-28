@@ -6,7 +6,8 @@ qa/sim/ (never the study database), with a study config (default qa/configs/stud
 study: --config qa/configs/study_s_t_c.json):
 
 - PER_CHANNEL participants per channel (Prolific and direct), the order assigned by the app (all k! orders);
-- every condition steers as a participant would: S moves a slider, T types a request (one of them finds nothing),
+- every condition steers as a participant would: S moves a slider on screen (every slider screen is recorded for
+  the slider-pool check), T types a request (one of them finds nothing),
   C marks movies "more like this" / "less like this" (via /example-mark, then sends them with Get Recommendations);
   one round per block in every second participant changes nothing (the no-steering rule: the list must say so);
 - a known answer generator: two approaches: of the completers, exactly round(0.7 n) choose S on control (F3),
@@ -128,11 +129,19 @@ def patch_fakes():
             out.append({"movie_idx": mid, "movie_id": mid, "title": "Movie %d" % mid, "url": "", "metadata": []})
         return {"recommendations": out, "debug": {}}
 
+    # the registry's 668 ids; the stub's first screen = the first 16 the approach may offer (the study's slider pool
+    # when it sets one, study_config.slider_pool_of; without one: cluster_0 .. cluster_15)
+    from server.plugins.steering.study_config import slider_pool_of
+
     features = [{"id": "cluster_%d" % i, "label": "Concept %d" % i, "description": "", "movie_count": 10}
-                for i in range(16)]
+                for i in range(668)]
     clusters = {"cluster_map": {f["id"]: [i] for i, f in enumerate(features)},
                 "clusters": [{"cluster_id": f["id"], "label": f["label"], "neuron_ids": [i], "support": 10}
                              for i, f in enumerate(features)]}
+
+    def first_screen(selected_movies=None, conf=None, active_model_cfg=None, num_sliders=16):
+        pool = slider_pool_of(conf, active_model_cfg)
+        return [dict(f) for f in features if pool is None or f["id"] in pool][:num_sliders]
 
     class Text:
         def apply(self, data, conf=None, active_model=None):
@@ -149,7 +158,7 @@ def patch_fakes():
     for mod in (sc, ic):
         mod.generate_steered_recommendations_for_model = recs
         mod.generate_steered_recommendations = lambda *a, **kw: recs(*a, **kw)["recommendations"]
-    sc.select_slider_features = lambda **kw: list(features)
+    sc.select_slider_features = first_screen
     sc.load_semantic_clusters = lambda model_id=None: clusters
     ic.load_ml_dataset = lambda *a, **kw: Loader()
     ic.update_elsa_seed_with_likes = lambda *a, **kw: None
@@ -226,6 +235,17 @@ class Sim:
         self.app, self.guid, self.log = app, guid, log
         self.actions = {}
         self.person = None  # the current participant's own step counts (qa/estimate_session_time.py reads them)
+        # every slider screen of the slider blocks (the grid in the session) and every slider moved; the check
+        # compares them with the study's slider pool
+        self.sliders = {"screens": 0, "offered": set(), "moved": set()}
+
+    def slider_screen(self, client):
+        """The sliders on screen now (the session's grid), recorded as one screen."""
+        with client.session_transaction() as s:
+            shown = [str(f.get("id")) for f in s.get("current_features") or []]
+        self.sliders["screens"] += 1
+        self.sliders["offered"].update(shown)
+        return shown
 
     def count(self, what, n=1):
         self.actions[what] = self.actions.get(what, 0) + n
@@ -257,6 +277,8 @@ class Sim:
         self.count("goal")
         self.get(client, "/sae_steering/steering")
         self.count("steering-page")
+        sliders = model["steering_mode"] == "sliders"
+        shown = self.slider_screen(client) if sliders else []
         iterations = int(conf.get("num_iterations", 3))
         in_force = ""  # T: the request in force (the no-steering rule compares it round to round)
         for it in range(1, iterations + 1):
@@ -268,8 +290,10 @@ class Sim:
             changed = False
             if idle:
                 pass
-            elif model["steering_mode"] == "sliders":
-                adjustments = {"cluster_%d" % ((it + pos) % 16): 0.5}
+            elif sliders:
+                moved = shown[(it + pos) % len(shown)]  # on screen (the stub without a pool: cluster_0 .. 15)
+                adjustments = {moved: 0.5}
+                self.sliders["moved"].add(moved)
                 self.count("slider-steps")
                 changed = True
             elif model["steering_mode"] == "examples":
@@ -326,6 +350,8 @@ class Sim:
             if not changed and not answer.get("no_change_message"):
                 raise RuntimeError("a round without change got no message")
             self.count("adjust")
+            if sliders:
+                shown = self.slider_screen(client)  # the grid after the new list
             if p["dropout"] == "block1-iteration" and pos == 0 and it == 2:
                 return False
         self.post_json(client, "/sae_steering/approve-preferences", {"liked_movies": [], "final": True})
@@ -522,6 +548,8 @@ def main(argv=None):
         "shares": SHARES, "stage_of_dropout": STAGE_OF_DROPOUT, "n_finishers_planned": n_completers,
         "participants": [{**p, "result": by_key.get(p["key"])} for p in people],
         "actions": sim.actions, "errors": errors,
+        "sliders": {"screens": sim.sliders["screens"], "offered": sorted(sim.sliders["offered"]),
+                    "moved": sorted(sim.sliders["moved"])},
         "db_error": {"fired": fail_once["fired"], "outbox_backlog_before_replay": backlog_before, "replay": replay},
     }
     (out / "generator.json").write_text(json.dumps(generator, indent=1, default=str), encoding="utf-8")

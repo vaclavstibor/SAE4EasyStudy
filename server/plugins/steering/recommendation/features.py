@@ -3,11 +3,13 @@
 import numpy as np
 
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID
-from ..study_config import normalize_feature_selection_algorithm
+from ..study_config import normalize_feature_selection_algorithm, slider_pool_of
 from .semantic_registry import load_semantic_clusters
 
 
-def select_cluster_features(model_id: str = None, top_k: int = 21) -> list:
+def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None) -> list:
+    """``pool``: the cluster ids that may be offered (the study's slider pool), None = all; every rule below
+    applies unchanged to the pool's concepts."""
     import re as _re
 
     from .llm_labels import get_llm_labels
@@ -40,6 +42,8 @@ def select_cluster_features(model_id: str = None, top_k: int = 21) -> list:
 
     candidates = []
     for cluster in semantic_clusters["clusters"]:
+        if pool is not None and cluster["cluster_id"] not in pool:
+            continue
         label = cluster["label"]
         if not label:
             continue
@@ -103,15 +107,15 @@ def select_cluster_features(model_id: str = None, top_k: int = 21) -> list:
     return features
 
 
-def get_sae_features(top_k: int = 21, model_id: str = None) -> list:
+def get_sae_features(top_k: int = 21, model_id: str = None, pool=None) -> list:
     effective_model_id = model_id or DEFAULT_TOPK_SAE_MODEL_ID
-    features = select_cluster_features(model_id=effective_model_id, top_k=top_k)
+    features = select_cluster_features(model_id=effective_model_id, top_k=top_k, pool=pool)
     print(f"[get_sae_features] Selected {len(features)} cluster features")
     return features
 
 
 def personalized_features(
-    selected_movies: list, model_id: str = None, num_sliders: int = 21
+    selected_movies: list, model_id: str = None, num_sliders: int = 21, pool=None
 ) -> list:
     import re as _re
 
@@ -120,14 +124,14 @@ def personalized_features(
     from .sae_recommender import get_sae_recommender
 
     if not selected_movies:
-        return get_sae_features(top_k=num_sliders, model_id=model_id)
+        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool)
 
     effective_model_id = model_id or DEFAULT_TOPK_SAE_MODEL_ID
     recommender = get_sae_recommender(model_id=effective_model_id)
     recommender.load()
 
     if recommender.item_features is None or recommender.item_ids is None:
-        return get_sae_features(top_k=num_sliders, model_id=model_id)
+        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool)
 
     id_to_idx = {int(mid): i for i, mid in enumerate(recommender.item_ids)}
     activations = []
@@ -140,7 +144,7 @@ def personalized_features(
             activations.append(activation)
 
     if not activations:
-        return get_sae_features(top_k=num_sliders, model_id=model_id)
+        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool)
 
     mean_act = np.mean(activations, axis=0)
     print(f"[personalized_features] {len(activations)}/{len(selected_movies)} movies matched")
@@ -170,6 +174,8 @@ def personalized_features(
 
     candidates = []
     for cluster in semantic_clusters["clusters"]:
+        if pool is not None and cluster["cluster_id"] not in pool:
+            continue
         neuron_ids = cluster["neuron_ids"]
         cluster_score = float(np.mean([mean_act[n] for n in neuron_ids if n < len(mean_act)]))
         if cluster_score <= 0:
@@ -235,10 +241,12 @@ def select_slider_features(
         active_model_cfg.get("feature_selection_algorithm", conf.get("feature_selection_algorithm"))
     )
     active_sae_model_id = active_model_cfg.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+    pool = slider_pool_of(conf, active_model_cfg)
     if algorithm == "global_label_topk":
-        return get_sae_features(top_k=num_sliders, model_id=active_sae_model_id)
+        return get_sae_features(top_k=num_sliders, model_id=active_sae_model_id, pool=pool)
     return personalized_features(
         selected_movies=selected_movies,
         model_id=active_sae_model_id,
         num_sliders=num_sliders,
+        pool=pool,
     )

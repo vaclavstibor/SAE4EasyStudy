@@ -574,6 +574,15 @@ Crucially, `compute_updated_sliders` does **not** re-run `select_slider_features
 
 Likes during iterations therefore **change the slider pool only indirectly**, via the personalised candidate refresh. They do **not** trigger a re-call of `select_slider_features` with the elicitation algorithm. The participant's selection of `feature_selection_algorithm` is effectively a *seed* for the slider pool; subsequent iterations refine it incrementally.
 
+#### Slider pool (`slider_pool`)
+
+A study option (study level, default `"all"`) that limits which concepts an approach may offer as controls. `"not_mixed"` = only the concepts none of whose SAE units is marked mixed: 224 of 668, listed in `server/plugins/steering/slider_pools/not_mixed_TopKSAE-1024.json` (written by `bench-taste/k_slider_pool_export.py` in the thesis repository from `bench-taste/out/k_slider_pool.json`; the header holds the source's and the registry's sha256). The file lives outside `data/` because `data/` is gitignored and, in Docker, replaced by a volume (`server/docker-entrypoint.sh`); a missing or inconsistent file is an error, never a silent fall-back to every concept.
+
+- `study_config.slider_pool_of(conf, model)` returns the pool's ids for an approach whose page offers concept controls by hand (`sliders`, `toggles`, `both`) and `None` otherwise (`text`, `examples`, `none`: their read-only bars explain a step and may name any concept) or when the option is `"all"`.
+- Every place that offers a concept draws from it: the first screen (`features.select_slider_features` → `personalized_features` or `get_sae_features`, and their fall-backs), the later screens (`modalities/sliders.compute_updated_sliders`: the profile list, the global fill and the fall-back to shown concepts), the catalogue the page's concept search reads (`session_controller.build_steering_page_context` → `all_clusters_catalog` → `clientSideSearch`) and `GET /search-features`. The candidates are filtered before the word rule, the near-duplicate filter and the top-k cuts, so every rule applies unchanged to the pool's concepts; if fewer than `num_sliders` pass, fewer are shown.
+- `POST /adjust-features` refuses a request that moves a concept outside the pool (or a unit by its raw id) before any session state changes (`iteration_controller._outside_slider_pool`; answer `status: "error"`, nothing logged, no list). Hybrid approaches are exempt, because their text may set any concept.
+- With `"all"` the selection is byte-identical to the code before the option (`tests/plugins/steering/test_slider_pool.py` holds goldens taken from that code). The normalised value is part of every session's `config_snapshot` (`sae_study_run`, also in the anonymised export).
+
 ### 6.3 Reset (FR-12)
 
 Reset is a **dedicated** endpoint at `POST /sae_steering/reset` (no longer smuggled in `/adjust-features`). It:

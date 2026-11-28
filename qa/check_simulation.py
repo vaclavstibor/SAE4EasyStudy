@@ -16,7 +16,9 @@ Criteria:
  7. every Prolific finisher was redirected with the study's completion code; every direct finisher saw their code;
  8. (three approaches) every completer's rankings are in the export, mapped back to s, t, c exactly as generated.
 Criterion 5 also checks the no-steering rule (a round without change: the list says so), the R11 field
-(replaced_share against list_without_step) and condition C's events.
+(replaced_share against list_without_step), condition C's events and the slider pool (5h: every slider shown and
+every slider moved is in the study's pool when the config sets slider_pool = "not_mixed"; every session records
+the option in its config snapshot).
 """
 
 from __future__ import annotations
@@ -108,6 +110,27 @@ def check_threeway_analysis(g, people, files, started, load):
           not diff and len(rows3) == len(finishers), "n = %d; differences %s" % (len(rows3), dict(list(diff.items())[:4])))
     print("INFO  valid participants in the primary population: %d (the time rule excludes simulated participants: "
           "they finish in seconds)" % counts["valid"])
+
+
+def check_slider_pool(g, files, events, adjust):
+    """5h: the sliders the simulated participants saw (every screen of every slider block, from the session) and
+    moved (the logged feature-adjustment requests) against the study's slider pool; the option in every session."""
+    conf = json.loads((REPO / g["config"]).read_text(encoding="utf-8"))
+    pool_name = str(conf.get("slider_pool") or "all").strip().lower()
+    pool_file = REPO / "server/plugins/steering/slider_pools/not_mixed_TopKSAE-1024.json"
+    pool = set(json.loads(pool_file.read_text(encoding="utf-8"))["cluster_ids"])
+    snapshots = Counter(json.loads(r["config_snapshot"]).get("slider_pool") for r in rows(files["sae_study_run.csv"]))
+    sl = g.get("sliders") or {}
+    offered = set(sl.get("offered") or [])
+    moved = {str(k) for x in adjust for k, v in (x.get("raw_cluster_adjustments") or {}).items() if abs(float(v)) > 0.001}
+    ok = sl.get("screens", 0) > 0 and offered and moved and set(snapshots) == {pool_name}
+    if pool_name == "not_mixed":
+        ok = ok and offered <= pool and moved <= pool and set(sl.get("moved") or []) <= pool
+    check("5h slider pool %r: every slider shown and moved is in the pool (when it is not_mixed); every session "
+          "records the option" % pool_name, bool(ok),
+          "%d slider screens, %d distinct sliders shown, %d moved; outside the not_mixed pool of %d: shown %d, moved "
+          "%d; sessions by slider_pool %s" % (sl.get("screens", 0), len(offered), len(moved), len(pool),
+                                              len(offered - pool), len(moved - pool), dict(snapshots)))
 
 
 def main(argv=None):
@@ -255,6 +278,7 @@ def main(argv=None):
     check("5g R11: replaced_share on every list after a request (0.0 after a round without change), equal to the "
           "share of the list not in list_without_step", not r11_bad and n_r11 == acts["adjust"],
           "%d lists carry it, %d requests; inconsistent %s" % (n_r11, acts["adjust"], r11_bad[:5]))
+    check_slider_pool(g, files, events, adjust)
     if "c" in model_ids:
         steps = [json.loads(e["payload"]) for e in events if e["type"] == "example-steering-applied"]
         marked = sum(len(x.get("more_movie_ids") or []) + len(x.get("less_movie_ids") or []) for x in steps)

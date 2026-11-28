@@ -32,6 +32,7 @@ from ...study_config import (
     normalize_study_config,
     selection_signal_weight_of,
     selections_feed_recommendations,
+    slider_pool_of,
 )
 
 
@@ -412,8 +413,11 @@ def search_features():
         return jsonify([])
 
     current_feature_ids = {feature["id"] for feature in session.get("current_features", [])}
+    slider_pool = slider_pool_of(conf, get_active_model_config(conf))
     results = []
     for cluster in semantic_clusters["clusters"]:
+        if slider_pool is not None and cluster["cluster_id"] not in slider_pool:
+            continue
         label = cluster["label"]
         if query in label.lower():
             label_lower = label.lower()

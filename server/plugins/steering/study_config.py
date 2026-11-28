@@ -16,6 +16,7 @@ from .constants import (
     DEFAULT_RERANKING_STRATEGY,
     DEFAULT_SELECTION_SIGNAL_WEIGHT,
     DEFAULT_SELECTION_SIGNAL_WEIGHT_WITH_FEATURE_CONTROLS,
+    DEFAULT_SLIDER_POOL,
     DEFAULT_STEERING_MODE,
     DEFAULT_TEXT_BRIDGE,
     DEFAULT_TEXT_CENTROID,
@@ -24,6 +25,7 @@ from .constants import (
     SUPPORTED_DATASET_VARIANTS,
     SUPPORTED_FEATURE_SELECTION_ALGORITHMS,
     SUPPORTED_RERANKING_STRATEGIES,
+    SUPPORTED_SLIDER_POOLS,
     SUPPORTED_STEERING_MODES,
     SUPPORTED_TEXT_COMPOSITION_MODES,
     EXAMPLE_STEP_ACTS,
@@ -117,6 +119,31 @@ def normalize_feature_selection_algorithm(algorithm: str) -> str:
     if algorithm in SUPPORTED_FEATURE_SELECTION_ALGORITHMS:
         return algorithm
     return DEFAULT_FEATURE_SELECTION_ALGORITHM
+
+
+def normalize_slider_pool(pool) -> str:
+    pool = str(pool or DEFAULT_SLIDER_POOL).strip().lower()
+    if pool in SUPPORTED_SLIDER_POOLS:
+        return pool
+    return DEFAULT_SLIDER_POOL
+
+
+#: The steering modes whose page offers concept controls by hand (the slider or toggle grid and the concept search).
+SLIDER_OFFERING_MODES = (Modalities.SLIDERS, Modalities.TOGGLES, Modalities.HYBRID)
+
+
+def slider_pool_of(conf, model):
+    """The cluster ids this approach may offer as concept sliders (study option ``slider_pool``), or None = every
+    concept: the default "all", and every approach that offers no concept by hand (text, examples, none; their
+    read-only bars explain a step and may name any concept)."""
+    pool = normalize_slider_pool((conf or {}).get("slider_pool"))
+    if pool == DEFAULT_SLIDER_POOL:
+        return None
+    if normalize_steering_mode((model or {}).get("steering_mode")) not in SLIDER_OFFERING_MODES:
+        return None
+    from .recommendation.semantic_registry import load_slider_pool
+
+    return load_slider_pool(pool, (model or {}).get("sae") or DEFAULT_TOPK_SAE_MODEL_ID)
 
 
 def normalize_text_composition_mode(mode) -> str:
@@ -352,6 +379,7 @@ def normalize_study_config(conf):
     conf["feature_selection_algorithm"] = normalize_feature_selection_algorithm(
         conf.get("feature_selection_algorithm")
     )
+    conf["slider_pool"] = normalize_slider_pool(conf.get("slider_pool"))
     raw_text_cfg = conf.get("text_steering") if isinstance(conf.get("text_steering"), dict) else {}
     conf["text_steering"] = {
         "composition_mode": normalize_text_composition_mode(

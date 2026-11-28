@@ -7,6 +7,7 @@ import re
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, FUZZY_LABEL_JACCARD_THRESHOLD
 
 SEMANTIC_CLUSTERS_CACHE = {}
+SLIDER_POOL_CACHE = {}
 
 
 def normalize_label(label: str) -> str:
@@ -50,6 +51,34 @@ def expand_feature_adjustments(raw_adjustments: dict, cluster_map: dict = None) 
         else:
             feature_adjustments[key] = feature_adjustments.get(key, 0.0) + delta
     return feature_adjustments
+
+
+def slider_pool_path(pool: str, model_id: str = None) -> str:
+    """slider_pools/<pool>_<model>.json: tracked in git, unlike data/ (gitignored; replaced by a volume in Docker)."""
+    resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
+    return os.path.join(os.path.dirname(__file__), "..", "slider_pools", f"{pool}_{resolved}.json")
+
+
+def load_slider_pool(pool: str, model_id: str = None) -> frozenset:
+    """The cluster ids of a slider pool (study option ``slider_pool``). Fails loudly when the file is missing or
+    inconsistent: a study that asks for a pool must never fall back to every concept."""
+    resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
+    key = (pool, resolved)
+    if key in SLIDER_POOL_CACHE:
+        return SLIDER_POOL_CACHE[key]
+    path = slider_pool_path(pool, resolved)
+    if not os.path.exists(path):
+        raise RuntimeError(f"Slider pool not found: {path} (bench-taste/k_slider_pool_export.py writes it).")
+    with open(path, "r", encoding="utf-8") as f:
+        raw = json.load(f)
+    ids = [str(cid) for cid in raw.get("cluster_ids", [])]
+    consistent = len(set(ids)) == len(ids) == raw.get("count")
+    if raw.get("pool") != pool or raw.get("model_id") != resolved or not consistent or not ids:
+        raise RuntimeError(f"Slider pool {path} does not match its header (pool, model_id, count).")
+    result = frozenset(ids)
+    SLIDER_POOL_CACHE[key] = result
+    print(f"[clusters] Slider pool {pool}: {len(result)} concepts from {path}")
+    return result
 
 
 def load_semantic_clusters(model_id: str = None) -> dict:

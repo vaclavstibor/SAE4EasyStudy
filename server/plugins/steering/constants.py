@@ -45,6 +45,12 @@ SUPPORTED_FEATURE_SELECTION_ALGORITHMS = {
     "global_label_topk",
 }
 
+#: Which concepts an approach with concept sliders may offer (study option ``slider_pool``): "all" = every concept
+#: of the registry (the default); "not_mixed" = only the concepts none of whose SAE units is marked mixed, listed in
+#: slider_pools/not_mixed_<sae>.json (224 of 668 for TopKSAE-1024; the author's decision of 2026-11-28).
+DEFAULT_SLIDER_POOL = "all"
+SUPPORTED_SLIDER_POOLS = {"all", "not_mixed"}
+
 FUZZY_LABEL_JACCARD_THRESHOLD = 0.65
 PROLIFIC_BASE_URL = "https://app.prolific.com/submissions/complete"
 

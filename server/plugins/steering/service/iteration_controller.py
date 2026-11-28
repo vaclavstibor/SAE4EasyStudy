@@ -37,6 +37,7 @@ from ..study_config import (
     normalize_study_config,
     selection_signal_weight_of,
     selections_feed_recommendations,
+    slider_pool_of,
 )
 from . import audit, example_marks, steering_state
 from .engine import update_elsa_seed_with_likes
@@ -51,6 +52,24 @@ def preference_confirmation_error():
         "recommendations_a": [],
         "recommendations_b": [],
     }
+
+
+def slider_pool_error(cluster_ids):
+    return {
+        "status": "error",
+        "message": "Not offered in this study: %s." % ", ".join(cluster_ids),
+        "recommendations": [],
+        "recommendations_a": [],
+        "recommendations_b": [],
+    }
+
+
+def _outside_slider_pool(raw_adjustments: dict, pool) -> list:
+    """The keys of a request that would move a concept outside the study's slider pool (sorted)."""
+    return sorted(
+        str(key) for key, value in (raw_adjustments or {}).items()
+        if abs(float(value)) > 0.001 and str(key) not in pool
+    )
 
 
 def _text_query_for_vector() -> str:
@@ -218,6 +237,16 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
 
     if not preferences_approved:
         return preference_confirmation_error()
+
+    # The study's slider pool: a concept outside it cannot be moved (nor a unit by its raw id). Checked before any
+    # state changes, so a refused request leaves the session as it was; the audit's registry check comes too late
+    # for that (the cumulative values are already stored). Hybrid is exempt: its text may set any concept.
+    slider_pool = slider_pool_of(conf, active_model_cfg)
+    if slider_pool is not None and normalize_steering_mode(steering_mode_for_iteration) != Modalities.HYBRID:
+        outside = _outside_slider_pool(raw_adjustments, slider_pool)
+        if outside:
+            print(f"[adjust-features] refused: {outside} not in the slider pool")
+            return slider_pool_error(outside)
 
     shown_map = get_approach_id_map("last_shown_movies_per_phase")
     # the list on screen when the request was made: condition C's marks may only name these movies
@@ -608,6 +637,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             model_id=active_sae_id,
             num_sliders=conf.get("num_sliders", 16),
             phase_idx=active_phase_for_profile,
+            pool=slider_pool,
         )
         if updated_features and updated_features != session.get("current_features", []):
             session["current_features"] = updated_features

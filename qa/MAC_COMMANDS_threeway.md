@@ -1,5 +1,9 @@
 # Three-way study (S, T, C): commands for the author's Mac (2026-11-26)
 
+Since 2026-11-28 the three-way config sets `"slider_pool": "not_mixed"` (S offers only the 224 clear sliders): run
+`qa/MAC_COMMANDS_pool.md` as well. The simulation check has one criterion more (5h, the slider pool), so the
+expected lines below are now 21 of 21 (two-way) and 22 of 22 (three-way).
+
 Branch `study-2026`, run from `SAE4EasyStudy/`. Logs go to `qa/*.log` (gitignored, readable from the container),
 the simulations to `qa/sim/` and `qa/sim3/` (gitignored: separate test databases, exports, ID maps), screenshots to
 `qa/screenshots/`. Nothing here touches a study database. Send me the logs and the screenshot folders.
@@ -42,8 +46,8 @@ STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B ./server/.venv39/bin/python qa/s
 ./server/.venv39/bin/python qa/estimate_session_time.py qa/sim qa/sim3 2>&1 | tee qa/session_time.log
 ```
 
-Expected last lines: `SIMULATION CHECK: PASS (20 of 20 criteria passed)` (two-way) and
-`SIMULATION CHECK: PASS (21 of 21 criteria passed)` (three-way). The three-way check also runs the analysis
+Expected last lines: `SIMULATION CHECK: PASS (21 of 21 criteria passed)` (two-way) and
+`SIMULATION CHECK: PASS (22 of 22 criteria passed)` (three-way; both with 5h since 11-28). The three-way check also runs the analysis
 agent's loader (`study/analysis/threeway.py`) on the export; if that file changed since 11-26 and criterion 6 fails,
 send the log (it is then a naming question between app and analysis, see `study/analysis/FIELDS_threeway.md`).
 `qa/session_time.log`: in the container the three-way session came out at about 29 min (band 22-38), the two-way

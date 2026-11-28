@@ -83,6 +83,7 @@
     "reset"
   ],
   "feature_selection_algorithm": "personalized_grouped_topk",
+  "slider_pool": "not_mixed",
   "selection_signal_weight": 0,
   "require_goal": true,
   "time_estimate": "about 30 to 35 minutes",
