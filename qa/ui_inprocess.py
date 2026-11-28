@@ -1,0 +1,760 @@
+#!/usr/bin/env python3
+"""Screenshots of every participant page in a real headless Chromium, with NO server (UI review 2026-11-28).
+
+The Flask app runs in-process. Playwright's Chromium is driven over its pipe (nothing listens on a port) and a
+request interceptor answers every request for the fake origin http://app.local/ by calling the app through
+Flask's test client (pages, static files, form posts, redirects, the page's fetch calls). Cookies live in the
+test client's jar; the browser never sees them. Everything else (the CDN scripts and styles the templates load)
+goes to the network as usual.
+
+The recommender is stubbed as in qa/simulate_study.py --fake-recommender (no torch), then made closer to the
+real app so the pages can be judged:
+- the real MovieLens catalogue (titles, genres, plots, local posters from server/static/datasets/.../img);
+- recommendations: 20 popular movies with a poster, never repeated within a run (the real app never repeats
+  a movie in a block either); they do NOT follow the steering (the real ones do);
+- S: the first slider screen = the 16 global top concepts of the study's slider pool (real labels and
+  descriptions; the real app picks 16 personalised ones), and the screen does not change between rounds;
+- T: the read-only bars show real concept labels picked by word overlap with the request (a stand-in for the
+  text bridge); a request without content words ("please") finds nothing, as in the simulator;
+- C: the real click-step numerics on random vectors with real concept labels (the bars do not match the movies).
+
+Writes NN_<step>_<width>.png and NN_<step>.html (the DOM at that moment) into --out, plus metrics.json
+(geometry, tab order, contrast, console errors). --rerender DIR re-renders saved HTML files with the current
+CSS (JavaScript off), for fast CSS loops in a later phase.
+
+    python qa/ui_inprocess.py --out qa/screenshots/2026-11-28
+    python qa/ui_inprocess.py --rerender qa/screenshots/2026-11-28 --out /tmp/rerender
+
+Environment (the container, no torch): a uv venv with playwright==1.65.2 (it ships Chromium 1255, already in
+~/.cache/ms-playwright) and the light app dependencies (flask, flask-sqlalchemy, flask-login, flask-session,
+flask-wtf, cachelib, cachetools, is-safe-url, sqlalchemy, polars, beautifulsoup4, pandas, scipy, cinemagoer,
+pillow, requests, scikit-learn, numpy). Run it from a scratch folder (cinemagoer leaves a cinemagoer.db in the
+working directory). The test databases go to --work; the study's questionnaire copy under server/cache/sae_steering/
+<guid> is removed at the end.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import re
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+from urllib.parse import urlparse
+
+REPO = Path(__file__).resolve().parents[1]
+QA = REPO / "qa"
+ORIGIN = "http://app.local"
+CONFIG = QA / "configs" / "study_s_t_c.json"
+HEIGHTS = {1440: 900, 1280: 800, 768: 1024, 1920: 1080, 375: 812}
+WIDE = (1440, 1280)
+NARROW = 768
+GOAL = "Something light and funny for a Friday evening, but not childish"
+TEXT_REQUEST = "less violence, more feel-good comedy"
+TEXT_NOTHING = "please"
+
+METRICS_JS = r"""() => {
+  const box = sel => { const e = document.querySelector(sel); if (!e) return null;
+    const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+    return {x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.width),
+            h: Math.round(r.height), position: cs.position, display: cs.display}; };
+  const cards = Array.from(document.querySelectorAll('.recommendations-scroll .rec-card, .movie-card'));
+  const tops = cards.map(c => Math.round(c.getBoundingClientRect().top + scrollY));
+  const firstTop = tops.length ? Math.min(...tops) : null;
+  const perRow = tops.filter(t => Math.abs(t - firstTop) < 4).length;
+  const sel = ['.page-header', '.steering-layout', '.recommendations-section', '.control-column', '#approval-card',
+    '#approve-preferences-btn', '#steering-panel', '.steering-instructions', '#sliders-container', '#text-input',
+    '#parse-text-btn', '#detected-tags-container', '#example-steering', '#example-bars', '#feature-search-input',
+    '#control-bar', '#apply-btn', '#activity-history-panel', '#no-change-note', '#goal-reminder',
+    '.recommendations-scroll', '#questionnaireForm', '#questionnaireSubmit', '#startStudyButton',
+    'button[name=finish_elicitation]', '#goal', '#goalSubmit'];
+  const boxes = {}; sel.forEach(s => { const b = box(s); if (b) boxes[s] = b; });
+  const card = cards.length ? cards[0].getBoundingClientRect() : null;
+  return {url: location.pathname, docHeight: document.documentElement.scrollHeight, viewport: [innerWidth, innerHeight],
+          cards: cards.length, cardsPerRow: perRow, cardSize: card ? [Math.round(card.width), Math.round(card.height)] : null,
+          boxes};
+}"""
+
+TAB_ORDER_JS = r"""() => { const e = document.activeElement; if (!e) return null;
+  const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+  return {tag: e.tagName.toLowerCase(), id: e.id || null, cls: (e.className || '').toString().slice(0, 60),
+          text: (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().slice(0, 50),
+          outline: cs.outlineStyle + ' ' + cs.outlineWidth + ' ' + cs.outlineColor, boxShadow: cs.boxShadow.slice(0, 80),
+          y: Math.round(r.top + scrollY)}; }"""
+
+CONTRAST_JS = r"""(selectors) => {
+  const parse = c => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null;
+    const p = m[1].split(',').map(s => parseFloat(s)); return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1}; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+  const bgOf = el => { let e = el; while (e) { const c = parse(getComputedStyle(e).backgroundColor);
+      if (c && c.a > 0.5) return c; e = e.parentElement; } return {r: 255, g: 255, b: 255, a: 1}; };
+  const out = {};
+  selectors.forEach(s => { const el = document.querySelector(s); if (!el) return;
+    const cs = getComputedStyle(el); const fg = parse(cs.color); const bg = bgOf(el); if (!fg) return;
+    const a = lum(fg), b = lum(bg); const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    out[s] = {ratio: Math.round(ratio * 100) / 100, color: cs.color, bg: `rgb(${bg.r}, ${bg.g}, ${bg.b})`,
+              size: cs.fontSize, weight: cs.fontWeight, text: (el.innerText || '').trim().slice(0, 40)}; });
+  return out; }"""
+
+CONTRAST_SELECTORS = [
+    "body", ".page-header h1", ".iteration-badge", ".goal-reminder", ".model-header", ".approval-title",
+    ".approval-copy", "#approve-preferences-btn", ".steering-header h3", ".steering-instructions", ".slider-label",
+    ".slider-description-snippet", ".slider-value", ".slider-local-impact", ".text-steering-label",
+    ".text-steering-hint", ".text-steering-example", "#text-input-counter", "#parse-text-btn", ".text-bridge-label",
+    "#example-marks-count", ".mark-btn", ".mark-btn.active", "#undo-btn", "#reset-all-btn", "#apply-btn",
+    ".activity-label", ".rec-card .rec-title", ".rec-card .movie-title", ".genre-pill", "#feature-search-status",
+    ".no-change-note", ".text-requests-note", "#feature-search-btn", ".lock-msg-btn",
+]
+
+
+# ---- the app, in-process, with the stubbed recommender made realistic ---------------------------------
+
+def build_app(work: Path, config_path: Path):
+    os.environ["DATABASE_URL"] = "sqlite:///%s" % (work / "ui.sqlite")
+    os.environ["SESSION_DATABASE_URL"] = "sqlite:///%s" % (work / "ui_sessions.sqlite")
+    os.environ["EVENT_OUTBOX_PATH"] = str(work / "outbox" / "events.jsonl")
+    os.environ.setdefault("APP_SECRET_KEY", "ui-inprocess")
+    os.environ["BACKUP_INTERVAL_MINUTES"] = "0"
+    (work / "outbox").mkdir(parents=True, exist_ok=True)
+    sys.path.insert(0, str(REPO))
+    sys.path.insert(0, str(QA))
+    import simulate_study as sim
+
+    sim.install_fakes()
+    from server.platform.app import create_app
+    from server.plugins.steering.recommendation import semantic_registry
+    from server.plugins.utils import data_loading
+
+    real_load = data_loading.load_ml_dataset
+    real_clusters = semantic_registry.load_semantic_clusters
+    app = create_app()
+    sim.patch_fakes()
+    realistic(app, real_load, real_clusters)
+    return app
+
+
+def realistic(app, real_load, real_clusters):
+    import numpy as np
+
+    from server.plugins.steering.modalities import examples
+    from server.plugins.steering.modalities.base import SteeringResult
+    from server.plugins.steering.recommendation import example_step, text_bridge
+    from server.plugins.steering.recommendation.features import get_sae_features
+    from server.plugins.steering.routes.steering import actions
+    from server.plugins.steering.service import audit
+    from server.plugins.steering.service import iteration_controller as ic
+    from server.plugins.steering.service import session_controller as sc
+    from server.plugins.steering.study_config import slider_pool_of
+
+    loader = real_load("ml-32m-filtered")
+    img_dir = REPO / "server" / "static" / "datasets" / "ml-32m-filtered" / "img"
+    loader.img_dir_path = str(img_dir)
+    load = lambda *a, **kw: loader  # noqa: E731
+    # the elicitation imports the loader under a second module name ("data_loading" on sys.path): one loader for all
+    import server.plugins.utils.preference_elicitation  # noqa: F401
+    for mod in list(sys.modules.values()):
+        if getattr(mod, "load_ml_dataset", None) is not None and mod.__name__ != __name__:
+            mod.load_ml_dataset = load
+    audit.load_ml_dataset = load
+    ic.load_ml_dataset = load
+    sc.load_semantic_clusters = real_clusters
+
+    # popular movies with a poster, in a fixed shuffled order; each list takes the next 20 (never repeats)
+    counts = loader.ratings_df.groupby("movieId").size().sort_values(ascending=False)
+    with_img = {int(p.stem) for p in img_dir.glob("*.jpg") if p.stem.isdigit()}
+    popular = [int(m) for m in counts.index if int(m) in with_img][:2500]
+    random.Random(7).shuffle(popular)
+    cursor = {"i": 0}
+
+    def recs(loader_=None, selected_movies=(), feature_adjustments=None, model_config=None, k=20, **kw):
+        taken = {int(m) for m in selected_movies or ()}
+        out = []
+        while len(out) < k:
+            mid = popular[cursor["i"] % len(popular)]
+            cursor["i"] += 1
+            if mid in taken:
+                continue
+            taken.add(mid)
+            row = loader.movies_df_indexed.loc[mid]
+            idx = loader.movie_id_to_index[mid]
+            genres = [g for g in str(row.genres).split("|") if g != "(no genres listed)"]
+            out.append({"title": row.title, "movie_idx": mid, "movie_id": mid, "score": 0.5,
+                        "metadata": " | ".join(genres), "matched_features": {},
+                        "model": (model_config or {}).get("id", "unknown"), "url": loader.get_image(idx),
+                        "overview": loader.get_plot(idx)})
+        return {"recommendations": out, "debug": {}}
+
+    for mod in (sc, ic):
+        mod.generate_steered_recommendations_for_model = recs
+        mod.generate_steered_recommendations = lambda *a, **kw: recs(*a, **kw)["recommendations"]
+
+    def first_screen(selected_movies=None, conf=None, active_model_cfg=None, num_sliders=16):
+        pool = slider_pool_of(conf, active_model_cfg)
+        return get_sae_features(top_k=num_sliders, model_id=(active_model_cfg or {}).get("sae"), pool=pool)
+
+    sc.select_slider_features = first_screen
+
+    clusters = real_clusters()["clusters"]
+    stop = set("a an the of and or for with more less no not fewer without please some bit very much movies movie "
+               "films film like want lot".split())
+
+    def words(text):
+        return [w for w in re.findall(r"[a-z]+", str(text).lower()) if w not in stop and len(w) > 2]
+
+    class Text:  # a stand-in for the text bridge: real labels, picked by word overlap with each clause
+        def apply(self, data, conf=None, active_model=None):
+            query = str(data.get("query", ""))
+            shown = {}
+            matched = 0
+            for clause in re.split(r",|;|\bbut\b|\band\b", query.lower()):
+                ws = words(clause)
+                if not ws:
+                    continue
+                matched += 1
+                sign = -1.0 if re.search(r"\b(less|no|fewer|without|not|avoid)\b", clause) else 1.0
+                scored = []
+                for c in clusters:
+                    hay = " ".join(words(c.get("label", "") + " " + c.get("description", "")))
+                    score = sum(2 if w in c.get("label", "").lower() else 1 for w in ws if w[:5] in hay)
+                    if score:
+                        scored.append((score, c["label"]))
+                scored.sort(key=lambda t: -t[0])
+                for rank, (_, label) in enumerate(scored[:3]):
+                    shown[label] = shown.get(label, 0.0) + sign * (1.0, 0.55, 0.3)[rank]
+            top = sorted(shown.items(), key=lambda kv: -abs(kv[1]))[:5]
+            meta = {"matched": matched if top else 0, "segments": [], "method": "text-bridge",
+                    "text_evidence": "text-bridge", "display_only": True, "display_adjustments": {},
+                    "text_bridge_shown": [{"label": lab, "coef": round(v, 3), "atom_id": lab} for lab, v in top],
+                    "text_bridge": {"form": "kernel", "fake": True}}
+            return SteeringResult(features=[], adjustments={}, metadata=meta)
+
+    actions.get_modality_strategy = lambda name: Text()
+
+    ids = [int(m) for m in loader.movies_df_indexed.index]
+    rng = np.random.default_rng(11)
+    items = rng.normal(size=(len(ids), 16))
+    items /= np.linalg.norm(items, axis=1, keepdims=True)
+    labels = [c["label"] for c in clusters if c.get("label")][:400]
+    atoms = rng.normal(size=(len(labels), 16))
+    art = types.SimpleNamespace(atoms=atoms / np.linalg.norm(atoms, axis=1, keepdims=True), atom_kind="decoder",
+                                atom_ids=np.array(["unit_%d" % j for j in range(len(labels))]),
+                                atom_labels=np.array(labels))
+    index_of = {m: i for i, m in enumerate(ids)}
+    centre = items.mean(axis=0)
+
+    def click_step(rounds, conf=None, active_model=None):
+        out = example_step.block_step(rounds, items, index_of, centre, art, active_model.get("example_step") or {},
+                                      0.264525)
+        out.update(shown=text_bridge.top_shown(out["code"], 5), atom_kind="fake-decoder", beta=2.15)
+        return out
+
+    examples.compute_example_step = click_step
+
+
+def create_study(app, config_path: Path):
+    from server.platform.persistence.base_models import User, UserStudy
+    from server.platform.persistence.db import db
+
+    conf = json.loads(config_path.read_text(encoding="utf-8"))
+    app.config["WTF_CSRF_ENABLED"] = False
+    with app.app_context():
+        db.create_all()
+        db.session.add(User(email="ui-admin@example.org", password="x", authenticated=True, admin=True))
+        db.session.commit()
+        admin = app.test_client()
+        with admin.session_transaction() as s:
+            s["_user_id"] = "ui-admin@example.org"
+            s["_fresh"] = True
+        r = admin.post("/create-user-study", data=json.dumps({"parent_plugin": "sae_steering", "config": conf}),
+                       content_type="application/json")
+        study = UserStudy.query.order_by(UserStudy.id.desc()).first()
+        if study is None:
+            raise SystemExit("create-user-study failed: %s %s" % (r.status_code, r.get_data(as_text=True)[:300]))
+        study.initialized, study.active = True, True
+        db.session.commit()
+        guid = study.guid
+    app.config["WTF_CSRF_ENABLED"] = True  # the participant's pages post their real CSRF tokens
+    return guid, conf
+
+
+class InProcess:
+    """page.route handler: http://app.local/... -> the Flask app via one test client (its own cookie jar)."""
+
+    def __init__(self, app, log):
+        self.client = app.test_client()
+        self.log = log
+        self.count = 0
+
+    def __call__(self, route):
+        req = route.request
+        url = urlparse(req.url)
+        headers = {k: v for k, v in req.headers.items()
+                   if k.lower() not in ("cookie", "host", "content-length", "accept-encoding")}
+        body = req.post_data_buffer
+        try:
+            resp = self.client.open(url.path, method=req.method, query_string=url.query, headers=headers,
+                                    data=body, base_url=ORIGIN, follow_redirects=False)
+            hops = 0
+            # Chromium does not route the target of a fulfilled 3xx: a fetch follows it here; a page navigation
+            # gets a one-line page that replaces itself with the target (the address bar ends on the target)
+            while 300 <= resp.status_code < 400 and resp.headers.get("Location") and hops < 8:
+                target = resp.headers["Location"].replace("http://localhost", ORIGIN)
+                resp.close()
+                if req.resource_type == "document":
+                    self.count += 1
+                    route.fulfill(status=200, headers={"content-type": "text/html; charset=utf-8"},
+                                  body="<!doctype html><meta charset='utf-8'><script>location.replace(%s)</script>"
+                                  % json.dumps(target))
+                    return
+                t = urlparse(target)
+                resp = self.client.open(t.path, method="GET", query_string=t.query, base_url=ORIGIN,
+                                        follow_redirects=False)
+                hops += 1
+            data = resp.get_data()
+            out = {}
+            for k, v in resp.headers.items():
+                if k.lower() in ("set-cookie", "content-length", "transfer-encoding"):
+                    continue
+                out[k] = v
+            status = resp.status_code
+            resp.close()
+        except Exception as exc:  # an app error becomes a 599 the log shows
+            self.log.append({"url": req.url, "error": "%s: %s" % (type(exc).__name__, exc)})
+            data, out, status = str(exc).encode(), {"content-type": "text/plain"}, 599
+        self.count += 1
+        if status >= 400:
+            self.log.append({"url": req.url, "method": req.method, "status": status})
+        route.fulfill(status=status, headers=out, body=data)
+
+
+# ---- the walk -----------------------------------------------------------------------------------------
+
+class Walk:
+    def __init__(self, page, out: Path, metrics: dict):
+        self.page, self.out, self.metrics = page, out, metrics
+        self.n = 0
+        self.shots = []
+
+    def settle(self, ms=500):
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=8000)
+        except Exception:
+            pass
+        self.page.wait_for_timeout(ms)
+
+    def shoot(self, name, widths=WIDE, gate=False, viewport_only=False, keep_mouse=False):
+        """Full-page shots at each width (the resolution gate hidden unless gate=True) and the DOM once."""
+        self.n += 1
+        stem = "%02d_%s" % (self.n, name)
+        page = self.page
+        if not keep_mouse:
+            page.mouse.move(0, 0)
+        (self.out / (stem + ".html")).write_text(page.content(), encoding="utf-8")
+        rec = {"stem": stem, "url": urlparse(page.url).path, "widths": {}}
+        for w in widths:
+            page.set_viewport_size({"width": w, "height": HEIGHTS.get(w, 900)})
+            page.wait_for_timeout(350)
+            shown = page.evaluate("() => !!document.querySelector('#resolutionOverlay.show')")
+            page.evaluate("""hide => { let s = document.getElementById('qa-hide-gate'); if (s) s.remove();
+                if (!hide) return; s = document.createElement('style'); s.id = 'qa-hide-gate';
+                s.textContent = '#resolutionOverlay{display:none !important}'; document.head.appendChild(s); }""",
+                          bool(shown and not gate))
+            path = self.out / ("%s_%d.png" % (stem, w))
+            page.screenshot(path=str(path), full_page=not viewport_only, animations="disabled")
+            m = page.evaluate(METRICS_JS)
+            m["gate_shown"] = shown
+            rec["widths"][str(w)] = m
+            page.evaluate("() => { const s = document.getElementById('qa-hide-gate'); if (s) s.remove(); }")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(200)
+        self.shots.append(rec)
+        print("[ui] %s %s" % (stem, rec["url"]), flush=True)
+        return stem
+
+    def tab_order(self, key, presses=45):
+        page = self.page
+        page.evaluate("() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); }")
+        page.mouse.click(5, 5)
+        seq = []
+        for _ in range(presses):
+            page.keyboard.press("Tab")
+            seq.append(page.evaluate(TAB_ORDER_JS))
+        self.metrics.setdefault("tab_order", {})[key] = seq
+
+    def contrast(self, key):
+        self.metrics.setdefault("contrast", {})[key] = self.page.evaluate(CONTRAST_JS, CONTRAST_SELECTORS)
+
+
+def arrive(page):
+    """Wait for the real page after a navigation (a redirect first shows a one-line page with an empty body)."""
+    page.wait_for_function("() => document.readyState === 'complete' && document.body"
+                           " && document.body.innerText.trim().length > 0", timeout=60000)
+
+
+def condition_of(page):
+    if page.locator("#example-bars").count():
+        return "C"
+    if page.locator("#text-input").count():
+        return "T"
+    return "S"
+
+
+def approve(page):
+    with page.expect_response(lambda r: "/approve-preferences" in r.url):
+        page.click("#approve-preferences-btn")
+    page.wait_for_timeout(400)
+
+
+PROBLEMS = []  # things a participant could not do with the mouse (the walk then dispatches the click)
+
+
+def select_cards(page, n):
+    for _ in range(n):
+        card = page.locator(".recommendations-scroll .rec-card:not(.selected)").first
+        try:
+            card.click(timeout=4000)
+        except Exception:
+            PROBLEMS.append({"url": urlparse(page.url).path, "what": "a movie card could not be clicked with the mouse",
+                             "iteration": page.inner_text("#iteration-badge").strip()})
+            card.dispatch_event("click")
+        page.wait_for_timeout(120)
+
+
+def get_recommendations(page):
+    with page.expect_response(lambda r: "/adjust-features" in r.url, timeout=60000) as info:
+        page.click("#apply-btn")
+    page.wait_for_selector("#loading-overlay.hidden", state="attached", timeout=60000)
+    page.wait_for_timeout(600)
+    try:
+        return info.value.json()
+    except Exception:
+        return {}
+
+
+def block(w: Walk, pos: int):
+    page = w.page
+    page.wait_for_selector(".rec-card", timeout=60000)
+    w.settle()
+    c = condition_of(page)
+    tag = "%s%d" % (c, pos + 1)
+    label = page.inner_text(".page-header h1").strip()
+    w.metrics.setdefault("blocks", []).append({"pos": pos + 1, "condition": c, "label": label})
+    w.shoot("%s_it1_initial" % tag, widths=WIDE + (NARROW,))
+    if pos == 0:
+        w.shoot("%s_it1_initial_768_gate" % tag, widths=(NARROW,), gate=True, viewport_only=True)
+    w.contrast(c)
+    w.tab_order(c + "_locked")
+    # hover on a poster (the plot shows on hover), viewport only
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.locator(".recommendations-scroll .rec-card").nth(1).hover()
+    page.wait_for_timeout(400)
+    w.shoot("%s_it1_hover" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
+
+    select_cards(page, 2)
+    w.shoot("%s_it1_two_selected" % tag, widths=(1440,))
+    approve(page)
+    w.shoot("%s_it1_approved" % tag)
+    w.tab_order(c + "_unlocked")
+
+    if c == "S":
+        sliders = page.locator("#sliders-container input.slider-control")
+        for idx, key, presses in ((0, "ArrowRight", 12), (3, "ArrowLeft", 8)):
+            s = sliders.nth(idx)
+            s.scroll_into_view_if_needed()
+            s.focus()
+            for _ in range(presses):
+                s.press(key)
+            page.wait_for_timeout(150)
+        w.shoot("%s_it1_keyboard_focus_on_slider" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
+        w.shoot("%s_it1_two_sliders_moved" % tag, widths=WIDE + (NARROW,))
+        page.fill("#feature-search-input", "war")
+        page.click("#feature-search-btn")
+        page.wait_for_timeout(400)
+        w.shoot("%s_it1_search_war" % tag)
+        page.fill("#feature-search-input", "zzzq")
+        page.click("#feature-search-btn")
+        page.wait_for_timeout(300)
+        w.shoot("%s_it1_search_no_match" % tag, widths=(1440,))
+        page.fill("#feature-search-input", "war")
+        page.click("#feature-search-btn")
+        page.wait_for_timeout(300)
+    elif c == "T":
+        page.fill("#text-input", TEXT_REQUEST)
+        with page.expect_response(lambda r: "/parse-text-steering" in r.url):
+            page.click("#parse-text-btn")
+        page.wait_for_timeout(600)
+        w.shoot("%s_it1_text_applied" % tag, widths=WIDE + (NARROW,))
+    else:
+        free = [i for i, sel in enumerate(page.evaluate(
+            "() => Array.from(document.querySelectorAll('.recommendations-scroll .rec-card')).map(c => c.classList.contains('selected'))"))
+            if not sel][:3]
+        for i, which in zip(free, (".mark-more", ".mark-more", ".mark-less")):
+            with page.expect_response(lambda r: "/example-mark" in r.url):
+                page.locator(".recommendations-scroll .rec-card").nth(i).locator(which).click()
+            page.wait_for_timeout(250)
+        w.shoot("%s_it1_marks_2more_1less" % tag, widths=WIDE + (NARROW,))
+    w.metrics.setdefault("adjust", {})[tag + "_it1"] = {k: v for k, v in get_recommendations(page).items()
+                                                        if k in ("status", "steering_changed", "no_change_message",
+                                                                 "iteration", "is_final_iteration")}
+    w.settle()
+    w.shoot("%s_it2_after_first_change" % tag, widths=WIDE + (NARROW,))
+    page.click("#activity-history-panel .activity-header")
+    page.wait_for_timeout(300)
+    w.shoot("%s_it2_history_open" % tag, widths=WIDE if c == "S" else (1440,))
+    page.click("#activity-history-panel .activity-header")
+
+    select_cards(page, 1)
+    approve(page)
+    if c == "T":
+        page.fill("#text-input", TEXT_NOTHING)
+        with page.expect_response(lambda r: "/parse-text-steering" in r.url):
+            page.press("#text-input", "Enter")
+        page.wait_for_timeout(500)
+        w.shoot("%s_it2_text_nothing_found" % tag)
+    # round 2 changes nothing: the next list must say so
+    w.metrics["adjust"][tag + "_it2"] = {k: v for k, v in get_recommendations(page).items()
+                                         if k in ("status", "steering_changed", "no_change_message", "iteration")}
+    w.settle()
+    w.shoot("%s_it3_after_no_change" % tag)
+    select_cards(page, 1)
+    approve(page)
+    if not page.locator("#steering-lock-message.visible").count():
+        # round 3 still steers; its list is the last one (the badge then says all iterations are done)
+        w.metrics["adjust"][tag + "_it3"] = {k: v for k, v in get_recommendations(page).items()
+                                             if k in ("status", "steering_changed", "iteration", "is_final_iteration")}
+        w.settle()
+        w.shoot("%s_final_list" % tag)
+        select_cards(page, 1)
+        approve(page)
+    page.wait_for_selector("#steering-lock-message.visible")
+    w.shoot("%s_block_complete" % tag)
+    with page.expect_navigation(wait_until="commit"):
+        page.locator(".lock-msg-btn:visible").first.click()
+    arrive(page)
+    return tag
+
+
+FILL_JS = """() => {
+    const form = document.getElementById('questionnaireForm'); if (!form) return null;
+    const groups = {};
+    form.querySelectorAll('input[type=radio]').forEach(r => { (groups[r.name] = groups[r.name] || []).push(r); });
+    Object.values(groups).forEach(radios => { if (radios.some(r => r.checked)) return;
+        const pick = radios[Math.floor(radios.length / 2)]; pick.checked = true;
+        pick.dispatchEvent(new Event('change', { bubbles: true })); });
+    form.querySelectorAll('select').forEach(sel => { const o = Array.from(sel.options).find(o => o.value);
+        if (o) { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); } });
+    form.querySelectorAll('input[type=checkbox][required]').forEach(c => { c.checked = true; });
+    form.querySelectorAll('textarea[required], input[type=text][required]').forEach(t => { if (!t.value) t.value = 'UI review'; });
+    return Object.keys(groups).length; }"""
+
+
+def block_questionnaire(w: Walk, tag: str, first: bool):
+    page = w.page
+    page.wait_for_selector("#questionnaireForm")
+    w.settle()
+    w.shoot("%s_questionnaire" % tag, widths=WIDE if first else (1440,))
+    if first:
+        page.click("#questionnaireSubmit")  # empty: what does a participant see?
+        page.wait_for_timeout(500)
+        w.shoot("%s_questionnaire_submit_empty" % tag, widths=(1440,), viewport_only=True)
+    page.evaluate(FILL_JS)
+    with page.expect_navigation(wait_until="commit"):
+        page.click("#questionnaireSubmit")
+    arrive(page)
+
+
+def final_page(w: Walk):
+    page = w.page
+    page.wait_for_selector("#questionnaireForm")
+    w.settle()
+    w.shoot("final_comparison", widths=WIDE)
+    if page.locator("#ranking").count():
+        cell = lambda f, lab, place: page.locator(  # noqa: E731
+            'label.ranking-cell:has(input[name="%s_%s"][value="%d"])' % (f, lab, place))
+        cell("r1_preference", "A", 1).click()
+        cell("r1_preference", "B", 1).click()  # a tie: the page clears the first
+        page.wait_for_timeout(200)
+        w.shoot("final_comparison_tie_cleared", widths=(1440,))
+        for f, order in {"r1_preference": "ABC", "r2_better_recs": "BCA", "r3_more_control": "CAB",
+                         "r4_easier": "ACB"}.items():
+            for place, lab in enumerate(order, start=1):
+                cell(f, lab, place).click()
+    if page.locator('input[name="know_author"]').count():
+        page.click('label:has(input[name="know_author"][value="no"])')
+    if page.locator("#h_purpose_text").count():
+        page.fill("#h_purpose_text", "UI review")
+    for sel, val in (("#demo_age_band", "25-34"), ("#demo_field", "cs_it")):
+        if page.locator(sel).count():
+            page.select_option(sel, val)
+    if page.locator('input[name="demo_movie_familiarity"]').count():
+        page.click('label:has(input[name="demo_movie_familiarity"][value="4"])')
+    w.shoot("final_comparison_filled", widths=(1440,))
+    page.evaluate(FILL_JS)
+    with page.expect_navigation(wait_until="commit"):
+        page.click("#questionnaireSubmit")
+    arrive(page)
+    page.wait_for_load_state("domcontentloaded")
+    w.settle()
+    w.shoot("end_page")
+
+
+def walk(args):
+    from playwright.sync_api import sync_playwright
+
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(args.work or tempfile.mkdtemp(prefix="ui_inprocess_")).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    config = Path(args.config).resolve()
+    app = build_app(work, config)
+    guid, conf = create_study(app, config)
+    errors, console = [], []
+    metrics = {"config": str(config.relative_to(REPO)), "guid": guid, "app_errors": errors, "console": console,
+               "started": time.strftime("%Y-%m-%d %H:%M:%S")}
+    with sync_playwright() as p:
+        browser = p.chromium.launch()  # pipe transport: no port is opened
+        metrics["chromium"] = browser.version
+
+        # the Prolific entry's intro (only the consent sentences differ): one shot
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        ctx.route(ORIGIN + "/**", InProcess(app, errors))
+        page = ctx.new_page()
+        page.goto(ORIGIN + "/sae_steering/join?guid=%s&PROLIFIC_PID=5a9d64f5f6dfdd0001eaa73d&STUDY_ID=ui&SESSION_ID=ui"
+                  % guid, wait_until="commit")
+        page.wait_for_selector("#startStudyButton")
+        w0 = Walk(page, out, metrics)
+        w0.n = -1
+        w0.settle()
+        w0.shoot("intro_prolific_entry", widths=(1440,))
+        ctx.close()
+
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        ctx.route(ORIGIN + "/**", InProcess(app, errors))
+        page = ctx.new_page()
+        page.on("console", lambda m: console.append({"type": m.type, "text": m.text[:300], "url": page.url})
+                if m.type in ("error", "warning") else None)
+        page.on("pageerror", lambda e: console.append({"type": "pageerror", "text": str(e)[:300], "url": page.url}))
+        page.on("requestfailed", lambda r: console.append({"type": "requestfailed", "text": r.url[:200],
+                                                            "failure": r.failure}))
+        w = Walk(page, out, metrics)
+        try:
+            participant(w, page, guid, conf)
+        except Exception as exc:  # leave a shot of where it stopped, and the logs
+            metrics["failed"] = "%s: %s" % (type(exc).__name__, str(exc).splitlines()[0] if str(exc) else "")
+            print("[ui] FAILED: %s" % metrics["failed"], flush=True)
+            try:
+                page.screenshot(path=str(out / "zz_failure_1440.png"), full_page=True)
+                (out / "zz_failure.html").write_text(page.content(), encoding="utf-8")
+            except Exception:
+                pass
+        metrics["shots"] = w0.shots + w.shots
+        metrics["problems"] = PROBLEMS
+        browser.close()
+    import shutil
+
+    cache = (REPO / "server" / "cache" / "sae_steering" / guid).resolve()
+    if cache.parent == (REPO / "server" / "cache" / "sae_steering").resolve() and cache.is_dir():
+        shutil.rmtree(cache)  # the questionnaire copy create-user-study made for this throwaway study
+    metrics["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=1, default=str), encoding="utf-8")
+    print("[ui] %d shot states, %d app errors, %d console messages -> %s" % (
+        len(metrics["shots"]), len(errors), len(console), out), flush=True)
+    return 1 if metrics.get("failed") else 0
+
+
+def participant(w, page, guid, conf):
+    page.goto(ORIGIN + "/sae_steering/join?guid=%s" % guid, wait_until="commit")
+    page.wait_for_selector("#startStudyButton")
+    w.settle()
+    w.shoot("intro_consent_direct_entry")
+    w.contrast("intro")
+    page.check("#consentCheckbox")
+    w.shoot("intro_consent_ticked", widths=(1440,), viewport_only=True)
+    page.click("#startStudyButton")
+    page.wait_for_url(lambda u: "/preference-elicitation" in u, timeout=60000)
+    page.wait_for_function("() => document.querySelectorAll('.movie-card').length >= 5", timeout=60000)
+    w.settle(1200)
+    w.shoot("elicitation_empty")
+    w.contrast("elicitation")
+    cards = page.locator(".movie-card")
+    for i in (0, 2, 5, 7, 9):
+        cards.nth(i).click()
+        page.wait_for_timeout(150)
+    w.shoot("elicitation_five_picked")
+    page.click("button[name=finish_elicitation]")
+    page.wait_for_url(lambda u: "/sae_steering/goal" in u or "/sae_steering/steering" in u, timeout=60000)
+    arrive(page)
+    n_blocks = len(conf["models"])
+    for pos in range(n_blocks):
+        if "/sae_steering/goal" in page.url:
+            page.wait_for_selector("#goal")
+            w.settle()
+            w.shoot("block%d_goal" % (pos + 1), widths=WIDE if pos == 0 else (1440,))
+            page.fill("#goal", GOAL)
+            with page.expect_navigation(wait_until="commit"):
+                page.click("#goalSubmit")
+            arrive(page)
+        tag = block(w, pos)
+        block_questionnaire(w, tag, first=pos == 0)
+    final_page(w)
+
+
+def rerender(args):
+    """Load each saved NN_*.html with JavaScript off and today's static files, screenshot it."""
+    from playwright.sync_api import sync_playwright
+
+    src, out = Path(args.rerender).resolve(), Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    static = REPO / "server" / "static"
+
+    def serve(route):
+        path = urlparse(route.request.url).path
+        if path.startswith("/rerender/"):
+            route.fulfill(status=200, body=(src / path[len("/rerender/"):]).read_bytes(),
+                          headers={"content-type": "text/html; charset=utf-8"})
+            return
+        f = (static / path[len("/static/"):]).resolve() if path.startswith("/static/") else None
+        if f and static in f.parents and f.is_file():
+            route.fulfill(status=200, path=str(f))
+        else:
+            route.fulfill(status=404, body=b"")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(java_script_enabled=False)
+        ctx.route(ORIGIN + "/**", serve)
+        page = ctx.new_page()
+        for html in sorted(src.glob(args.pattern)):
+            page.goto(ORIGIN + "/rerender/" + html.name)
+            for w in [int(x) for x in args.widths.split(",")]:
+                page.set_viewport_size({"width": w, "height": HEIGHTS.get(w, 900)})
+                page.wait_for_timeout(200)
+                page.screenshot(path=str(out / ("%s_%d.png" % (html.stem, w))), full_page=True)
+            print("[ui] re-rendered %s" % html.name, flush=True)
+        browser.close()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", default=str(QA / "screenshots" / time.strftime("%Y-%m-%d")))
+    ap.add_argument("--config", default=str(CONFIG))
+    ap.add_argument("--work", default=None, help="folder for the test databases (default: a new temp folder)")
+    ap.add_argument("--rerender", default=None, help="re-render the saved HTML files of this folder")
+    ap.add_argument("--pattern", default="*.html")
+    ap.add_argument("--widths", default="1440,1280")
+    a = ap.parse_args(argv)
+    if a.rerender:
+        rerender(a)
+        return 0
+    return walk(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
