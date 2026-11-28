@@ -151,3 +151,64 @@ def test_mark_buttons_keep_their_text_and_draw_the_arrows_in_css():
     # green means "selected" only: the "more" state of a mark is not the selection green
     assert "html .mark-btn.mark-more.active { background: var(--more-soft)" in css
     assert ".text-bridge-bar.pos { background: var(--more-bar)" in css
+
+
+# ---- pass 2 (coordinator 2026-11-28): one-line step 1 and strip, no confirm toast, quieter Reset, small items -------
+
+@needs_node
+def test_the_confirmed_step_one_counts_the_selected_movies():
+    got = _node(_function_source("selectedCountText") + """
+        console.log(JSON.stringify([selectedCountText(0), selectedCountText(1), selectedCountText(3)]));""")
+    assert got == ["0 movies selected", "1 movie selected", "3 movies selected"]
+    for cond, html in _pages().items():
+        page = _markup(html)
+        assert 'id="approval-count"' in page and ">I'm done with the selection</button>" in page, cond
+
+
+def test_no_toast_after_confirming_the_selection():
+    assert "Selection confirmed. Continue to the next step." not in SRC
+    assert "Selection confirmed. You can now continue." not in SRC
+
+
+def test_the_strip_is_one_line_without_bars():
+    strip = _function_source("listBasisHtml")
+    assert "conceptBarsHtml" not in strip and "text-bridge" not in strip
+    assert strip.count("list-basis-line") == 1
+
+
+def test_reset_starts_disabled_and_follows_what_can_be_reset():
+    for cond, html in _pages().items():
+        assert 'id="reset-all-btn" disabled>Reset all controls</button>' in _markup(html), cond
+    state = _function_source("renderControlState")
+    assert "reset.disabled = !somethingToReset();" in state
+    assert "if (loadedMidBlock) return true;" in _function_source("somethingToReset")
+
+
+def test_the_plot_overlay_ends_with_an_ellipsis():
+    css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
+    assert "-webkit-line-clamp: var(--plot-lines, 9); text-overflow: ellipsis;" in css
+    assert "card.style.setProperty('--plot-lines'" in _function_source("clampPlots")
+    elic = (ROOT / "server/platform/participant_flow/templates/preference_elicitation.html").read_text(encoding="utf-8")
+    assert "card.style.setProperty('--plot-lines'" in elic
+
+
+def test_elicitation_has_one_heading_and_an_opaque_footer():
+    elic = (ROOT / "server/platform/participant_flow/templates/preference_elicitation.html").read_text(encoding="utf-8")
+    assert "Choose films you would enjoy" not in elic and "{{ header }}" in elic
+    css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
+    block = css[css.index("html .actions-card {"):]
+    block = block[: block.index("}")]
+    assert "background: var(--g-main);" in block and "backdrop-filter" not in block
+
+
+def test_questionnaire_marks_missing_answers_without_changing_validation():
+    page = (ROOT / "server/platform/participant_flow/templates/final_questionnaire.html").read_text(encoding="utf-8")
+    assert 'formEl?.addEventListener("invalid"' in page and 'classList.add("q-missing")' in page
+    assert "preventDefault" not in page.split('formEl?.addEventListener("invalid"', 1)[1].split("}, true);", 1)[0]
+
+
+def test_the_end_page_says_the_tab_can_be_closed_on_direct_entry_only():
+    page = (ROOT / "server/platform/participant_flow/templates/finish.html").read_text(encoding="utf-8")
+    note = page.index('id="finish-close-note">You can close this tab now.</p>')
+    assert page.rindex("{% if not (prolific_pid is defined and prolific_pid is not none) %}", 0, note) > 0
+

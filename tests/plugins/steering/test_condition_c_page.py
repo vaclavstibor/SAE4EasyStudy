@@ -81,12 +81,19 @@ def test_mark_rules_payload_and_count():
             again: markAfterClick(1, 1), other: markAfterClick(1, -1), fresh: markAfterClick(0, -1),
             payload: exampleMarksPayload({"7": 1, "9": -1, "11": 0}),
             none: marksCountText({}), two: marksCountText({"7": 1, "9": -1, "12": 1}),
+            earlier: marksCountText({}, {more: 2, less: 1}),
+            both: marksCountText({"7": 1}, {more: 2, less: 1}),
         }));"""
     got = _node(script)
     assert (got["again"], got["other"], got["fresh"]) == (0, -1, -1)
     assert got["payload"] == [{"movie_id": 7, "direction": 1}, {"movie_id": 9, "direction": -1}]
     assert got["none"] == "No marks in this round yet."
     assert got["two"] == "In this round: 2 “more like this”, 1 “less like this”."
+    # marks of earlier rounds still act (UI fix 2026-11-28): the line says so instead of "No marks in this round yet."
+    assert got["earlier"] == "No new marks in this round. Marks from earlier rounds still act (2 more, 1 less)."
+    assert got["both"] == ("In this round: 1 “more like this”, 0 “less like this”. "
+                           "Marks from earlier rounds still act (2 more, 1 less).")
+    assert "marksCountText(exampleMarks, blockMarks)" in _function_source("renderExampleBars")
 
 
 @needs_node

@@ -1097,8 +1097,10 @@
             {# the same words in every condition; the final list says it is the last selection (JS showFinalListCopy) #}
             <div class="approval-title" id="approval-title">{% if final_list %}Final list: select movies you would consider watching in the near future.{% else %}Step 1: Select movies you would consider watching in the near future.{% endif %}</div>
             <div class="approval-copy" id="approval-copy">{% if final_list %}This is the last selection in this part. Click a poster to select it, then confirm below.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button below.{% endif %}</div>
-            <div class="d-flex gap-2 align-items-center flex-wrap">
+            <div class="d-flex gap-2 align-items-center flex-wrap approval-row">
                 <button class="btn btn-outline-primary" id="approve-preferences-btn">I'm done with the selection</button>
+                {# once confirmed, step 1 is one line: the button's own "Selection confirmed" and this count #}
+                <span class="approval-count" id="approval-count"></span>
             </div>
         </div>
         
@@ -1281,7 +1283,7 @@
                 <div class="control-bar" id="control-bar">
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="undo-btn" disabled>Undo last change</button>
                     {% if 'reset' in enabled_modalities %}
-                    <button type="button" class="btn btn-sm btn-outline-secondary" id="reset-all-btn">Reset all controls</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="reset-all-btn" disabled>Reset all controls</button>
                     {% endif %}
                 </div>
                 {% endif %}
@@ -1474,7 +1476,6 @@
         let listTextQuery = null;    // T: the request the list on screen was made with (set once the page has loaded)
         let resetPending = false;    // a reset that cleared something the list on screen followed
         const blockMarks = { more: 0, less: 0 };   // C: the marks sent in this part (display only)
-        let lastBridgeShown = [];    // T: the bars of the request in force (display only)
 
         function pendingChangeCount() {
             let n = resetPending ? 1 : 0;
@@ -1491,6 +1492,17 @@
             return n;
         }
 
+        // Reset is enabled only when there is something to reset: a moved slider, a request, a mark (this round or
+        // earlier ones). A page reloaded within a part cannot know what acts on the server, so it keeps Reset enabled.
+        const loadedMidBlock = {{ 'true' if (iteration|default(1)) > 1 else 'false' }};
+        function somethingToReset() {
+            if (loadedMidBlock) return true;
+            if (CONFIG.exampleMode && (exampleMarksPayload(exampleMarks).length || blockMarks.more + blockMarks.less)) return true;
+            if (requestInForce) return true;
+            return Object.keys(featureAdjustments).concat(Object.keys(sentAdjustments))
+                .some(k => Math.abs(Number(featureAdjustments[k] || 0)) > 0.001 || Math.abs(Number(sentAdjustments[k] || 0)) > 0.001);
+        }
+
         let controlStateReady = false;   // set once the page's state is built (the first updateApprovalUI below)
         function renderControlState() {
             const box = document.getElementById('control-state');
@@ -1498,23 +1510,24 @@
             const pending = pendingChangeCount();
             box.textContent = controlStateText(steeringIsLocked() && !isStudyLocked, pending);
             box.classList.toggle('has-pending', pending > 0 && !steeringIsLocked());
+            const reset = document.getElementById('reset-all-btn');
+            if (reset) reset.disabled = !somethingToReset();
         }
 
         // ---- the strip above the list: what the list on screen follows (display only, no events) ----
+        // One line in every condition, no bars (the bars live in the panel): S the moved concepts, T the request in
+        // force, C the marks of this part. ``data`` is the server's answer (unused: the line comes from page state).
         function listBasisHtml(data) {
             const glyph = v => (v > 0 ? '▲' : '▼');
             let what = '';
-            let bars = '';
             if (CONFIG.exampleMode) {
                 const total = blockMarks.more + blockMarks.less;
                 what = total
                     ? `your marks in this part: <span class="basis-chip more">▲ ${blockMarks.more} more like this</span>`
                       + `<span class="basis-chip less">▼ ${blockMarks.less} less like this</span>`
                     : 'no marks (all were reset)';
-                bars = conceptBarsHtml(data && data.example_shown, 'Concepts moved by your marks (read-only)');
             } else if (document.getElementById('text-input')) {
                 what = requestInForce ? `your request <q class="basis-request">${escapeText(requestInForce)}</q>` : 'no request';
-                bars = requestInForce ? conceptBarsHtml(lastBridgeShown, 'Concepts moved by your sentence (read-only)') : '';
             } else {
                 const moved = Object.entries(sentAdjustments).filter(([, v]) => Math.abs(Number(v)) > 0.001);
                 what = moved.length
@@ -1522,7 +1535,7 @@
                         + `${escapeText(featureLabelMap[fid] || fid)}</span>`).join('')
                     : 'no concept moved (all at 0)';
             }
-            return `<div class="list-basis-line"><span class="list-basis-label">This list follows</span> ${what}</div>${bars}`;
+            return `<div class="list-basis-line"><span class="list-basis-label">This list follows</span> ${what}</div>`;
         }
 
         function renderListBasis(data) {
@@ -1534,6 +1547,7 @@
                 return;
             }
             body.innerHTML = listBasisHtml(data);
+            body.title = body.textContent.replace(/\s+/g, ' ').trim();   // the whole line on hover when it is cut
             box.style.display = '';
         }
 
@@ -1542,6 +1556,7 @@
             const approvalBtn = document.getElementById('approve-preferences-btn');
             const applyBtn = document.getElementById('apply-btn');
             if (isStudyLocked || isFinalIterationPending) showFinalListCopy();
+            renderApprovalCount();
 
             if (isStudyLocked) {
                 if (approvalCard) {
@@ -1634,11 +1649,10 @@
                         }
                     }
                     updateApprovalUI();
-                    showToast('Selection confirmed. You can now continue.');
                 } else {
                     updateApprovalUI();
-                    showToast('Selection confirmed. Continue to the next step.');
                 }
+                // no toast: step 1 itself turns into "Selection confirmed" (a toast covered it for 2.5 s)
             } catch (error) {
                 console.error(error);
                 showToast(error.message || 'Could not confirm your selection');
@@ -1932,19 +1946,23 @@
                 .map(([id, d]) => ({ movie_id: Number(id), direction: d }));
         }
 
-        function marksCountText(marks) {
+        // ``earlier``: the marks sent in earlier rounds of this part, {more, less} (they still act; display only).
+        function marksCountText(marks, earlier) {
             const list = exampleMarksPayload(marks);
             const more = list.filter(m => m.direction === 1).length;
             const less = list.length - more;
-            if (!list.length) return 'No marks in this round yet.';
-            return `In this round: ${more} “more like this”, ${less} “less like this”.`;
+            const before = earlier || { more: 0, less: 0 };
+            const still = before.more + before.less
+                ? `Marks from earlier rounds still act (${before.more} more, ${before.less} less).` : '';
+            if (!list.length) return still ? `No new marks in this round. ${still}` : 'No marks in this round yet.';
+            return `In this round: ${more} “more like this”, ${less} “less like this”.${still ? ' ' + still : ''}`;
         }
 
         function renderExampleBars(shown) {
             const box = document.getElementById('example-bars');
             if (box) box.innerHTML = conceptBarsHtml(shown, 'Concepts moved by your marks (read-only)');
             const count = document.getElementById('example-marks-count');
-            if (count) count.textContent = marksCountText(exampleMarks);
+            if (count) count.textContent = marksCountText(exampleMarks, blockMarks);
         }
 
         function markBarHtml(movieId) {
@@ -2058,7 +2076,6 @@
             }
             requestInForce = '';
             appliedTextQuery = '';
-            lastBridgeShown = [];
             if (record) pushControlChange(textChange(before, ''));
             const container = document.getElementById('detected-tags-container');
             if (container) container.innerHTML = '';
@@ -2201,7 +2218,6 @@
                         </span>
                     `).join('') + evidence + barsHeading + bridgeBars;
                 }
-                lastBridgeShown = Array.isArray(data.text_bridge_shown) ? data.text_bridge_shown : [];
                 // the control area scrolls: bring what the text changes into view (the footer stays where it is)
                 if (container && container.children.length && !implicit) {
                     container.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -2226,7 +2242,6 @@
                 || !!listTextQuery || (blockMarks.more + blockMarks.less) > 0;
             blockMarks.more = 0;
             blockMarks.less = 0;
-            lastBridgeShown = [];
             textSetValues = {};
             requestInForce = '';
             appliedTextQuery = '';
@@ -2601,7 +2616,21 @@
                 `;
             }).join('');
             attachTooltips(container);
+            renderApprovalCount();
+            clampPlots(container);
         }
+
+        // The plot shown over a poster on hover ends with "…" where it is cut: as many lines as the poster holds
+        // (study.css clamps the overlay to --plot-lines). Display only.
+        function clampPlots(root) {
+            (root || document).querySelectorAll('.rec-card[data-overview]').forEach(card => {
+                const poster = card.querySelector('.rec-poster');
+                if (poster && poster.clientHeight) {
+                    card.style.setProperty('--plot-lines', String(Math.max(2, Math.floor((poster.clientHeight - 30) / 18))));
+                }
+            });
+        }
+        window.addEventListener('resize', () => clampPlots());
 
         // ------------------------------------------------------------------
         // Card selection logic (like-only)
@@ -2640,6 +2669,18 @@
                     existingBadge.remove();
                 }
             });
+            renderApprovalCount();
+        }
+
+        // Step 1 once confirmed: one line, the button's "Selection confirmed" and how many movies of this list are
+        // selected (display only). Pure text; unit-tested in tests/plugins/steering.
+        function selectedCountText(n) {
+            return `${n} movie${n === 1 ? '' : 's'} selected`;
+        }
+
+        function renderApprovalCount() {
+            const box = document.getElementById('approval-count');
+            if (box) box.textContent = selectedCountText(document.querySelectorAll('.recommendations-scroll .rec-card.selected').length);
         }
 
         function toggleLike(movieId, title, url, metadata, context = {}) {

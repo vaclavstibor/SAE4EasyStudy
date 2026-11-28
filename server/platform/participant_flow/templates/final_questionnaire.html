@@ -123,6 +123,24 @@
                 event.preventDefault();
             }
         });
+
+        // Sent with answers missing (display only: the browser's own required check and what is posted are as
+        // before): every unanswered item is marked, and the first one is scrolled into view with its question.
+        let firstMissing = null;
+        formEl?.addEventListener("invalid", (event) => {
+            const item = event.target.closest(".form-group");
+            if (!item) return;
+            item.classList.add("q-missing");
+            if (firstMissing) return;
+            firstMissing = item;
+            setTimeout(() => {
+                firstMissing.scrollIntoView({ block: "center", behavior: "smooth" });
+                firstMissing = null;
+            }, 0);
+        }, true);
+        const answered = (event) => event.target.closest(".form-group")?.classList.remove("q-missing");
+        formEl?.addEventListener("change", answered, true);
+        formEl?.addEventListener("input", answered, true);
         window.addEventListener("resize", () => refreshResolutionGate());
         refreshResolutionGate();
 

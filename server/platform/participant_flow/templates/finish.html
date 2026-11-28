@@ -137,6 +137,9 @@
 
             {% if participant_code is defined and participant_code %}
             <p class="participant-code-box" id="participant-code-box">Your participant code: <strong id="participant-code">{{ participant_code }}</strong></p>
+            {% if not (prolific_pid is defined and prolific_pid is not none) %}
+            <p class="finish-close-note" id="finish-close-note">You can close this tab now.</p>
+            {% endif %}
             {% endif %}
             {% if show_final_statistics == True or (finished_text_override is defined and finished_text_override is not none) or (prolific_pid is defined and prolific_pid is not none) %}
             <div class="finish-body">

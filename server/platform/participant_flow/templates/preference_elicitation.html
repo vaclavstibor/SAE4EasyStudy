@@ -506,7 +506,7 @@
     <div class="gallery-card">
       <div class="gallery-header">
         <div>
-          <p class="gallery-title mb-1">Choose films you would enjoy</p>
+          {# one heading on the page (the band's); this line stays as the gallery's caption #}
           <p class="gallery-subtitle">Your picks are the starting point for your recommendations.</p>
         </div>
         {# search sits where the item count was (author 11-19); same ids, names and handlers as before #}
@@ -642,6 +642,24 @@
 <script src="{{url_for('static', filename='interaction_reporting.js')}}"></script>
 {{ emit_assets('utils','preference_elicitation.js') }}        
 <script src="{{url_for('static', filename='common.js')}}"></script>
+<script>
+  // The plot shown over a poster on hover ends with "..." where it is cut: as many lines as the poster holds
+  // (study.css clamps the overlay to --plot-lines). Display only.
+  (function () {
+    function clampPlots() {
+      document.querySelectorAll('.movie-card[data-overview]').forEach(function (card) {
+        var poster = card.querySelector('.movie-poster-frame');
+        if (poster && poster.clientHeight) {
+          card.style.setProperty('--plot-lines', String(Math.max(2, Math.floor((poster.clientHeight - 30) / 18))));
+        }
+      });
+    }
+    var app = document.getElementById('app');
+    if (app && window.MutationObserver) new MutationObserver(clampPlots).observe(app, { childList: true, subtree: true });
+    window.addEventListener('resize', clampPlots);
+    clampPlots();
+  })();
+</script>
 {% if footer_override is defined and footer_override is not none %}
   <div class="footerDiv mt-3">
     {{ footer_override|safe }}

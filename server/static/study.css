@@ -516,12 +516,14 @@ html .actions-card {
     z-index: 20;
     margin: var(--s-4) 0 var(--s-5);
     padding: var(--s-3) var(--s-3) var(--s-3) var(--s-5);
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: saturate(1.4) blur(10px);
+    background: var(--g-main);   /* opaque: nothing under the bar shows through (UI fix 2026-11-28) */
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
     box-shadow: var(--sh-3);
 }
+/* keyboard focus never leaves a movie under the bar; the gallery ends above it */
+html:has(.actions-card) { scroll-padding-bottom: 120px; }
+html .elicitation-shell .gallery-card { margin-bottom: var(--s-4); }
 html .actions-row { display: flex; align-items: center; gap: var(--s-4); }
 html .actions-row .actions-copy { flex: 1; }
 html .dock-progress { flex: 0 0 160px; height: 8px; border-radius: var(--r-pill); background: var(--g-sunk); overflow: hidden; }
@@ -630,20 +632,31 @@ html .movie-card.selected .movie-genres, html .rec-card.selected .rec-genres {
     background: linear-gradient(to top, rgba(20, 83, 45, 0.88), rgba(20, 83, 45, 0.55) 60%, rgba(20, 83, 45, 0));
 }
 html .movie-card.selected .genre-pill, html .rec-card.selected .rec-genre-pill { background: none !important; color: #fff !important; }
-/* the plot on hover (after a short pause, so moving across the grid does not flash) */
-html .movie-card[data-overview]:not([data-overview=""])::after, html .rec-card[data-overview]:not([data-overview=""])::after {
-    content: attr(data-overview);
+/* the plot on hover (after a short pause, so moving across the grid does not flash): ::before is the dark panel over
+   the poster, ::after the text, clamped to the lines the poster holds and ending with "…" (the pages set --plot-lines
+   from the poster's height); the text box is only as tall as its lines, so nothing after the "…" shows */
+html .movie-card[data-overview]:not([data-overview=""])::before, html .rec-card[data-overview]:not([data-overview=""])::before {
+    content: "";
     position: absolute; z-index: 3; left: 0; right: 0; top: 0; bottom: var(--info-h);
-    padding: 12px 12px 18px;
-    font-size: 12px; line-height: 1.5; font-weight: 450; color: #f8fafc;
     background: rgba(15, 23, 42, 0.88);
     -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
-    overflow: hidden;
-    -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
-    mask-image: linear-gradient(to bottom, #000 82%, transparent);
     opacity: 0; pointer-events: none;
     transition: opacity 160ms ease 0ms;
 }
+html .movie-card[data-overview]:not([data-overview=""])::after, html .rec-card[data-overview]:not([data-overview=""])::after {
+    content: attr(data-overview);
+    position: absolute; z-index: 4; left: 0; right: 0; top: 0;
+    max-height: calc(100% - var(--info-h));
+    box-sizing: border-box;
+    padding: 12px 12px 0;
+    font-size: 12px; line-height: 1.5; font-weight: 450; color: #f8fafc;
+    overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--plot-lines, 9); text-overflow: ellipsis;
+    opacity: 0; pointer-events: none;
+    transition: opacity 160ms ease 0ms;
+}
+html .movie-card[data-overview]:not([data-overview=""]):hover::before,
+html .rec-card[data-overview]:not([data-overview=""]):hover::before,
 html .movie-card[data-overview]:not([data-overview=""]):hover::after,
 html .rec-card[data-overview]:not([data-overview=""]):hover::after { opacity: 1; transition-delay: 350ms; }
 html .rec-tooltip { display: none !important; }
@@ -762,7 +775,7 @@ html .steering-layout.is-split .steering-lock-target {
         radial-gradient(farthest-side at 50% 0, rgba(15, 23, 42, 0.16), transparent) top / 100% 8px no-repeat scroll,
         radial-gradient(farthest-side at 50% 100%, rgba(15, 23, 42, 0.16), transparent) bottom / 100% 8px no-repeat scroll;
 }
-html .control-footer { flex: none; margin-top: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+html .control-footer { flex: none; margin-top: var(--s-1); padding-top: var(--s-2); border-top: 1px solid var(--line); }
 /* the state line: nothing to apply (grey dot) or changes waiting for Get Recommendations (blue dot) */
 html .control-state { position: relative; min-height: 1.45em; padding-left: 16px; font-size: var(--t-label); line-height: 1.45; color: var(--ink-2); }
 html .control-state::before { content: ""; position: absolute; left: 2px; top: 0.42em; width: 8px; height: 8px; border-radius: 50%; background: #8a97ab; }
@@ -806,12 +819,13 @@ html .approval-card, html .steering-panel {
     padding: var(--s-5);
     margin: 0;
 }
+html .steering-panel { padding: var(--s-4) var(--s-5) var(--s-4); }
 html .steering-layout:not(.is-split) .approval-card { margin-bottom: var(--s-4); }
 html .approval-card:not(.approved):not(.fully-locked),
 html .approval-card.approved ~ .steering-panel:not(.locked) {
     box-shadow: var(--sh-2), inset 0 4px 0 var(--action), 0 0 0 1px var(--action-line);
 }
-html .approval-card.approved { box-shadow: var(--sh-1), inset 0 4px 0 var(--sel); padding: var(--s-4) var(--s-5); }
+html .approval-card.approved { box-shadow: var(--sh-1), inset 0 3px 0 var(--sel); padding: 5px var(--s-4) 3px; }
 html .approval-title { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: var(--s-2); line-height: 1.4; letter-spacing: -0.01em; }
 html .approval-copy { font-size: var(--t-small); color: var(--ink-2); line-height: 1.6; margin-bottom: var(--s-4); }
 html .approval-card .btn { width: 100%; min-height: 48px; font-size: 15px; }
@@ -819,15 +833,17 @@ html #approve-preferences-btn.btn-success::before {
     content: ""; width: 16px; height: 16px; background: currentColor;
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-html .approval-card.approved .approval-copy { display: none; }
-html .approval-card.approved .approval-title { color: var(--muted); font-size: var(--t-label); font-weight: 600; margin-bottom: var(--s-2); }
-html .approval-card.approved .btn { min-height: var(--btn-h-sm); }
+html .approval-card.approved .approval-copy, html .approval-card.approved .approval-title { display: none; }
+html .approval-card.approved .approval-row { flex-wrap: nowrap; justify-content: space-between; }
+html .approval-card.approved .btn { width: auto; min-height: 36px; padding: 0 var(--s-1); background: transparent !important; font-size: 15px; }
+html .approval-count { display: none; font-size: var(--t-label); font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+html .approval-card.approved .approval-count { display: inline; }
 html .approval-card.fully-locked { opacity: 0.65; filter: none; }
 
 html .steering-panel { position: relative; }
-html .steering-header { margin-bottom: var(--s-2); }
-html .steering-header h3 { font-size: 17px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
-html .steering-instructions { color: var(--ink-2) !important; font-size: var(--t-small) !important; line-height: 1.6; margin: 0 0 var(--s-4); }
+html .steering-header { margin-bottom: 2px; }
+html .steering-header h3 { font-size: 16px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+html .steering-instructions { color: var(--ink-2) !important; font-size: var(--t-label) !important; line-height: 1.5; margin: 0 0 var(--s-2); }
 /* locked until step 1 is done: the text stays fully readable (no opacity on text: at least 4.5:1); the colours go
    grey, the buttons look disabled, the footer line says "Finish step 1 first", and a clear overlay takes the clicks */
 html .steering-panel.locked { opacity: 1; background: var(--g-main); }
@@ -891,14 +907,14 @@ html .suggestion-chip { border-radius: var(--r-pill); border: 0; background: var
 
 /* sliders: one row per concept */
 html .sliders-section { margin-top: 0; }
-html .steering-layout.is-split .sliders-grid { grid-template-columns: 1fr; gap: var(--s-2); }
+html .steering-layout.is-split .sliders-grid { grid-template-columns: 1fr; gap: 6px; }
 html .slider-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 64px;
     grid-template-areas: "label impact" "desc desc" "control value";
     column-gap: var(--s-3);
     align-items: center;
-    padding: 7px var(--s-3) 3px;
+    padding: 5px var(--s-3) 2px;
     background: #f8fafd;
     border: 1px solid var(--line) !important;
     border-radius: var(--r-sm) !important;
@@ -906,10 +922,10 @@ html .slider-card {
     transition: background-color var(--ease), border-color var(--ease);
 }
 html .slider-card:hover { border-color: var(--line-strong) !important; background: var(--g-main); }
-html .slider-label { grid-area: label; height: auto; min-height: 0; margin: 0; font-size: var(--t-label); font-weight: 650; color: var(--ink); line-height: 1.35; -webkit-line-clamp: 2; }
+html .slider-label { grid-area: label; height: auto; min-height: 0; margin: 0; font-size: var(--t-label); font-weight: 650; color: var(--ink); line-height: 1.3; -webkit-line-clamp: 2; }
 html .slider-value { grid-area: value; margin: 0; width: 3.6em; justify-self: end; text-align: right; font-size: var(--t-label); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
 /* one line of description; the whole text on hover (the card's title) and on keyboard focus (below) */
-html .slider-description-snippet { grid-area: desc; height: auto; margin: 1px 0 0; font-size: var(--t-tiny); line-height: 1.4; color: var(--muted); -webkit-line-clamp: 1; }
+html .slider-description-snippet { grid-area: desc; height: auto; margin: 0; font-size: var(--t-tiny); line-height: 1.3; color: var(--muted); -webkit-line-clamp: 1; }
 html .slider-card:focus-within .slider-description-snippet { display: block; -webkit-line-clamp: unset; overflow: visible; color: var(--ink-2); }
 html .slider-control, html .toggle-control-stack { grid-area: control; }
 html .slider-local-impact { grid-area: impact; align-self: start; justify-self: end; margin: 1px 0 0; font-size: 12px; font-weight: 650; text-transform: none; letter-spacing: 0; color: var(--muted); white-space: nowrap; }
@@ -917,7 +933,7 @@ html .slider-card.active-boost { background: var(--more-soft); border-color: var
 html .slider-card.active-boost .slider-value, html .slider-card.active-boost .slider-local-impact { color: var(--more); }
 html .slider-card.active-suppress { background: var(--less-soft); border-color: var(--less-line) !important; }
 html .slider-card.active-suppress .slider-value, html .slider-card.active-suppress .slider-local-impact { color: var(--less); }
-html .slider-control { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 2px 0 0; background: transparent; border: 0; cursor: pointer; }
+html .slider-control { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; margin: 0; background: transparent; border: 0; cursor: pointer; }
 /* the track: amber (less) on the left, teal (more) on the right, a tick at 0 */
 html .slider-control::-webkit-slider-runnable-track { height: 6px; border-radius: var(--r-pill); background: linear-gradient(90deg, transparent calc(50% - 1px), #7b889c calc(50% - 1px), #7b889c calc(50% + 1px), transparent calc(50% + 1px)), linear-gradient(90deg, #f3cd96, #dfe5ee 42%, #dfe5ee 58%, #a8d8e3); }
 html .slider-control::-moz-range-track { height: 6px; border-radius: var(--r-pill); background: linear-gradient(90deg, transparent calc(50% - 1px), #7b889c calc(50% - 1px), #7b889c calc(50% + 1px), transparent calc(50% + 1px)), linear-gradient(90deg, #f3cd96, #dfe5ee 42%, #dfe5ee 58%, #a8d8e3); }
@@ -929,20 +945,24 @@ html .slider-control::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 html .slider-control:focus-visible { outline: none !important; }
 html .slider-control:focus-visible::-webkit-slider-thumb { box-shadow: var(--ring); }
 /* concept search: on top of the control area; the box keeps its width, the status has its own line */
-html .feature-search-container { margin: 0 0 var(--s-3); }
+html .feature-search-container { margin: 0 0 var(--s-2); }
 html .feature-search-row { display: flex; align-items: center; gap: var(--s-2); }
 html .feature-search-container input { flex: 1 1 auto; min-width: 180px; max-width: none !important; font-size: var(--t-small) !important; }
 html .feature-search-container .btn { flex: none; font-size: var(--t-label) !important; }
+html .feature-search-container input, html .feature-search-container .btn { min-height: 34px; height: 34px; }
 html .feature-search-status { margin-top: var(--s-1); font-size: var(--t-tiny); color: var(--muted); }
 html .feature-search-status:empty { display: none; }
 html #feature-search-results:not(:empty) { margin-top: var(--s-2); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
 html .search-shown-note { margin-left: 4px; font-size: 11px; font-weight: 500; color: var(--muted); }
 
 /* undo, reset, get recommendations */
-html .control-bar { display: flex; gap: var(--s-2); justify-content: stretch; margin-top: var(--s-2); }
-html .control-bar .btn { flex: 1 1 0; min-height: var(--btn-h-sm); padding: 0 var(--s-3); font-size: var(--t-label); }
-html .action-buttons { margin: var(--s-2) 0 0; justify-content: stretch; }
-html .action-buttons .btn, html #apply-btn { width: 100%; min-height: 50px; padding: 0 var(--s-5); font-size: var(--t-body); border-radius: var(--r-sm); }
+html .control-bar { display: flex; gap: var(--s-2); justify-content: stretch; margin-top: 6px; }
+html .control-bar .btn { flex: 1 1 0; min-height: 30px; padding: 0 var(--s-3); font-size: var(--t-label); }
+/* Reset is quieter than Undo (a text button), and disabled while there is nothing to reset (page JS) */
+html .control-bar .btn#reset-all-btn { background: transparent !important; color: var(--ink-2) !important; font-weight: 550; text-decoration: underline; text-underline-offset: 3px; }
+html .control-bar .btn#reset-all-btn:hover:not(:disabled) { background: var(--tonal) !important; }
+html .action-buttons { margin: 6px 0 0; justify-content: stretch; }
+html .action-buttons .btn, html #apply-btn { width: 100%; min-height: 46px; padding: 0 var(--s-5); font-size: var(--t-body); border-radius: var(--r-sm); }
 html body.is-busy .action-buttons .btn, html body.is-busy .control-bar .btn, html body.is-busy #parse-text-btn { opacity: 0.55; }
 html .activity-history-panel { margin-top: var(--s-4); border: 0 !important; border-radius: var(--r-lg) !important; background: var(--g-main) !important; box-shadow: var(--sh-1); overflow: hidden; }
 html .activity-header { background: transparent; padding: var(--s-3) var(--s-5); font-size: var(--t-small); }
@@ -1025,6 +1045,11 @@ html .recall-thumbs { display: grid !important; grid-template-columns: repeat(10
 html .recall-thumb { width: auto !important; color: var(--ink-2); font-size: 10.5px !important; }
 html .recall-thumb img { width: 100% !important; height: auto !important; aspect-ratio: 2 / 3; border-radius: 6px !important; margin-bottom: 4px; box-shadow: var(--sh-1); }
 html #questionnaireSubmit { min-height: 52px; padding: 0 var(--s-7); font-size: var(--t-body); border-radius: var(--r-md); }
+/* sent with answers missing: every unanswered item is marked (the page's JS adds .q-missing; display only) */
+html .q-wrap .form-group.q-missing { padding-left: var(--s-3); box-shadow: inset 3px 0 0 var(--neg); }
+html .q-wrap .form-group.q-missing > label.font-weight-bold::after {
+    content: "Please answer this question."; display: block; margin-top: 2px; font-size: var(--t-label); font-weight: 600; color: var(--neg);
+}
 
 /* ---- 13 final page and errors ------------------------------------------------------------------------------- */
 html .finish-shell { max-width: 660px; margin: 0 auto; padding: var(--s-8) var(--s-5); }
@@ -1033,6 +1058,7 @@ html .finish-header { text-align: left; padding: var(--s-7) var(--s-6) var(--s-6
 html .finish-header h1, html .finish-header h2 { font-size: 34px; margin-bottom: var(--s-2); }
 html .finish-header p { opacity: 1; font-size: 17px; margin: 0; }
 html .finish-card > .participant-code-box { margin: var(--s-5) var(--s-6) 0; }
+html .finish-close-note { margin: var(--s-3) var(--s-6) 0; font-size: var(--t-body); color: var(--ink-2); }
 html .finish-body { padding: var(--s-4) var(--s-6); }
 html .finish-footer { padding: var(--s-5) var(--s-6) var(--s-6); border-top: 0; background: var(--g-main); text-align: left; }
 html .finish-actions .btn { min-height: 50px; }
@@ -1107,14 +1133,13 @@ html .auth-page .btn-link { width: 100%; justify-content: center; font-size: var
 }
 /* short windows (a 1366x768 laptop leaves about 650 px; the gate admits 600): a tighter right column */
 @media (max-height: 720px) and (min-width: 1200px) {
-    html .approval-card, html .steering-panel { padding: var(--s-4); }
-    html .approval-card.approved { padding: var(--s-3) var(--s-4); }
+    html .approval-card { padding: var(--s-4); }
+    html .steering-panel { padding: var(--s-3) var(--s-4); }
+    html .approval-card.approved { padding: 5px var(--s-4) 3px; }
     html .approval-card .btn { min-height: 44px; }
-    html .steering-header { margin-bottom: var(--s-1); }
-    html .steering-instructions { margin-bottom: var(--s-3); }
-    html .control-footer { padding-top: var(--s-2); }
-    html .control-bar .btn { min-height: 32px; }
-    html .action-buttons .btn, html #apply-btn { min-height: 44px; }
+    html .approval-card.approved .btn { min-height: 36px; }
+    html .steering-layout.is-split > .control-column { gap: var(--s-2); }
+    html .action-buttons .btn, html #apply-btn { min-height: 42px; }
 }
 @media (max-width: 640px) {
     :root { --t-h1: 25px; --t-h2: 19px; }
