@@ -36,7 +36,7 @@
     <!-- Our application root element -->
     <div id="app">
       <b-container class="auth-page">
-        <b-jumbotron header="Signing up">
+        <b-jumbotron header="Create an account">
           <!-- <p>For more information visit our website</p>
           <b-btn variant="primary" href="https://bootstrap-vue.org/">More Info</b-btn> -->
         </b-jumbotron>
@@ -50,7 +50,7 @@
               <b-form-input required="true" v-model="name" type="email" placeholder="Enter email"></b-form-input>
               <b-form-input required="true" class="mb-2 mt-2" v-model="pswd" type="password" :state="lengthValidation" placeholder="Enter your password"></b-form-input>
               <b-form-invalid-feedback :state="lengthValidation">
-                Password is too short.
+                At least 6 characters.
               </b-form-invalid-feedback>
               <b-form-input required="true" class="mb-2 mt-2" v-model="pswd2" type="password" :state="validation" placeholder="Repeat your password"></b-form-input>
               <b-form-invalid-feedback :state="validation">
@@ -58,9 +58,8 @@
               </b-form-invalid-feedback>
               <!-- <b-btn variant="primary" type="submit" href="{{url_for('auth.signup')}}">Sign Up</b-btn>
               <b-btn variant="warning" type="button" href="{{url_for('auth.login')}}">Go to login page</b-btn> -->
-              <b-button type="submit" variant="primary">Submit</b-button>
-              <b-button type="reset" variant="danger">Reset</b-button>
-              <b-button type="button" variant="link" href="{{url_for('auth.login')}}">Go to login page</b-button>
+              <b-button type="submit" variant="primary">Create account</b-button>
+              <b-button type="button" variant="link" href="{{url_for('auth.login')}}">Already have an account? Log in</b-button>
           </b-form-group>
         </b-form>
 
@@ -85,11 +84,12 @@
           showAlert() {
             return this.errorMessage.length > 0;
           },
+          // no verdict before anything is typed (null hides the message); the server needs 6 to 128 characters
           validation() {
-            return this.pswd === this.pswd2;
+            return this.pswd2.length ? this.pswd === this.pswd2 : null;
           },
           lengthValidation() {
-            return this.pswd.length >= 1 && this.pswd.length <= 128;
+            return this.pswd.length ? this.pswd.length >= 6 && this.pswd.length <= 128 : null;
           }
         },
         methods: {

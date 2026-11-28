@@ -37,9 +37,9 @@
     <!-- Our application root element -->
     <div id="app">
       <b-container fluid align-h="center">
-        <b-jumbotron header="Notify participants" lead="Send an e-mail notification to selected past-participants, asking to participate in new user study.">
-            <p></p>
-            <b-btn variant="primary" href="https://bootstrap-vue.org/">More Info</b-btn>
+        <b-jumbotron header="Notify participants" lead="Sending e-mails to past participants is not available in this version of EasyStudy.">
+            <p>Share a study's participant link from the administration page instead.</p>
+            <b-btn variant="primary" href="{{ url_for('main.administration') }}">Back to the administration</b-btn>
           </b-jumbotron>
       
       </b-container>

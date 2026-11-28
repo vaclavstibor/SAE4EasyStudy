@@ -108,6 +108,18 @@ python qa/ui_inprocess.py --check --out qa/screenshots/2026-11-28-after
 python qa/compare_event_exports.py OLD/event_export.zip NEW/event_export.zip
 ```
 
+The researcher pages the same way: `--admin-form` signs up, makes a study from each preset THROUGH the create form
+(clicks the choice, fills the completion code and, for one, a study name, presses Create Study) and checks that the
+stored settings equal the config file plus those fields; then it sets a custom design with three approaches (sliders,
+text, clicks) and one with two through the form's own controls. Their join links and settings go to `created.json`;
+a participant then walks each custom study in the same database:
+
+```bash
+python qa/ui_inprocess.py --admin-form --out qa/screenshots/2026-11-28-admin-after --work /tmp/admin_db
+python qa/walkthrough.py --inprocess --work /tmp/admin_db --join-url '<join_url of form:custom-3 in created.json>' \
+  --config qa/screenshots/2026-11-28-admin-after/settings_form_custom-3.json --check-events --out qa/screenshots/walk_custom3
+```
+
 Each walk must end with `issues: 0` and `event export check: OK`. Every check of the walk also runs in-process; what
 the stub cannot prove (the lists follow the steering, the real text-bridge and click bars, sliders that change between
 rounds, model latency) still needs the Mac run of section 3.

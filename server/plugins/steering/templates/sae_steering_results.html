@@ -166,13 +166,17 @@
 <body>
     <div class="container">
         <div class="page-header">
+            <a href="{{ url_for('main.administration') }}" class="back-link">&larr; Administration</a>
             <h1>Study Results <span class="guid">{{ guid }}</span></h1>
-            <p class="subtitle">Per-participant payment table, individual journeys, modality observations, and questionnaire monitor for the SAE study.</p>
-            <div class="header-actions">
-                <a href="{{ url_for('main.administration') }}" class="btn">Back to Administration</a>
+            <p class="subtitle">Who joined and finished, the event log's health, each approach's use, the questionnaires, and each participant's journey.</p>
+            {# every download in one place; the anonymised export is the one the analysis reads (UI fix 2026-11-28) #}
+            <div class="header-actions" id="downloads">
+                <span class="subtitle">Downloads:</span>
+                <a href="{{ url_for('eventlog.admin_export', guid=guid) }}" class="btn" title="Versioned ZIP: event log + derived tables, participant ids replaced by random codes, free text withheld.">Export anonymised (ZIP)</a>
+                <a href="{{ export_csv_url }}" class="btn" title="ZIP of one CSV per typed audit table.">Download CSV bundle (ZIP)</a>
                 <button id="export-btn" class="btn" title="Aggregated analytics payload exactly as the page consumes it.">Download analytics (JSON)</button>
                 <a href="{{ export_raw_url }}" class="btn" title="Per-participant typed event log.">Download raw events (JSON)</a>
-                <a href="{{ export_csv_url }}" class="btn" title="ZIP of one CSV per typed audit table.">Download CSV bundle (ZIP)</a>
+                <a href="{{ url_for('eventlog.admin_export', guid=guid, raw=1) }}" class="btn" title="Administrators only. Contains participant identifiers: keep outside git.">Export raw (admin)</a>
             </div>
         </div>
 
@@ -187,8 +191,6 @@
             <div class="section-header">
                 <h2>Data recording</h2>
                 <div>
-                    <a href="{{ url_for('eventlog.admin_export', guid=guid) }}" class="btn" title="Versioned ZIP: event log + derived tables, participant ids replaced by random codes, free text withheld.">Export anonymised (ZIP)</a>
-                    <a href="{{ url_for('eventlog.admin_export', guid=guid, raw=1) }}" class="btn" title="Administrators only. Contains participant identifiers: keep outside git.">Export raw (admin)</a>
                     <button id="recheck-btn" class="btn" title="Recompute the completeness verdicts now.">Recheck completeness</button>
                 </div>
             </div>
@@ -220,11 +222,14 @@
                 <thead><tr><th>Participation</th><th>Channel</th><th>Order</th><th>Joined (UTC)</th><th>Minutes</th><th>Status</th><th>Last event</th><th></th></tr></thead>
                 <tbody id="incomplete-tbody"></tbody>
             </table>
-            <p class="subtitle" style="margin-top:8px;">Test and withdrawn participations are left out of every count and export.
-                Mark a participation by its id: <input id="flag-pid" type="number" min="1" style="width:7em;">
+            <p class="subtitle" style="margin-top:8px;">Test and withdrawn participations are left out of every count and export.</p>
+            <div class="header-actions" style="margin-top:8px;align-items:center;">
+                <label class="subtitle" for="flag-pid">Participation id</label>
+                <input id="flag-pid" type="number" min="1" style="width:7em;">
                 <button class="btn" data-flag="test">Mark as test</button>
                 <button class="btn" data-flag="withdrawn">Mark as withdrawn</button>
-                <span id="flag-status"></span></p>
+                <span id="flag-status"></span>
+            </div>
         </div>
 
         <div class="tabs">

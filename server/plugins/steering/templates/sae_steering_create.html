@@ -5,554 +5,602 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Create SAE Steering Study</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
-    <style>
-        .config-card {
-            border: 1px solid #e0e0e0;
-            border-radius: 12px;
-            margin-bottom: 20px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-        }
-        .config-card .card-header {
-            background: linear-gradient(135deg, #f8f9fa 0%, #ffffff 100%);
-            border-bottom: 1px solid #e0e0e0;
-            font-weight: 600;
-        }
-        .form-section-title {
-            font-size: 0.9em;
-            font-weight: 600;
-            color: #495057;
-            margin-bottom: 8px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-        .approach-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-            gap: 16px;
-        }
-        .approach-card {
-            border: 2px solid #e1e5ea;
-            border-radius: 12px;
-            padding: 16px;
-            background: #fafafa;
-        }
-        .approach-card h6 {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 14px;
-            font-weight: 700;
-        }
-        .approach-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 28px;
-            height: 28px;
-            border-radius: 50%;
-            color: #fff;
-            font-size: 0.85em;
-            font-weight: 700;
-            background: #0d6efd;
-        }
-        .hint-box {
-            padding: 12px 14px;
-            border-radius: 10px;
-            background: #f8f9fa;
-            border: 1px solid #dee2e6;
-            color: #555;
-            font-size: 0.9em;
-        }
-        .questionnaire-stack {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            margin-top: 16px;
-        }
-        .questionnaire-item {
-            border: 1px solid #dee2e6;
-            border-radius: 10px;
-            padding: 12px 14px;
-            background: #fff;
-        }
-        .questionnaire-item-title {
-            font-weight: 600;
-            margin-bottom: 8px;
-        }
-        .approach-controls-panel {
-            border: 1px solid #dbe3ec;
-            border-radius: 10px;
-            padding: 12px;
-            background: #fff;
-        }
-        .approach-controls-title {
-            display: flex;
-            align-items: baseline;
-            justify-content: space-between;
-            gap: 10px;
-            margin-bottom: 8px;
-        }
-        .approach-controls-title .form-label {
-            margin-bottom: 0;
-        }
-        .modality-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 8px;
-        }
-        .modality-chip {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            min-height: 38px;
-            padding: 8px 10px;
-            border: 1px solid #cfd7e3;
-            border-radius: 8px;
-            background: #f8fafc;
-            cursor: pointer;
-            margin: 0;
-            font-size: 0.88em;
-        }
-        .modality-chip input {
-            margin: 0;
-            flex: 0 0 auto;
-        }
-        .modality-chip:has(input:checked) {
-            border-color: #0d6efd;
-            background: #eaf2ff;
-            color: #0b4eb3;
-            font-weight: 600;
-        }
-        .backend-behavior-panel {
-            border-top: 1px solid #e5e9ef;
-            margin-top: 12px;
-            padding-top: 12px;
-        }
-        .control-settings-panel {
-            margin-top: 12px;
-            padding: 12px;
-            border-radius: 8px;
-            background: #f8fafc;
-            border: 1px solid #e5e9ef;
-        }
-        .advanced-settings { border-top: 1px solid #e5e7eb; padding-top: .5rem; }
-        .advanced-settings > summary { cursor: pointer; font-size: .9rem; color: #4b5563; }
-        .nested-config-row {
-            margin-left: 38px;
-            margin-top: 10px;
-            padding: 12px;
-            border-radius: 8px;
-            background: #f8fafc;
-            border: 1px solid #e5e9ef;
-        }
-    </style>
-<link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
+<link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system (section 14: researcher pages): linked last #}
 </head>
-<body>
-    <div class="container mt-5">
+<body class="researcher-page">
+    <div class="container create-page">
+        <a class="back-link" href="{{ url_for('main.administration') }}">&larr; Administration</a>
         <h1>{{ title }}</h1>
-        <p class="lead">Create a new SAE-based steering study</p>
+        <p class="lead">Choose a design, then press {{ create }}. Participants join with the link the administration page
+            shows for the new study.</p>
 
-        <form id="create-study-form">
-            <div class="card config-card" id="study-design-card">
-                <div class="card-header">
-                    <h5 class="mb-0">Study design</h5>
-                </div>
+        <form id="create-study-form" data-ready="0">
+            {# ---- the design: the shipped studies as one click, or a custom design -------------------------------- #}
+            <section class="card config-card" id="study-design-card">
+                <div class="card-header"><h5 class="mb-0">Study design</h5></div>
                 <div class="card-body">
-                    <div class="d-flex flex-column gap-2">
-                        <label class="form-check m-0">
-                            <input class="form-check-input" type="radio" name="study-design" value="interface-study" checked
-                                onchange="setStudyDesign(this.value)">
-                            <span class="form-check-label"><strong>Interface study: sliders vs text</strong>
-                                (as pre-registered; the frozen config, nothing to set)</span>
+                    <div class="design-choices" role="radiogroup" aria-label="Study design">
+                        {% for preset in presets %}
+                        <label class="design-choice">
+                            <input type="radio" name="study-design" value="{{ preset.id }}" {% if loop.first %}checked{% endif %}>
+                            <span class="design-choice-text">
+                                <span class="design-choice-name">{{ preset.name }}</span>
+                                <span class="design-choice-line">{{ preset.design|capitalize }}; nothing to set.{% if loop.first %} The study planned for December 2026.{% else %} As pre-registered.{% endif %}</span>
+                            </span>
                         </label>
-                        <label class="form-check m-0">
-                            <input class="form-check-input" type="radio" name="study-design" value="custom"
-                                onchange="setStudyDesign(this.value)">
-                            <span class="form-check-label">Custom design (every setting below; for demos and legacy studies)</span>
+                        {% endfor %}
+                        <label class="design-choice">
+                            <input type="radio" name="study-design" value="custom" {% if not presets %}checked{% endif %}>
+                            <span class="design-choice-text">
+                                <span class="design-choice-name">Custom design</span>
+                                <span class="design-choice-line">Choose the approaches and every setting yourself. Starts from
+                                    the three-way study, so what you leave alone stays as in that study.</span>
+                            </span>
                         </label>
                     </div>
-                    <div class="hint-box mt-3" id="preset-summary">Loading the study config…</div>
+                    <div class="preset-summary" id="preset-summary" aria-live="polite"></div>
                 </div>
-            </div>
+            </section>
 
-            <div class="card config-card" id="recruitment-card">
-                <div class="card-header">
-                    <h5 class="mb-0">Recruitment</h5>
-                </div>
+            <section class="card config-card" id="recruitment-card">
+                <div class="card-header"><h5 class="mb-0">Name and recruitment</h5></div>
                 <div class="card-body">
                     <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="study-name" class="form-label">Study name (only you see it)</label>
+                            <input type="text" class="form-control" id="study-name" maxlength="80"
+                                placeholder="e.g. Pilot, December 7">
+                            <div class="form-text">Shown on the administration page to tell your studies apart. Never shown
+                                to participants; changes nothing in the study.</div>
+                        </div>
                         <div class="col-md-6">
                             <label for="prolific-code" class="form-label">Prolific completion code</label>
-                            <input type="text" class="form-control" id="prolific-code"
-                                placeholder="e.g. C123ABCD">
-                            <div class="form-text">
-                                From your Prolific study. Prolific participants are sent back with it when they finish.
-                                Leave empty if nobody comes from Prolific.
+                            <input type="text" class="form-control" id="prolific-code" placeholder="e.g. C123ABCD">
+                            <div class="form-text">From your Prolific study. Prolific participants are sent back with it
+                                when they finish. Leave empty if nobody comes from Prolific.</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            {# ---- the custom design: shown only when chosen, in the order a person thinks --------------------------- #}
+            <div id="custom-design" hidden>
+                <section class="card config-card form-step">
+                    <div class="card-header"><h5 class="mb-0"><span class="step-number">1</span>Approaches</h5></div>
+                    <div class="card-body">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label for="approach-count" class="form-label">Number of approaches</label>
+                                <input type="number" class="form-control" id="approach-count" min="1" max="5" value="3">
+                                <div class="form-text">Each participant tries every approach, one block after the other.</div>
+                            </div>
+                            <div class="col-md-8" id="approach-order-wrapper">
+                                <label class="form-label d-block">Order</label>
+                                <div class="form-check form-switch mt-2">
+                                    <input class="form-check-input" type="checkbox" id="randomize-approach-order" checked>
+                                    <label class="form-check-label" for="randomize-approach-order">A different order for each
+                                        participant (balanced), with neutral labels Approach A, B, C</label>
+                                </div>
+                                <div class="form-text">Off: every participant gets the approaches in the order below.</div>
                             </div>
                         </div>
+                        <div class="approach-grid" id="approach-configs"></div>
                     </div>
-                </div>
-            </div>
+                </section>
 
-            <details class="custom-design mb-4" id="custom-design">
-            <summary class="mb-3">Custom design and legacy settings</summary>
-            <div class="card config-card">
-                <div class="card-header">
-                    <h5 class="mb-0">Dataset</h5>
-                </div>
-                <div class="card-body">
-                    <label for="dataset-select" class="form-label">{{ select_dataset }}</label>
-                    <select class="form-select" id="dataset-select" required>
-                        <option value="">Choose a dataset...</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="card config-card">
-                <div class="card-header">
-                    <h5 class="mb-0">Approaches</h5>
-                </div>
-                <div class="card-body">
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-4">
-                            <label for="approach-count" class="form-label">Number of approaches</label>
-                            <input type="number" class="form-control" id="approach-count" min="1" max="5" value="2">
-                            <div class="form-text">Use 1 for a single approach, 2 for A/B, 3+ for A/B/C...</div>
-                        </div>
-                        <div class="col-md-4" id="comparison-mode-wrapper">
-                            <label for="comparison-mode" class="form-label">Comparison layout</label>
-                            <select class="form-select" id="comparison-mode">
-                                <option value="sequential">Sequential</option>
-                                <option value="side_by_side">Side-by-side</option>
-                            </select>
-                            <div class="form-text" id="comparison-mode-help">Side-by-side is only available for exactly 2 approaches.</div>
-                        </div>
-                        <div class="col-md-4" id="approach-order-wrapper">
-                            <label class="form-label d-block">Approach order</label>
-                            <div class="form-check form-switch mt-2">
-                                <input class="form-check-input" type="checkbox" id="randomize-approach-order" checked>
-                                <label class="form-check-label" for="randomize-approach-order">
-                                    Randomize order per participant
-                                </label>
-                            </div>
-                            <div class="form-text">When off, approaches stay in the fixed order shown above: A -> B -> C.</div>
-                        </div>
-                    </div>
-                    <div class="hint-box mb-3">
-                        An approach represents one experimental condition. You can vary steering mode, base recommender, SAE model, or use a no-steering baseline.
-                    </div>
-                    <div class="approach-grid" id="approach-configs"></div>
-                </div>
-            </div>
-
-            <div class="card config-card">
-                <div class="card-header">
-                    <h5 class="mb-0">Steering Setup</h5>
-                </div>
-                <div class="card-body">
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label for="reranking-strategy" class="form-label">Steering step</label>
-                            <select class="form-select" id="reranking-strategy" onchange="refreshStrategyHelp()">
-                                <option value="latent-centroid" selected>Centroid step (thesis; interface study)</option>
-                                <option value="latent-encoder">Encoder step</option>
-                                <option value="latent-additive">Decoder step</option>
-                                <option value="feature-conditioned">Score blend (the earlier slider study)</option>
-                                <option value="latent-share">Concept shares (Knots to Knobs)</option>
-                                <optgroup label="Legacy (not described in the thesis)">
-                                    <option value="latent-perturbation">Latent perturbation</option>
-                                    <option value="constrained-subset">Constrained subset</option>
-                                </optgroup>
-                            </select>
-                            <div class="form-text" id="reranking-strategy-help"></div>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="text-evidence" class="form-label">Text method</label>
-                            <select class="form-select" id="text-evidence" onchange="refreshTextEvidenceInfo()">
-                                <option value="text-bridge" selected>Text bridge (thesis; interface study)</option>
-                                <option value="t0">Names only (baseline)</option>
-                                <option value="text-centroid">Sentence-chosen examples (earlier method)</option>
-                                <optgroup label="Legacy (not described in the thesis)">
-                                    <option value="">Server default</option>
-                                    <option value="fusion">Fusion map</option>
-                                    <option value="t1">Names + genres, plot, tags</option>
-                                    <option value="t2">Names + genres, plot, tags, reviews</option>
-                                </optgroup>
-                            </select>
-                            <div class="form-text text-evidence-info" data-text-evidence-kind=""></div>
-                        </div>
-                    </div>
-                    <div class="row g-3 mt-1">
-                        <div class="col-md-6">
-                            <label for="num-recommendations" class="form-label">Recommendations per approach</label>
-                            <input type="number" class="form-control" id="num-recommendations" value="20" min="5" max="30">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="num-iterations" class="form-label">Max iterations</label>
-                            <input type="number" class="form-control" id="num-iterations" value="3" min="1" max="10">
-                        </div>
-                    </div>
-                    <details class="advanced-settings mt-3">
-                        <summary>Advanced settings</summary>
-                        <div class="row g-3 mt-1">
+                <section class="card config-card form-step">
+                    <div class="card-header"><h5 class="mb-0"><span class="step-number">2</span>Steering</h5></div>
+                    <div class="card-body">
+                        <div class="row g-3">
                             <div class="col-md-6">
-                                <label for="interaction-mode" class="form-label">Interaction history</label>
-                                <select class="form-select" id="interaction-mode">
-                                    <option value="cumulative" selected>Cumulative (thesis)</option>
-                                    <option value="reset">Reset each iteration</option>
+                                <label for="reranking-strategy" class="form-label">Steering step</label>
+                                <select class="form-select" id="reranking-strategy">
+                                    <option value="latent-centroid" selected>Centroid step (both interface studies)</option>
+                                    <option value="latent-encoder">Encoder step</option>
+                                    <option value="latent-additive">Decoder step</option>
+                                    <option value="latent-share">Concept shares (Knots to Knobs)</option>
+                                    <option value="feature-conditioned">Score blend (the 2025 slider study)</option>
+                                    <optgroup label="Legacy (not described in the thesis)">
+                                        <option value="latent-perturbation">Latent perturbation</option>
+                                        <option value="constrained-subset">Constrained subset</option>
+                                    </optgroup>
                                 </select>
-                                <div class="form-text">Cumulative keeps the steering and the liked movies of earlier iterations of the same approach.</div>
+                                <div class="form-text" id="reranking-strategy-help"></div>
                             </div>
                             <div class="col-md-6" id="latent-encoder-beta-group">
-                                <label for="latent-encoder-beta" class="form-label">β of the encoder step</label>
+                                <label for="latent-encoder-beta" class="form-label">&beta; of the encoder step</label>
                                 <input type="number" class="form-control" id="latent-encoder-beta" placeholder="12.0123" min="0" step="any">
                                 <div class="form-text">Empty keeps the default 12.0123.</div>
                             </div>
-                        </div>
-                    </details>
-                </div>
-            </div>
-
-            <div class="card config-card">
-                <div class="card-header">
-                    <h5 class="mb-0">Study Flow</h5>
-                </div>
-                <div class="card-body">
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label for="study-intro-text" class="form-label">Intro Page Text (HTML)</label>
-                            <textarea class="form-control" id="study-intro-text" rows="5"
-                                placeholder="Optional custom intro HTML. Leave empty to use the default study parts screen."></textarea>
-                            <div class="form-text">Shown before preference elicitation. Leave empty to keep the default styled intro screen. Supports HTML tags.</div>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="time-estimate" class="form-label">Time Estimate</label>
-                            <input type="text" class="form-control" id="time-estimate" value="10-15 minutes"
-                                placeholder="e.g. 10-15 minutes">
-                            <div class="hint-box mt-3">
-                                Participation details are skipped for this study template. Users go directly to the study intro and the session keeps the study GUID and Prolific identifiers.
+                            <div class="col-md-6" id="text-method-group">
+                                <label for="text-evidence" class="form-label">Text method (every approach with text)</label>
+                                <select class="form-select" id="text-evidence">
+                                    <option value="text-bridge" selected>Text bridge (both interface studies)</option>
+                                    <option value="t0">Names only (baseline)</option>
+                                    <option value="text-centroid">Sentence-chosen examples (earlier method)</option>
+                                    <optgroup label="Legacy (not described in the thesis)">
+                                        <option value="fusion">Fusion map</option>
+                                        <option value="t1">Names + genres, plot, tags</option>
+                                        <option value="t2">Names + genres, plot, tags, reviews</option>
+                                    </optgroup>
+                                </select>
+                                <div class="form-text text-evidence-info" data-text-evidence-kind=""></div>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="selection-strength" class="form-label">How much the selected movies pull the list</label>
+                                <input type="number" class="form-control" id="selection-strength" min="0" max="1" step="0.05" value="0">
+                                <div class="form-text">0 to 1. The three-way study uses 0 (only the steering moves the list); the
+                                    two-way study uses 0.25.</div>
                             </div>
                         </div>
                     </div>
+                </section>
 
-                    <div class="mt-3">
-                        <label class="form-label">Approach Questionnaires (HTML files)</label>
-                        <div class="form-text">One per approach, shown right after that approach. Pick a built-in template (implicit / explicit feedback) or upload a custom HTML &mdash; the choice is explicit and never auto-changed by the steering mode controls above.</div>
-                        <div class="questionnaire-stack" id="approach-questionnaire-stack"></div>
-                    </div>
-
-                    <div class="row g-3 mt-1">
-                        <div class="col-md-6">
-                            <label for="questionnaire-file" class="form-label">Final Questionnaire (HTML file)</label>
-                            <div id="final-questionnaire-status" class="mb-2 d-flex align-items-center flex-wrap gap-2"></div>
-                            <input type="file" class="form-control form-control-sm" id="questionnaire-file" accept=".html,.htm">
-                            <div class="form-text" id="final-questionnaire-hint">Upload a custom file to override.</div>
+                <section class="card config-card form-step">
+                    <div class="card-header"><h5 class="mb-0"><span class="step-number">3</span>Rounds and lists</h5></div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label for="num-iterations" class="form-label">Rounds of steering per approach</label>
+                                <input type="number" class="form-control" id="num-iterations" value="3" min="1" max="10">
+                                <div class="form-text">A final list follows the last round (selection only). Both interface
+                                    studies use 3.</div>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="num-recommendations" class="form-label">Movies per list</label>
+                                <input type="number" class="form-control" id="num-recommendations" value="20" min="5" max="30">
+                                <div class="form-text">Both interface studies use 20.</div>
+                            </div>
                         </div>
                     </div>
-                </div>
-            </div>
-            </details>
+                </section>
 
-            <div class="d-flex gap-2 mb-5">
-                <button type="submit" class="btn btn-primary btn-lg">{{ create }}</button>
+                <section class="card config-card form-step">
+                    <div class="card-header"><h5 class="mb-0"><span class="step-number">4</span>Study options</h5></div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label for="slider-pool" class="form-label">Concepts the sliders offer</label>
+                                <select class="form-select" id="slider-pool">
+                                    <option value="not_mixed">The clear concepts only{% if slider_pool_sizes.not_mixed %} ({{ slider_pool_sizes.not_mixed }}){% endif %} (the three-way study)</option>
+                                    <option value="all">Every concept{% if slider_pool_sizes.all %} ({{ slider_pool_sizes.all }}){% endif %}</option>
+                                </select>
+                                <div class="form-text">Only approaches with sliders or toggles use it.</div>
+                            </div>
+                            <div class="col-md-6 option-switches">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="require-goal" checked>
+                                    <label class="form-check-label" for="require-goal">A goal before each block (the participant writes what they want)</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="show-history">
+                                    <label class="form-check-label" for="show-history">"Your Steering History" panel under the list</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="recall-line" checked>
+                                    <label class="form-check-label" for="recall-line">Final page: say how each approach was steered</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="text-examples">
+                                    <label class="form-check-label" for="text-examples">Example requests under the text box</label>
+                                </div>
+                                <div class="form-text">The three-way study: a goal, no history panel, the line on the final
+                                    page, no example requests.</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card config-card form-step">
+                    <div class="card-header"><h5 class="mb-0"><span class="step-number">5</span>Questionnaires</h5></div>
+                    <div class="card-body">
+                        <p class="form-text mt-0">After each approach: the interface study's block questionnaire, the same
+                            items whatever the control (sliders, text or clicks), with the goal shown again. At the end: a
+                            ranking of the approaches (three or more) or the two-way comparison (two).</p>
+                        <div class="questionnaire-stack" id="approach-questionnaire-stack"></div>
+                        <div class="questionnaire-item mt-3" id="final-questionnaire-item">
+                            <div class="questionnaire-item-title">At the end of the study</div>
+                            <div id="final-questionnaire-choices" class="d-flex flex-column gap-1 mb-2"></div>
+                            <input type="file" class="form-control form-control-sm" id="questionnaire-file" accept=".html,.htm">
+                            <div class="form-text" id="final-questionnaire-hint">Upload an HTML file to use your own.</div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card config-card form-step">
+                    <div class="card-header"><h5 class="mb-0"><span class="step-number">6</span>Texts and timing</h5></div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-12">
+                                <label for="study-intro-text" class="form-label">Intro page text (HTML)</label>
+                                <textarea class="form-control" id="study-intro-text" rows="5"
+                                    placeholder="Empty: the generic intro screen."></textarea>
+                                <div class="form-text" id="study-intro-hint">Shown before the consent. Filled with the interface
+                                    study's text for three (or two) approaches until you edit it.</div>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="time-estimate" class="form-label">Time estimate (shown on the intro page)</label>
+                                <input type="text" class="form-control" id="time-estimate" placeholder="e.g. about 30 to 35 minutes">
+                            </div>
+                            <div class="col-md-4">
+                                <label for="min-width" class="form-label">Minimum browser window, width (px)</label>
+                                <input type="number" class="form-control" id="min-width" min="320" step="1">
+                            </div>
+                            <div class="col-md-4">
+                                <label for="min-height" class="form-label">Minimum browser window, height (px)</label>
+                                <input type="number" class="form-control" id="min-height" min="320" step="1">
+                                <div class="form-text">The three-way study: 1280 &times; 600 (a 1366 &times; 768 laptop leaves about 650).</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                {# everything kept only for the 2025 slider study and old demos: one place, collapsed #}
+                <details class="legacy-settings card config-card" id="legacy-settings">
+                    <summary class="card-header"><span>Settings for the 2025 slider study and old demos</span>
+                        <span class="legacy-note">collapsed: the interface studies leave all of these as they are</span></summary>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label for="dataset-select" class="form-label">{{ select_dataset }}</label>
+                                <select class="form-select" id="dataset-select"></select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="base-recommender" class="form-label">Base recommender</label>
+                                <select class="form-select" id="base-recommender"><option value="elsa" selected>ELSA</option></select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="sae-model" class="form-label">SAE model</label>
+                                <select class="form-select" id="sae-model"></select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="comparison-mode" class="form-label">Two approaches shown</label>
+                                <select class="form-select" id="comparison-mode">
+                                    <option value="sequential" selected>One after the other</option>
+                                    <option value="side_by_side">Side by side (two approaches only)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="interaction-mode" class="form-label">Earlier rounds</label>
+                                <select class="form-select" id="interaction-mode">
+                                    <option value="cumulative" selected>Keep acting (cumulative)</option>
+                                    <option value="reset">Forgotten each round</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="feature-selection" class="form-label">Which concepts the sliders show first</label>
+                                <select class="form-select" id="feature-selection">
+                                    <option value="personalized_grouped_topk" selected>From the participant's picks</option>
+                                    <option value="global_label_topk">The same strong concepts for everyone</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="text-composition" class="form-label">A second text request</label>
+                                <select class="form-select" id="text-composition">
+                                    <option value="replace" selected>Replaces the first</option>
+                                    <option value="add">Adds to the first</option>
+                                    <option value="intersect">Intersects with the first</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="text-top-k" class="form-label">Concepts per text request (names only)</label>
+                                <input type="number" class="form-control" id="text-top-k" min="1" max="12" value="6">
+                            </div>
+                            <div class="col-md-4">
+                                <label for="toggle-weight" class="form-label">Toggle strength (toggles only)</label>
+                                <input type="number" class="form-control" id="toggle-weight" min="0.1" max="1" step="0.05" value="0.65">
+                            </div>
+                            <div class="col-md-6 option-switches">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="reset-button" checked>
+                                    <label class="form-check-label" for="reset-button">A "Reset all controls" button</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="text-suggestions">
+                                    <label class="form-check-label" for="text-suggestions">Personalised suggestion chips under the text box</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="examples-from-selection">
+                                    <label class="form-check-label" for="examples-from-selection">Selected movies also steer, as hidden concept boosts</label>
+                                </div>
+                            </div>
+                            <div class="col-md-3" id="example-top-k-group">
+                                <label for="example-top-k" class="form-label">Boosted concepts</label>
+                                <input type="number" class="form-control" id="example-top-k" min="1" max="12" value="6">
+                            </div>
+                            <div class="col-md-3" id="example-weight-group">
+                                <label for="example-weight" class="form-label">Boost strength</label>
+                                <input type="number" class="form-control" id="example-weight" min="0" max="1" step="0.05" value="0.65">
+                            </div>
+                        </div>
+                    </div>
+                </details>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-lg" id="create-study-submit">{{ create }}</button>
                 <a href="{{ url_for('main.administration') }}" class="btn btn-secondary btn-lg">{{ cancel }}</a>
             </div>
         </form>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script>
-        let saeModels = [];
-        let steeringModes = [];
-        let featureSelectionAlgorithms = [];
-        let approaches = [];
-        let uploadedQuestionnaire = null;
+        // ---- the shipped designs (study_presets.py) and what the page shows of them --------------------------------
+        const STUDY_PRESETS = {{ presets|default([])|tojson }};
+        const POOL_SIZES = {{ slider_pool_sizes|default({})|tojson }};
 
-        const DEFAULT_QUESTIONNAIRES = {
-            explicit: 'sae_explicit_feedback_approach_questionnaire.html',
+        // One control per approach: every page control the steering page really renders (study_config.Modalities).
+        const CONTROLS = [
+            ['sliders', 'Sliders', 'A slider per concept: move it right for more of the concept, left for less; a search finds more concepts.'],
+            ['text', 'Text', 'Type what you want more or less of; read-only bars show what the sentence changes.'],
+            ['examples', 'Clicks (more / less like this)', 'Mark movies in the list as more or less like this; read-only bars show what the marks change.'],
+            ['both', 'Sliders and text', 'Both on one page (no interface study uses it).'],
+            ['toggles', 'Toggles', 'A boost and a suppress button per concept instead of a slider (old demos).'],
+            ['none', 'No steering', 'Movie selection only, a baseline: the list follows only the selected movies.'],
+        ];
+        const CONTROL_WORDS = { sliders: 'sliders', text: 'text', examples: 'clicks', both: 'sliders and text', toggles: 'toggles', none: 'no steering' };
+        const CONTROL_IDS = { sliders: 's', text: 't', examples: 'c', both: 'st', toggles: 'g', none: 'n' };
+        const CONTROL_NAMES = { both: 'Sliders and text', toggles: 'Toggles', none: 'No steering (selection only)' };
+        const QUESTIONNAIRES = {
+            block: 'sae_interface_study_block_questionnaire.html',
             implicit: 'sae_implicit_feedback_approach_questionnaire.html',
-            final:    'sae_final_questionnaire.html',
+            explicit: 'sae_explicit_feedback_approach_questionnaire.html',
+            ranks: 'sae_interface_study_final_questionnaire_ranks.html',
+            twoWay: 'sae_interface_study_final_questionnaire.html',
+            final: 'sae_final_questionnaire.html',
+        };
+        const FINAL_CHOICES = [
+            [QUESTIONNAIRES.ranks, 'Ranking of the approaches (the three-way study)'],
+            [QUESTIONNAIRES.twoWay, 'Comparison of two approaches (the two-way study)'],
+            [QUESTIONNAIRES.final, 'The old final questionnaire (2025 demos)'],
+        ];
+        const STRATEGY_NAMES = {
+            'latent-centroid': 'centroid step', 'latent-encoder': 'encoder step', 'latent-additive': 'decoder step',
+            'latent-share': 'concept shares', 'feature-conditioned': 'score blend (2025 slider study)',
+            'latent-perturbation': 'latent perturbation (legacy)', 'constrained-subset': 'constrained subset (legacy)',
+        };
+        // One line per steering step; the details are in docs/equations.md.
+        const STRATEGY_HELP = {
+            'latent-centroid': 'Moves the user vector towards the concept\'s movies: their mean minus the mean of all (β = 2.15). Thesis, Ch. 4; equations.md §13.',
+            'latent-encoder': 'Moves the user vector along the direction the SAE reads the concept with. Thesis, Ch. 4; equations.md §15.',
+            'latent-additive': 'Adds to the concept\'s units in the SAE code and decodes it. Thesis, Ch. 4; equations.md §12.',
+            'feature-conditioned': 'Blends an SAE score into the recommender\'s score; the mechanism of the 2025 slider study. Thesis, Ch. 5; equations.md §10.',
+            'latent-share': 'Moves a share of the profile towards or away from a concept (Knots to Knobs). Equations.md §11.',
+            'latent-perturbation': 'Legacy: perturbs the seed with the decoded adjustment. Not used in the thesis.',
+            'constrained-subset': 'Legacy: keeps only items above an SAE-score threshold. Not used in the thesis.',
+        };
+        const TEXT_METHOD_NAMES = {
+            'text-bridge': 'text bridge', t0: 'names only', 'text-centroid': 'sentence-chosen examples',
+            fusion: 'fusion map', t1: 'names + genres, plot, tags', t2: 'names + genres, plot, tags, reviews',
         };
 
-        // Initial seed only — picks a sensible starting questionnaire when a
-        // new approach card is created. Once seeded, the admin's explicit
-        // radio choice in the questionnaire stack is the source of truth and
-        // is never overwritten when steering mode / modalities change.
-        function defaultPhaseQuestionnaire(steeringMode) {
-            if (steeringMode === 'none') return DEFAULT_QUESTIONNAIRES.implicit;
-            return DEFAULT_QUESTIONNAIRES.explicit;
-        }
-
-        function questionnaireKindOf(filename) {
-            if (filename === DEFAULT_QUESTIONNAIRES.implicit) return 'implicit';
-            if (filename === DEFAULT_QUESTIONNAIRES.explicit) return 'explicit';
-            if (filename) return 'custom';
-            return 'custom';
-        }
-
-        function setApproachQuestionnaireKind(index, kind) {
-            if (kind === 'implicit') {
-                approaches[index].phase_questionnaire_file = DEFAULT_QUESTIONNAIRES.implicit;
-            } else if (kind === 'explicit') {
-                approaches[index].phase_questionnaire_file = DEFAULT_QUESTIONNAIRES.explicit;
-            } else if (kind === 'custom') {
-                if (questionnaireKindOf(approaches[index].phase_questionnaire_file) !== 'custom') {
-                    approaches[index].phase_questionnaire_file = '';
-                }
-            }
-            renderApproachQuestionnaireStack();
-        }
-
-        function preferredTopKModelId() {
-            const topk = saeModels.find(model => model.id === 'TopKSAE-1024');
-            return topk ? topk.id : (saeModels[0]?.id || '');
-        }
-
-        function usesSliderSettings(mode) {
-            return ['sliders', 'toggles', 'both'].includes(mode);
-        }
-
-        function deriveSteeringModeFromModalities(modalities) {
-            const values = new Set(modalities || []);
-            const hasSliders = values.has('sliders');
-            const hasToggles = values.has('toggles');
-            const hasText = values.has('text');
-            if (hasToggles) return 'toggles';
-            if (hasSliders && hasText) return 'both';
-            if (hasSliders) return 'sliders';
-            if (hasText) return 'text';
-            return 'none';
-        }
-
-        function featureControlType(approach) {
-            const values = new Set(approach.enabled_modalities || []);
-            if (values.has('toggles')) return 'toggles';
-            if (values.has('sliders')) return 'sliders';
-            return 'none';
-        }
-
-        function defaultSelectionSignalWeight(mode) {
-            return ['sliders', 'toggles', 'both'].includes(mode) ? 0.25 : 0.5;
-        }
-
-        function normalizeApproachControls(approach) {
-            const current = new Set(approach.enabled_modalities || []);
-            if (current.has('sliders') && current.has('toggles')) {
-                current.delete('toggles');
-            }
-            approach.enabled_modalities = Array.from(current);
-            approach.steering_mode = deriveSteeringModeFromModalities(approach.enabled_modalities);
-            return approach;
-        }
-
-        function deriveEnabledModalities(mode) {
-            if (mode === 'none') return [];
-            if (mode === 'text') return ['text', 'reset'];
-            if (mode === 'toggles') return ['toggles', 'reset'];
-            if (mode === 'both') return ['sliders', 'text', 'reset'];
-            return ['sliders', 'reset'];
-        }
-
-        function usesTextSettings(mode) {
-            return ['text', 'both'].includes(mode);
-        }
-
-        function usesToggleSettings(mode) {
-            return mode === 'toggles';
+        // ---- pure parts (tested in node: tests/plugins/steering/test_every_approach_renders_its_control.py) -------
+        function clone(value) {
+            return JSON.parse(JSON.stringify(value));
         }
 
         function approachLabel(index) {
-            if (index < 26) {
-                return `Approach ${String.fromCharCode(65 + index)}`;
-            }
-            return `Approach ${index + 1}`;
+            return index < 26 ? `Approach ${String.fromCharCode(65 + index)}` : `Approach ${index + 1}`;
         }
 
-        function steeringModeLabel(mode) {
-            const found = steeringModes.find(item => item.id === mode);
-            return found ? found.name : mode;
+        function isTextControl(control) {
+            return control === 'text' || control === 'both';
         }
 
-        function exampleSourceHelp(approach) {
-            const controls = featureControlType(approach);
-            if (approach.use_selected_movies_as_examples && controls === 'none') {
-                return 'Example-based SAE steering: participants only select movies, and those selections are converted into hidden SAE feature boosts.';
-            }
-            if (approach.use_selected_movies_as_examples) {
-                return 'Explicit participant controls and selected-movie example boosts are combined. The audit records both contributions separately.';
-            }
-            if (controls === 'none') {
-                return 'No explicit SAE steering and no example-based SAE boosts. Recommendations use movie selections only as the base preference signal.';
-            }
-            return 'Selected movies affect the base preference profile, but they are not converted into extra SAE feature boosts.';
+        // "3 approaches: sliders, text, clicks" (the administration page says the same).
+        function designWords(config) {
+            const models = (config && config.models) || [];
+            if (!models.length) return `1 approach: ${CONTROL_WORDS[(config && config.steering_mode) || 'sliders'] || 'sliders'}`;
+            const words = models.map(m => CONTROL_WORDS[m.steering_mode || config.steering_mode] || '?');
+            return `${models.length} approach${models.length === 1 ? '' : 'es'}: ${words.join(', ')}`;
         }
 
-        // Approach A = sliders, every other approach = text (the interface study's pair). 'none' (movie
-        // selection only) is never a default: it is a legacy control chosen explicitly (bug of 6bdaa5c:
-        // approach B defaulted to 'none' and the T block showed no text box).
-        function defaultSteeringMode(index) {
-            return index === 0 ? 'sliders' : 'text';
-        }
-
-        const PRIMARY_CONTROLS = ['sliders', 'text'];
-        const PRIMARY_MODALITIES = { sliders: ['sliders', 'reset'], text: ['text', 'reset'] };  // as in the study config
-        const LEGACY_CONTROLS = [
-            ['none', 'Movie selection only (no control)'],
-            ['toggles', 'Toggles'],
-            ['both', 'Sliders + text (hybrid)'],
-        ];
-
-        function legacyControlLabel(mode) {
-            const found = LEGACY_CONTROLS.find(([value]) => value === mode);
-            return found ? found[1] : mode;
-        }
-
-        function setPrimaryControl(index, mode) {
-            const approach = approaches[index];
-            approach.enabled_modalities = [...PRIMARY_MODALITIES[mode]];
-            approach.steering_mode = mode;
-            if (mode === 'text' && !approach.text_evidence) approach.text_evidence = 'text-bridge';
-            approach.selection_signal_weight = approach.selection_signal_weight ?? 0.25;
-            renderApproachCards();
-            renderApproachQuestionnaireStack();
-        }
-
-        function setLegacyControl(index, mode) {
-            if (!mode) {
-                setPrimaryControl(index, defaultSteeringMode(index));
-                return;
-            }
-            approaches[index].enabled_modalities = deriveEnabledModalities(mode);
-            normalizeApproachControls(approaches[index]);
-            renderApproachCards();
-            renderApproachQuestionnaireStack();
-        }
-
-        // One approach card -> one entry of config.models (pure; tested in node).
-        function approachToModel(approach, index) {
-            const normalized = normalizeApproachControls({ ...approach, enabled_modalities: [...(approach.enabled_modalities || [])] });
+        // One model per control, taken from the base config (the three-way study) so that an approach with that
+        // study's control is that study's approach; the controls it lacks are derived from its sliders or text.
+        function modelTemplates(base) {
+            const byMode = {};
+            ((base && base.models) || []).forEach(m => { if (!byMode[m.steering_mode]) byMode[m.steering_mode] = clone(m); });
+            const sliders = byMode.sliders || { name: 'Sliders + concept search', base: 'elsa', sae: 'TopKSAE-1024',
+                steering_mode: 'sliders', enabled_modalities: ['sliders', 'reset'],
+                feature_selection_algorithm: 'personalized_grouped_topk' };
+            const plain = clone(sliders);
+            delete plain.id;
+            const text = byMode.text || Object.assign(clone(plain), { name: 'Text only', steering_mode: 'text',
+                enabled_modalities: ['text', 'reset'], text_composition_mode: 'replace', text_evidence: 'text-bridge' });
+            const examples = byMode.examples || Object.assign(clone(plain), { name: 'Clicks (more / less like this)',
+                steering_mode: 'examples', enabled_modalities: ['examples', 'reset'] });
+            const derived = (from, mode, mods) => {
+                const model = Object.assign(clone(from), { name: CONTROL_NAMES[mode], steering_mode: mode, enabled_modalities: mods });
+                delete model.id;
+                return model;
+            };
             return {
-                id: normalized.id,
-                name: normalized.name || approachLabel(index),
-                base: normalized.base,
-                sae: normalized.sae || preferredTopKModelId(),
-                steering_mode: normalized.steering_mode,
-                enabled_modalities: normalized.enabled_modalities || deriveEnabledModalities(normalized.steering_mode),
-                feature_selection_algorithm: normalized.feature_selection_algorithm,
-                text_steering_top_k: normalized.text_steering_top_k || 6,
-                text_composition_mode: normalized.text_composition_mode || 'replace',
-                text_evidence: normalized.text_evidence || undefined,
-                example_selection_top_k: normalized.example_selection_top_k || 6,
-                use_selected_movies_as_examples: !!normalized.use_selected_movies_as_examples,
-                example_selection_weight: normalized.example_selection_weight ?? 0.65,
-                selection_signal_weight: normalized.selection_signal_weight ?? defaultSelectionSignalWeight(normalized.steering_mode),
-                toggle_default_weight: normalized.toggle_default_weight || 0.65,
-                phase_questionnaire_file: normalized.phase_questionnaire_file || undefined
+                sliders, text, examples,
+                both: byMode.both || derived(text, 'both', ['sliders', 'text', 'reset']),
+                toggles: byMode.toggles || derived(plain, 'toggles', ['toggles', 'reset']),
+                none: byMode.none || derived(plain, 'none', []),
             };
         }
 
-        // Approaches whose participants get no control at all (only an explicit legacy choice gives that).
+        function defaultControl(index) {
+            return ['sliders', 'text', 'examples'][index] || 'sliders';
+        }
+
+        function nextId(control, used) {
+            const stem = CONTROL_IDS[control] || 'x';
+            let id = stem;
+            for (let k = 2; used.has(id); k += 1) id = stem + k;
+            return id;
+        }
+
+        function defaultFinalQuestionnaire(count) {
+            if (count >= 3) return QUESTIONNAIRES.ranks;
+            return count === 2 ? QUESTIONNAIRES.twoWay : QUESTIONNAIRES.final;
+        }
+
+        function minWindowMessage(width, height) {
+            return `This study needs a browser window of at least ${width} x ${height} pixels. Please make the window larger, `
+                + 'or zoom out (Ctrl and minus; on a Mac, Cmd and minus). On a phone or tablet, please switch to a laptop or desktop computer.';
+        }
+
+        // The custom design's state, from the base config: untouched, customStudyConfig gives the base config back.
+        function defaultForm(base) {
+            const models = (base && base.models) || [];
+            const first = models[0] || {};
+            const textModel = models.find(m => isTextControl(m.steering_mode)) || {};
+            return {
+                approaches: models.map(m => ({ control: m.steering_mode, name: m.name, nameEdited: false,
+                    questionnaire: m.phase_questionnaire_file || QUESTIONNAIRES.block })),
+                randomize: base.randomize_approach_order !== false,
+                reranking_strategy: base.reranking_strategy || 'latent-centroid',
+                latent_encoder_beta: base.latent_encoder_beta || '',
+                text_evidence: textModel.text_evidence || base.text_evidence || 'text-bridge',
+                selection_signal_weight: base.selection_signal_weight ?? 0,
+                num_iterations: base.num_iterations || 3,
+                num_recommendations: base.num_recommendations || 20,
+                slider_pool: base.slider_pool || 'all',
+                require_goal: !!base.require_goal,
+                show_steering_history: base.show_steering_history !== false,
+                recall_steering_line: !!base.recall_steering_line,
+                text_examples: base.text_examples !== false,
+                min_width: base.min_resolution_width || 1280,
+                min_height: base.min_resolution_height || 720,
+                time_estimate: base.time_estimate || '',
+                intro_html: (base.text_overrides && base.text_overrides.study_intro) || '',
+                final_questionnaire: base.questionnaire_file || defaultFinalQuestionnaire(models.length),
+                introEdited: false, timeEdited: false, finalEdited: false,
+                legacy: {
+                    dataset: base.dataset || 'ml-32m-filtered',
+                    base: first.base || 'elsa',
+                    sae: first.sae || 'TopKSAE-1024',
+                    comparison_mode: base.comparison_mode === 'side_by_side' ? 'side_by_side' : 'sequential',
+                    interaction_mode: base.interaction_mode || 'cumulative',
+                    feature_selection_algorithm: base.feature_selection_algorithm || first.feature_selection_algorithm || 'personalized_grouped_topk',
+                    reset_button: models.every(m => m.steering_mode === 'none' || (m.enabled_modalities || []).includes('reset')),
+                    text_composition: (base.text_steering && base.text_steering.composition_mode) || 'replace',
+                    text_top_k: 6,
+                    text_suggestions: !!textModel.text_suggestions,
+                    toggle_weight: 0.65,
+                    examples_from_selection: false,
+                    example_top_k: 6,
+                    example_weight: 0.65,
+                },
+            };
+        }
+
+        // A new number of approaches: added approaches get sliders, text, clicks in turn; the final questionnaire,
+        // the intro and the time follow the count until the researcher edits them (``designs``: {2: config, 3: config}).
+        function resizeForm(form, count, templates, designs) {
+            const next = clone(form);
+            while (next.approaches.length < count) {
+                const control = defaultControl(next.approaches.length);
+                next.approaches.push({ control, name: templates[control].name, nameEdited: false, questionnaire: QUESTIONNAIRES.block });
+            }
+            next.approaches = next.approaches.slice(0, count);
+            if (!next.finalEdited) next.final_questionnaire = defaultFinalQuestionnaire(count);
+            const like = (designs || {})[count];
+            if (!next.introEdited) next.intro_html = like ? ((like.text_overrides && like.text_overrides.study_intro) || '') : '';
+            if (!next.timeEdited && like && like.time_estimate) next.time_estimate = like.time_estimate;
+            return next;
+        }
+
+        // The study config the custom design sends: the base config with the form's choices applied.
+        function customStudyConfig(base, form, recruitment) {
+            const conf = clone(base);
+            const templates = modelTemplates(base);
+            const legacy = form.legacy;
+            const n = form.approaches.length;
+            const baseModels = base.models || [];
+            // an approach with the base study's control at the same place keeps that study's id (s, t, c); others get
+            // an id from their control (s2, t2, st, g, n, ...), never one already taken
+            const used = new Set();
+            const ids = form.approaches.map((a, i) => {
+                const own = baseModels[i] && baseModels[i].steering_mode === a.control ? baseModels[i].id : null;
+                if (!own || used.has(own)) return null;
+                used.add(own);
+                return own;
+            });
+            conf.models = form.approaches.map((a, i) => {
+                const model = clone(templates[a.control]);
+                model.id = ids[i] || nextId(a.control, used);
+                used.add(model.id);
+                model.name = a.name || approachLabel(i);
+                if (a.questionnaire) model.phase_questionnaire_file = a.questionnaire; else delete model.phase_questionnaire_file;
+                model.selection_signal_weight = form.selection_signal_weight;
+                model.base = legacy.base;
+                model.sae = legacy.sae;
+                model.feature_selection_algorithm = legacy.feature_selection_algorithm;
+                if (a.control !== 'none') {
+                    const mods = (model.enabled_modalities || []).filter(m => m !== 'reset');
+                    model.enabled_modalities = legacy.reset_button ? mods.concat(['reset']) : mods;
+                }
+                if (isTextControl(a.control)) {
+                    model.text_evidence = form.text_evidence;
+                    model.text_composition_mode = legacy.text_composition;
+                    model.text_suggestions = !!legacy.text_suggestions;
+                    if (legacy.text_top_k !== 6) model.text_steering_top_k = legacy.text_top_k;
+                }
+                if (a.control === 'toggles') model.toggle_default_weight = legacy.toggle_weight;
+                if (legacy.examples_from_selection) {
+                    model.use_selected_movies_as_examples = true;
+                    model.example_selection_top_k = legacy.example_top_k;
+                    model.example_selection_weight = legacy.example_weight;
+                }
+                return model;
+            });
+            conf.approach_count = n;
+            conf.enable_comparison = n > 1;
+            conf.comparison_mode = n === 1 ? 'none'
+                : (n === 2 && legacy.comparison_mode === 'side_by_side' ? 'side_by_side' : 'sequential');
+            conf.randomize_approach_order = n > 1 ? !!form.randomize : false;
+            conf.steering_mode = conf.models[0].steering_mode;
+            conf.enabled_modalities = clone(conf.models[0].enabled_modalities);
+            conf.feature_selection_algorithm = legacy.feature_selection_algorithm;
+            conf.reranking_strategy = form.reranking_strategy;
+            const beta = parseFloat(form.latent_encoder_beta);
+            if (form.reranking_strategy === 'latent-encoder' && beta > 0) conf.latent_encoder_beta = beta;
+            else delete conf.latent_encoder_beta;
+            conf.interaction_mode = legacy.interaction_mode;
+            conf.num_iterations = form.num_iterations;
+            conf.num_recommendations = form.num_recommendations;
+            conf.text_steering = Object.assign({}, conf.text_steering || {}, { composition_mode: legacy.text_composition, max_query_chars: 200 });
+            conf.selection_signal_weight = form.selection_signal_weight;
+            conf.slider_pool = form.slider_pool;
+            conf.require_goal = !!form.require_goal;
+            conf.show_steering_history = !!form.show_steering_history;
+            conf.recall_steering_line = !!form.recall_steering_line;
+            conf.text_examples = !!form.text_examples;
+            const sameWindow = form.min_width === base.min_resolution_width && form.min_height === base.min_resolution_height;
+            conf.min_resolution_width = form.min_width;
+            conf.min_resolution_height = form.min_height;
+            conf.min_resolution_error = sameWindow && base.min_resolution_error
+                ? base.min_resolution_error : minWindowMessage(form.min_width, form.min_height);
+            conf.time_estimate = form.time_estimate;
+            if (form.intro_html) {
+                conf.text_overrides = Object.assign({}, conf.text_overrides || {}, { study_intro: form.intro_html });
+            } else if (conf.text_overrides) {
+                delete conf.text_overrides.study_intro;
+                if (!Object.keys(conf.text_overrides).length) delete conf.text_overrides;
+            }
+            if (form.final_questionnaire) conf.questionnaire_file = form.final_questionnaire; else delete conf.questionnaire_file;
+            conf.dataset = legacy.dataset;
+            return withRecruitment(conf, recruitment);
+        }
+
+        // The recruitment fields of this form; nothing is added when they are empty (a preset then equals its file).
+        function withRecruitment(config, recruitment) {
+            const r = recruitment || {};
+            if (r.prolific_code) config.prolific_code = r.prolific_code;
+            if (r.study_name) config.study_name = r.study_name;
+            return config;
+        }
+
+        // A shipped design: its config file exactly, plus the recruitment fields of this form.
+        function presetStudyConfig(preset, recruitment) {
+            return withRecruitment(clone(preset.config), recruitment);
+        }
+
+        // Approaches whose participants get no control at all (only the "No steering" control gives that).
         function approachesWithoutControl(models) {
             return models
                 .map((model, index) => ({ model, index }))
@@ -560,96 +608,291 @@
                 .map(({ model, index }) => model.name || approachLabel(index));
         }
 
-        // ---- Study design: the frozen interface-study config, or the custom form ----
-        let studyPresets = {};
-        let studyDesign = 'interface-study';
+        // The summary of a design in plain rows [label, text] (what a participant goes through, then the files).
+        function presetSummaryRows(config, source) {
+            const models = config.models || [];
+            const n = models.length || 1;
+            const names = models.map((m, i) => {
+                const control = CONTROL_WORDS[m.steering_mode] || m.steering_mode;
+                const method = isTextControl(m.steering_mode)
+                    ? `, ${TEXT_METHOD_NAMES[m.text_evidence || config.text_evidence] || 'the server\'s text method'}` : '';
+                return `${String.fromCharCode(65 + i)}: ${m.name || approachLabel(i)} (${control}${method})`;
+            });
+            const sliders = models.some(m => ['sliders', 'both', 'toggles'].includes(m.steering_mode));
+            const pool = config.slider_pool === 'not_mixed'
+                ? `the clear concepts only${POOL_SIZES.not_mixed ? ` (${POOL_SIZES.not_mixed})` : ''}`
+                : `every concept${POOL_SIZES.all ? ` (${POOL_SIZES.all})` : ''}`;
+            const finalQ = config.questionnaire_file === QUESTIONNAIRES.ranks ? 'a ranking of the approaches'
+                : config.questionnaire_file === QUESTIONNAIRES.twoWay ? 'a comparison of the two approaches'
+                : config.questionnaire_file ? config.questionnaire_file : 'none';
+            const blockQs = new Set(models.map(m => m.phase_questionnaire_file).filter(Boolean));
+            const blockQ = blockQs.size === 1 && blockQs.has(QUESTIONNAIRES.block) ? 'the block questionnaire (the same items for every approach)'
+                : blockQs.size ? Array.from(blockQs).join(', ') : 'none';
+            const rows = [
+                ['Approaches', names.join(' · ')],
+                ['Order', n > 1 ? (config.randomize_approach_order !== false
+                    ? 'a balanced, different order for each participant; neutral labels Approach A, B, C'
+                    : 'the same order for everyone') : 'one approach'],
+                ['Rounds', `${config.num_iterations || 3} rounds of steering, then a final list; ${config.num_recommendations || 20} movies per list`],
+                ['Steering', `${STRATEGY_NAMES[config.reranking_strategy] || config.reranking_strategy}; selected movies pull the list: `
+                    + `${config.selection_signal_weight ? config.selection_signal_weight : 'no (0)'}`],
+            ];
+            if (sliders) rows.push(['Sliders offer', pool]);
+            rows.push(['Goal', config.require_goal ? 'the participant writes a goal before each block' : 'no goal']);
+            rows.push(['Questionnaires', `after each approach: ${blockQ}; at the end: ${finalQ}`]);
+            rows.push(['Pages', [
+                config.show_steering_history === false ? 'no history panel' : 'the history panel',
+                config.recall_steering_line ? 'the final page says how each approach was steered' : null,
+                models.some(m => isTextControl(m.steering_mode)) ? (config.text_examples === false ? 'no example requests' : 'example requests under the text box') : null,
+            ].filter(Boolean).join('; ')]);
+            rows.push(['Window and time', `at least ${config.min_resolution_width || 1280} × ${config.min_resolution_height || 720} pixels; ${config.time_estimate || 'no time estimate'}`]);
+            if (source) rows.push(['File', source]);
+            return rows;
+        }
 
-        function presetSummaryHtml(preset) {
-            if (!preset) return 'The interface-study config is not available on this server; use the custom design.';
-            const conf = preset.config;
-            const controls = (conf.models || []).map((m, i) => {
-                const what = m.steering_mode === 'text'
-                    ? `text (${m.text_evidence || conf.text_evidence || 'study text method'})`
-                    : m.steering_mode;
-                return `${m.name || approachLabel(i)}: ${what}`;
-            }).join('; ');
-            return `<strong>${preset.name}</strong>. ${controls}. Steering step ${conf.reranking_strategy}; `
-                + `${conf.num_iterations} rounds of ${conf.num_recommendations} movies; goal before each block: `
-                + `${conf.require_goal ? 'yes' : 'no'}; order randomised: ${conf.randomize_approach_order ? 'yes' : 'no'}. `
-                + `<span class="text-muted">Source: ${preset.source}</span>`;
+        // ---- the page ------------------------------------------------------------------------------------------------
+        const BASE_PRESET = STUDY_PRESETS.find(p => p.id === 'three-way-study') || STUDY_PRESETS[0] || null;
+        const BASE = BASE_PRESET ? BASE_PRESET.config : { models: [] };
+        const TWO_WAY = (STUDY_PRESETS.find(p => p.id === 'interface-study') || {}).config;
+        const DESIGNS_BY_COUNT = { 3: BASE, 2: TWO_WAY };
+        const TEMPLATES = modelTemplates(BASE);
+        let form = defaultForm(BASE);
+        let studyDesign = document.querySelector('input[name="study-design"]:checked')?.value || 'custom';
+        let saeModels = [];
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        }
+
+        function renderSummary() {
+            const box = document.getElementById('preset-summary');
+            const preset = STUDY_PRESETS.find(p => p.id === studyDesign);
+            const rows = preset ? presetSummaryRows(preset.config, preset.source)
+                : [['Custom', 'Set the sections below. What you leave alone stays as in the three-way study.']];
+            box.innerHTML = `<dl class="summary-rows">${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>`;
+            if (preset && (preset.config.models || []).some(m => m.text_evidence === 'text-bridge')) {
+                // T needs the Qwen3 encoder; a server started with another encoder answers every text request with an
+                // error (Mac log of 2026-11-19), so the page says it here, before anyone joins
+                const line = document.createElement('div');
+                line.id = 'preset-text-bridge-status';
+                line.className = 'summary-status';
+                box.appendChild(line);
+                fetchTextEvidence('text-bridge', 'TopKSAE-1024').then(info => {
+                    line.textContent = describeTextEvidence(info);
+                    line.classList.toggle('is-bad', !(info && info.available));
+                });
+            }
         }
 
         function setStudyDesign(value) {
             studyDesign = value;
-            const custom = document.getElementById('custom-design');
-            if (custom) custom.open = value === 'custom';
-            document.getElementById('preset-summary').style.display = value === 'custom' ? 'none' : '';
+            document.getElementById('custom-design').hidden = value !== 'custom';
+            renderSummary();
         }
 
-        async function loadStudyPresets() {
+        function renderApproaches() {
+            const n = form.approaches.length;
+            document.getElementById('approach-count').value = n;
+            document.getElementById('approach-order-wrapper').style.visibility = n > 1 ? '' : 'hidden';
+            document.getElementById('approach-configs').innerHTML = form.approaches.map((a, i) => `
+                <div class="approach-card" data-approach="${i}">
+                    <h6><span class="approach-badge">${String.fromCharCode(65 + i)}</span>${approachLabel(i)}</h6>
+                    <label class="form-label" for="approach-name-${i}">Name (only you see it; participants see ${approachLabel(i)})</label>
+                    <input type="text" class="form-control mb-3" id="approach-name-${i}" value="${escapeHtml(a.name)}"
+                        onchange="setApproachName(${i}, this.value)">
+                    <div class="form-label">Control</div>
+                    <div class="control-options" role="radiogroup" aria-label="${approachLabel(i)} control">
+                        ${CONTROLS.map(([value, label, line]) => `
+                            <label class="control-option">
+                                <input type="radio" name="control-${i}" value="${value}" ${a.control === value ? 'checked' : ''}
+                                    onchange="setApproachControl(${i}, '${value}')">
+                                <span><span class="control-option-name">${label}</span><span class="control-option-line">${line}</span></span>
+                            </label>`).join('')}
+                    </div>
+                </div>`).join('');
+            document.getElementById('text-method-group').style.display = form.approaches.some(a => isTextControl(a.control)) ? '' : 'none';
+            renderQuestionnaires();
+            refreshTextEvidenceInfo();
+        }
+
+        function setApproachControl(index, control) {
+            const a = form.approaches[index];
+            a.control = control;
+            if (!a.nameEdited) a.name = TEMPLATES[control].name;
+            renderApproaches();
+        }
+
+        function setApproachName(index, value) {
+            form.approaches[index].name = value;
+            form.approaches[index].nameEdited = true;
+            renderQuestionnaires();
+        }
+
+        function renderQuestionnaires() {
+            const choices = [[QUESTIONNAIRES.block, 'The block questionnaire (default; the same items for every control, clicks included)'],
+                [QUESTIONNAIRES.implicit, 'Old template: implicit feedback'], [QUESTIONNAIRES.explicit, 'Old template: explicit feedback']];
+            document.getElementById('approach-questionnaire-stack').innerHTML = form.approaches.map((a, i) => {
+                const known = choices.some(([file]) => file === a.questionnaire);
+                return `
+                <div class="questionnaire-item">
+                    <div class="questionnaire-item-title">After ${approachLabel(i)} (${escapeHtml(a.name)})</div>
+                    <div class="d-flex flex-column gap-1 mb-2">
+                        ${choices.map(([file, label]) => `
+                        <label class="form-check d-flex align-items-center gap-2 m-0">
+                            <input class="form-check-input m-0" type="radio" name="approach-questionnaire-${i}" value="${file}"
+                                ${a.questionnaire === file ? 'checked' : ''} onchange="setApproachQuestionnaire(${i}, this.value)">
+                            <span class="form-check-label">${label} <code class="small">${file}</code></span>
+                        </label>`).join('')}
+                        <label class="form-check d-flex align-items-center gap-2 m-0">
+                            <input class="form-check-input m-0" type="radio" name="approach-questionnaire-${i}" value=""
+                                ${known ? '' : 'checked'} onchange="document.getElementById('approach-questionnaire-file-${i}').click()">
+                            <span class="form-check-label">Your own file ${known || !a.questionnaire ? '' : `<code class="small">${escapeHtml(a.questionnaire)}</code>`}</span>
+                        </label>
+                    </div>
+                    <input type="file" class="form-control form-control-sm" id="approach-questionnaire-file-${i}" accept=".html,.htm"
+                        onchange="uploadQuestionnaire(this, value => setApproachQuestionnaire(${i}, value))">
+                </div>`;
+            }).join('');
+            renderFinalQuestionnaire();
+        }
+
+        function setApproachQuestionnaire(index, file) {
+            form.approaches[index].questionnaire = file;
+            renderQuestionnaires();
+        }
+
+        function renderFinalQuestionnaire() {
+            const current = form.final_questionnaire;
+            const fallback = defaultFinalQuestionnaire(form.approaches.length);
+            const known = FINAL_CHOICES.some(([file]) => file === current);
+            document.getElementById('final-questionnaire-choices').innerHTML = FINAL_CHOICES.map(([file, label]) => `
+                <label class="form-check d-flex align-items-center gap-2 m-0">
+                    <input class="form-check-input m-0" type="radio" name="final-questionnaire" value="${file}"
+                        ${current === file ? 'checked' : ''} onchange="setFinalQuestionnaire(this.value)">
+                    <span class="form-check-label">${label}${file === fallback ? ' (default for this number of approaches)' : ''}
+                        <code class="small">${file}</code></span>
+                </label>`).join('') + `
+                <label class="form-check d-flex align-items-center gap-2 m-0">
+                    <input class="form-check-input m-0" type="radio" name="final-questionnaire" value="__upload"
+                        ${current && !known ? 'checked' : ''} onchange="document.getElementById('questionnaire-file').click()">
+                    <span class="form-check-label">Your own file ${current && !known ? `<code class="small">${escapeHtml(current)}</code>` : ''}</span>
+                </label>
+                <label class="form-check d-flex align-items-center gap-2 m-0">
+                    <input class="form-check-input m-0" type="radio" name="final-questionnaire" value=""
+                        ${current ? '' : 'checked'} onchange="setFinalQuestionnaire('')">
+                    <span class="form-check-label">None</span>
+                </label>`;
+        }
+
+        function setFinalQuestionnaire(file) {
+            form.final_questionnaire = file;
+            form.finalEdited = true;
+            renderFinalQuestionnaire();
+        }
+
+        async function uploadQuestionnaire(input, assign) {
+            const file = input.files && input.files[0];
+            if (!file) return;
+            const data = new FormData();
+            data.append('file', file);
+            data.append('plugin_name', 'sae_steering');
             try {
-                const resp = await fetch('{{ url_for("sae_steering.study_presets") }}');
-                const list = await resp.json();
-                studyPresets = Object.fromEntries(list.map(p => [p.id, p]));
+                const resp = await fetch('/utils/upload', { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token() }}' }, body: data });
+                const json = await resp.json();
+                assign(json.upload_name);
             } catch (error) {
-                console.error('Could not load the study presets', error);
-                studyPresets = {};
-            }
-            const preset = studyPresets['interface-study'];
-            const summary = document.getElementById('preset-summary');
-            summary.innerHTML = presetSummaryHtml(preset);
-            if (preset && (preset.config.models || []).some(m => m.text_evidence === 'text-bridge')) {
-                // The study's T needs the Qwen3 encoder; a server started with another encoder answers every
-                // text request with an error (Mac log of 2026-11-19), so say it here, before anyone joins.
-                const line = document.createElement('div');
-                line.className = 'mt-2';
-                line.id = 'preset-text-bridge-status';
-                summary.appendChild(line);
-                fetchTextEvidence('text-bridge', preferredTopKModelId() || 'TopKSAE-1024').then(info => {
-                    line.textContent = describeTextEvidence(info);
-                    line.className = info && info.available ? 'mt-2 text-success' : 'mt-2 text-danger fw-semibold';
-                });
-            }
-            if (!preset) {
-                document.querySelector('input[name="study-design"][value="interface-study"]').disabled = true;
-                document.querySelector('input[name="study-design"][value="custom"]').checked = true;
-                setStudyDesign('custom');
+                console.error(error);
+                alert('The questionnaire could not be uploaded.');
             }
         }
 
-        // The frozen config plus the recruitment fields of this form (pure; tested in node).
-        function presetStudyConfig(preset, recruitment) {
-            const config = JSON.parse(JSON.stringify(preset.config));
-            if (recruitment.prolific_code) config.prolific_code = recruitment.prolific_code;
-            return config;
-        }
-
-        const TEXT_EVIDENCE_OPTIONS = [
-            ['', 'Study setting'],
-            ['text-bridge', 'Text bridge (thesis)'],
-            ['t0', 'Names only (baseline)'],
-            ['text-centroid', 'Sentence-chosen examples (earlier)'],
-            ['fusion', 'Legacy: fusion map'],
-            ['t1', 'Legacy: names + genres, plot, tags'],
-            ['t2', 'Legacy: names + genres, plot, tags, reviews'],
+        // the fixed inputs of sections 2-4, 6 and the legacy block <-> the form state
+        const FIELDS = [
+            ['reranking-strategy', 'reranking_strategy', el => el.value],
+            ['latent-encoder-beta', 'latent_encoder_beta', el => el.value],
+            ['text-evidence', 'text_evidence', el => el.value],
+            ['selection-strength', 'selection_signal_weight', el => parseFloat(el.value || '0')],
+            ['num-iterations', 'num_iterations', el => parseInt(el.value || '3', 10)],
+            ['num-recommendations', 'num_recommendations', el => parseInt(el.value || '20', 10)],
+            ['slider-pool', 'slider_pool', el => el.value],
+            ['require-goal', 'require_goal', el => el.checked],
+            ['show-history', 'show_steering_history', el => el.checked],
+            ['recall-line', 'recall_steering_line', el => el.checked],
+            ['text-examples', 'text_examples', el => el.checked],
+            ['randomize-approach-order', 'randomize', el => el.checked],
+            ['time-estimate', 'time_estimate', el => el.value.trim(), 'timeEdited'],
+            ['study-intro-text', 'intro_html', el => el.value.trim(), 'introEdited'],
+            ['min-width', 'min_width', el => parseInt(el.value || '1280', 10)],
+            ['min-height', 'min_height', el => parseInt(el.value || '600', 10)],
         ];
-        // One line per steering step; the details are in docs/equations.md.
-        const STRATEGY_HELP = {
-            'latent-centroid': 'Moves the user vector towards the concept\'s movies: their mean minus the mean of all (β = 2.15). Thesis, Ch. 4; equations.md §13.',
-            'latent-encoder': 'Moves the user vector along the direction the SAE reads the concept with. Thesis, Ch. 4; equations.md §15.',
-            'latent-additive': 'Adds to the concept\'s units in the SAE code and decodes it. Thesis, Ch. 4; equations.md §12.',
-            'feature-conditioned': 'Blends an SAE score into the recommender\'s score; the mechanism of the earlier slider study. Thesis, Ch. 5; equations.md §10.',
-            'latent-share': 'Moves a share of the profile towards or away from a concept (Knots to Knobs). Equations.md §11.',
-            'latent-perturbation': 'Legacy: perturbs the seed with the decoded adjustment. Not used in the thesis.',
-            'constrained-subset': 'Legacy: keeps only items above an SAE-score threshold. Not used in the thesis.',
-        };
-        function refreshStrategyHelp() {
-            const value = document.getElementById('reranking-strategy')?.value || '';
-            const help = document.getElementById('reranking-strategy-help');
-            if (help) help.textContent = STRATEGY_HELP[value] || '';
-            const beta = document.getElementById('latent-encoder-beta-group');
-            if (beta) beta.style.display = value === 'latent-encoder' ? '' : 'none';
+        const LEGACY_FIELDS = [
+            ['dataset-select', 'dataset', el => el.value],
+            ['base-recommender', 'base', el => el.value],
+            ['sae-model', 'sae', el => el.value],
+            ['comparison-mode', 'comparison_mode', el => el.value],
+            ['interaction-mode', 'interaction_mode', el => el.value],
+            ['feature-selection', 'feature_selection_algorithm', el => el.value],
+            ['text-composition', 'text_composition', el => el.value],
+            ['text-top-k', 'text_top_k', el => parseInt(el.value || '6', 10)],
+            ['toggle-weight', 'toggle_weight', el => parseFloat(el.value || '0.65')],
+            ['reset-button', 'reset_button', el => el.checked],
+            ['text-suggestions', 'text_suggestions', el => el.checked],
+            ['examples-from-selection', 'examples_from_selection', el => el.checked],
+            ['example-top-k', 'example_top_k', el => parseInt(el.value || '6', 10)],
+            ['example-weight', 'example_weight', el => parseFloat(el.value || '0.65')],
+        ];
+
+        function setInput(el, value) {
+            if (el.type === 'checkbox') el.checked = !!value; else el.value = value ?? '';
         }
+
+        function syncInputs() {
+            FIELDS.forEach(([id, key]) => setInput(document.getElementById(id), form[key]));
+            LEGACY_FIELDS.forEach(([id, key]) => setInput(document.getElementById(id), form.legacy[key]));
+            refreshDependent();
+        }
+
+        function refreshDependent() {
+            const strategy = form.reranking_strategy;
+            document.getElementById('reranking-strategy-help').textContent = STRATEGY_HELP[strategy] || '';
+            document.getElementById('latent-encoder-beta-group').style.display = strategy === 'latent-encoder' ? '' : 'none';
+            const boosts = form.legacy.examples_from_selection ? '' : 'none';
+            document.getElementById('example-top-k-group').style.display = boosts;
+            document.getElementById('example-weight-group').style.display = boosts;
+            document.getElementById('comparison-mode').disabled = form.approaches.length !== 2;
+        }
+
+        function bindInputs() {
+            FIELDS.forEach(([id, key, read, edited]) => {
+                const el = document.getElementById(id);
+                el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', () => {
+                    form[key] = read(el);
+                    if (edited) form[edited] = true;
+                    refreshDependent();
+                    if (key === 'text_evidence') refreshTextEvidenceInfo();
+                });
+            });
+            LEGACY_FIELDS.forEach(([id, key, read]) => {
+                const el = document.getElementById(id);
+                el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', () => {
+                    form.legacy[key] = read(el);
+                    refreshDependent();
+                });
+            });
+            document.getElementById('approach-count').addEventListener('input', event => {
+                const count = Math.max(1, Math.min(5, parseInt(event.target.value || '1', 10) || 1));
+                if (count === form.approaches.length) return;
+                form = resizeForm(form, count, TEMPLATES, DESIGNS_BY_COUNT);
+                renderApproaches();
+                syncInputs();
+            });
+            document.getElementById('questionnaire-file').addEventListener('change', event =>
+                uploadQuestionnaire(event.target, value => setFinalQuestionnaire(value)));
+            document.querySelectorAll('input[name="study-design"]').forEach(radio =>
+                radio.addEventListener('change', () => setStudyDesign(radio.value)));
+        }
+
+        // ---- text method information (as before: what a text map grounds phrases on) -------------------------------
         const textEvidenceStats = {};
 
         function formatCount(n) {
@@ -696,561 +939,78 @@
             return textEvidenceStats[key];
         }
 
-        // The info line under each "Text evidence" select; an approach on "Study setting" shows the study's kind.
         function refreshTextEvidenceInfo() {
-            const studyKind = document.getElementById('text-evidence')?.value || '';
             document.querySelectorAll('.text-evidence-info').forEach(el => {
-                const approach = el.dataset.approach !== undefined ? approaches[+el.dataset.approach] : null;
-                const kind = (approach?.text_evidence || '') || studyKind;
-                const modelId = approach?.sae || preferredTopKModelId();
                 el.textContent = describeTextEvidence(null);
-                fetchTextEvidence(kind, modelId).then(info => {
-                    el.textContent = describeTextEvidence(info);
-                });
+                fetchTextEvidence(form.text_evidence, form.legacy.sae).then(info => { el.textContent = describeTextEvidence(info); });
             });
-        }
-
-        function createApproach(index) {
-            const mode = defaultSteeringMode(index);
-            return {
-                id: `approach_${index + 1}`,
-                name: approachLabel(index),
-                base: 'elsa',
-                sae: preferredTopKModelId(),
-                steering_mode: mode,
-                enabled_modalities: [...PRIMARY_MODALITIES[mode]],
-                feature_selection_algorithm: 'personalized_grouped_topk',
-                text_steering_top_k: 6,
-                text_composition_mode: 'replace',
-                text_evidence: mode === 'text' ? 'text-bridge' : '',
-                example_selection_top_k: 6,
-                use_selected_movies_as_examples: false,
-                example_selection_weight: 0.65,
-                selection_signal_weight: 0.25,
-                toggle_default_weight: 0.65,
-                phase_questionnaire_file: defaultPhaseQuestionnaire(mode),
-            };
-        }
-
-        function ensureApproachCount() {
-            const count = Math.max(1, Math.min(5, parseInt(document.getElementById('approach-count').value || '1', 10)));
-            while (approaches.length < count) {
-                approaches.push(createApproach(approaches.length));
-            }
-            if (approaches.length > count) {
-                approaches = approaches.slice(0, count);
-            }
-            approaches = approaches.map((approach, index) => ({
-                ...approach,
-                id: approach.id || `approach_${index + 1}`,
-                name: approach.name || approachLabel(index),
-                enabled_modalities: approach.enabled_modalities || deriveEnabledModalities(approach.steering_mode || defaultSteeringMode(index)),
-                selection_signal_weight: approach.selection_signal_weight ?? defaultSelectionSignalWeight(approach.steering_mode || defaultSteeringMode(index)),
-                phase_questionnaire_file: approach.phase_questionnaire_file || ''
-            })).map(normalizeApproachControls);
-            updateComparisonModeVisibility();
-            renderApproachQuestionnaireStack();
-            renderApproachCards();
-        }
-
-        function updateComparisonModeVisibility() {
-            const count = approaches.length;
-            const select = document.getElementById('comparison-mode');
-            const sideBySideOption = select.querySelector('option[value="side_by_side"]');
-            const help = document.getElementById('comparison-mode-help');
-            const orderWrapper = document.getElementById('approach-order-wrapper');
-            sideBySideOption.disabled = count !== 2;
-            if (count !== 2 && select.value === 'side_by_side') {
-                select.value = 'sequential';
-            }
-            orderWrapper.style.display = count > 1 ? '' : 'none';
-            help.textContent = count === 2
-                ? 'Sequential or side-by-side are both available for exactly 2 approaches.'
-                : 'Only sequential is available for the current number of approaches.';
-        }
-
-        const openAdvanced = new Set();  // approach cards whose advanced section stays open across re-renders
-
-        function renderApproachCards() {
-            const container = document.getElementById('approach-configs');
-            container.innerHTML = approaches.map((approach, index) => `
-                <div class="approach-card">
-                    <h6><span class="approach-badge">${String.fromCharCode(65 + index)}</span>${approachLabel(index)}</h6>
-                    <div class="mb-3">
-                        <label class="form-label">Displayed name</label>
-                        <input type="text" class="form-control" value="${approach.name}" onchange="updateApproachField(${index}, 'name', this.value)">
-                    </div>
-                    <div class="mb-3 approach-controls-panel">
-                        <label class="form-label">Participant control</label>
-                        <div class="modality-grid">
-                            ${[
-                                ['sliders', 'Sliders'],
-                                ['text', 'Text']
-                            ].map(([value, label]) => `
-                                <label class="modality-chip">
-                                    <input type="radio" name="primary-control-${index}" value="${value}"
-                                        ${approach.steering_mode === value ? 'checked' : ''}
-                                        onchange="setPrimaryControl(${index}, '${value}')">
-                                    <span>${label}</span>
-                                </label>
-                            `).join('')}
-                        </div>
-                        ${PRIMARY_CONTROLS.includes(approach.steering_mode) ? '' : `
-                        <div class="form-text text-warning-emphasis" data-legacy-control="${approach.steering_mode}">
-                            Legacy control: ${legacyControlLabel(approach.steering_mode)} (set under "Advanced and legacy settings").
-                        </div>`}
-                        <div class="form-text">The interface study uses sliders in one approach and text in the other, never both.</div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Selection strength</label>
-                        <input type="number" class="form-control" min="0" max="1" step="0.05"
-                            value="${approach.selection_signal_weight ?? defaultSelectionSignalWeight(approach.steering_mode)}"
-                            onchange="updateApproachField(${index}, 'selection_signal_weight', parseFloat(this.value || '${defaultSelectionSignalWeight(approach.steering_mode)}'))">
-                        <div class="form-text">How much the movies a participant selects pull the list (the thesis uses 0.25).</div>
-                    </div>
-                    <details class="advanced-settings" ${openAdvanced.has(index) ? 'open' : ''}
-                        ontoggle="this.open ? openAdvanced.add(${index}) : openAdvanced.delete(${index})">
-                        <summary>Advanced and legacy settings</summary>
-                        <div class="mt-2">
-                            <label class="form-label">Legacy control</label>
-                            <select class="form-select" onchange="setLegacyControl(${index}, this.value)">
-                                <option value="" ${PRIMARY_CONTROLS.includes(approach.steering_mode) ? 'selected' : ''}>None: use the choice above</option>
-                                ${LEGACY_CONTROLS.map(([value, label]) => `
-                                    <option value="${value}" ${approach.steering_mode === value ? 'selected' : ''}>${label}</option>
-                                `).join('')}
-                            </select>
-                        </div>
-                        <div class="row g-2 mt-1">
-                            <div class="col-md-6">
-                                <label class="form-label">Base recommender</label>
-                                <select class="form-select" onchange="updateApproachField(${index}, 'base', this.value)">
-                                    <option value="elsa" selected>ELSA</option>
-                                </select>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">SAE model</label>
-                                <select class="form-select" onchange="updateApproachField(${index}, 'sae', this.value)">
-                                    ${saeModels.map(model => `
-                                        <option value="${model.id}" ${approach.sae === model.id ? 'selected' : ''}>${model.name}</option>
-                                    `).join('')}
-                                </select>
-                            </div>
-                        </div>
-                        <div class="mt-2" ${usesSliderSettings(approach.steering_mode) ? '' : 'style="display:none;"'}>
-                            <label class="form-label">Which concepts are shown</label>
-                            <select class="form-select" onchange="updateApproachField(${index}, 'feature_selection_algorithm', this.value)">
-                                ${featureSelectionAlgorithms.map(algorithm => `
-                                    <option value="${algorithm.id}" ${approach.feature_selection_algorithm === algorithm.id ? 'selected' : ''}>
-                                        ${algorithm.name}
-                                    </option>
-                                `).join('')}
-                            </select>
-                            <div class="mt-2" ${usesToggleSettings(approach.steering_mode) ? '' : 'style="display:none;"'}>
-                                <label class="form-label">Toggle weight</label>
-                                <input type="number" class="form-control" min="0.1" max="1" step="0.05"
-                                    value="${approach.toggle_default_weight || 0.65}"
-                                    onchange="updateApproachField(${index}, 'toggle_default_weight', parseFloat(this.value || '0.65'))">
-                            </div>
-                        </div>
-                        <div class="mt-2" ${approach.enabled_modalities?.includes('text') ? '' : 'style="display:none;"'}>
-                            <label class="form-label">Text method for this approach</label>
-                            <select class="form-select"
-                                onchange="updateApproachField(${index}, 'text_evidence', this.value); refreshTextEvidenceInfo()">
-                                ${TEXT_EVIDENCE_OPTIONS.map(([value, label]) => `
-                                    <option value="${value}" ${(approach.text_evidence || '') === value ? 'selected' : ''}>${label}</option>
-                                `).join('')}
-                            </select>
-                            <div class="form-text text-evidence-info" data-text-evidence-kind="${approach.text_evidence || ''}" data-approach="${index}"></div>
-                            <div class="row g-2 mt-1">
-                                <div class="col-md-6">
-                                    <label class="form-label">A second request</label>
-                                    <select class="form-select"
-                                        onchange="updateApproachField(${index}, 'text_composition_mode', this.value)">
-                                        <option value="replace" ${(approach.text_composition_mode || 'replace') === 'replace' ? 'selected' : ''}>Replaces the first (thesis)</option>
-                                        <option value="add" ${approach.text_composition_mode === 'add' ? 'selected' : ''}>Legacy: adds to the first</option>
-                                        <option value="intersect" ${approach.text_composition_mode === 'intersect' ? 'selected' : ''}>Legacy: intersects with the first</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label">Concepts per request (names only)</label>
-                                    <input type="number" class="form-control" min="1" max="12"
-                                        value="${approach.text_steering_top_k || 6}"
-                                        onchange="updateApproachField(${index}, 'text_steering_top_k', parseInt(this.value || '6', 10))">
-                                </div>
-                            </div>
-                        </div>
-                        <div class="form-check form-switch mt-2">
-                            <input class="form-check-input" type="checkbox"
-                                ${approach.enabled_modalities?.includes('reset') ? 'checked' : ''}
-                                onchange="toggleApproachReset(${index}, this.checked)">
-                            <label class="form-check-label">Legacy: show a reset button</label>
-                        </div>
-                        <div class="form-check form-switch mt-2">
-                            <input class="form-check-input" type="checkbox"
-                                ${approach.use_selected_movies_as_examples ? 'checked' : ''}
-                                onchange="updateApproachField(${index}, 'use_selected_movies_as_examples', this.checked)">
-                            <label class="form-check-label">Legacy: selected movies steer as examples</label>
-                            <div class="form-text">${exampleSourceHelp(approach)}</div>
-                        </div>
-                        <div class="row g-2" ${approach.use_selected_movies_as_examples ? '' : 'style="display:none;"'}>
-                            <div class="col-md-6">
-                                <label class="form-label">Example top-K</label>
-                                <input type="number" class="form-control" min="1" max="12"
-                                    value="${approach.example_selection_top_k || 6}"
-                                    onchange="updateApproachField(${index}, 'example_selection_top_k', parseInt(this.value || '6', 10))">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Example strength</label>
-                                <input type="number" class="form-control" min="0" max="1" step="0.05"
-                                    value="${approach.example_selection_weight ?? 0.65}"
-                                    onchange="updateApproachField(${index}, 'example_selection_weight', parseFloat(this.value || '0.65'))">
-                            </div>
-                        </div>
-                    </details>
-                </div>
-            `).join('');
-            refreshTextEvidenceInfo();
-        }
-
-        function updateApproachField(index, field, value) {
-            approaches[index][field] = value;
-            if (field === 'steering_mode') {
-                approaches[index].enabled_modalities = deriveEnabledModalities(value);
-            }
-            if (field === 'sae' || field === 'steering_mode' || field === 'use_selected_movies_as_examples') {
-                renderApproachCards();
-                renderApproachQuestionnaireStack();
-            }
-        }
-
-        function setFeatureControlType(index, controlType) {
-            const current = new Set(approaches[index].enabled_modalities || []);
-            current.delete('sliders');
-            current.delete('toggles');
-            if (controlType === 'sliders' || controlType === 'toggles') {
-                current.add(controlType);
-            }
-            approaches[index].enabled_modalities = Array.from(current);
-            normalizeApproachControls(approaches[index]);
-            renderApproachCards();
-            renderApproachQuestionnaireStack();
-        }
-
-        function toggleApproachModality(index, modality, checked) {
-            const current = new Set(approaches[index].enabled_modalities || []);
-            if (checked) {
-                current.add(modality);
-                if (modality === 'sliders') current.delete('toggles');
-                if (modality === 'toggles') current.delete('sliders');
-            } else {
-                current.delete(modality);
-            }
-            approaches[index].enabled_modalities = Array.from(current);
-            normalizeApproachControls(approaches[index]);
-            renderApproachCards();
-            renderApproachQuestionnaireStack();
-        }
-
-        function toggleApproachReset(index, checked) {
-            const current = new Set(approaches[index].enabled_modalities || []);
-            if (checked) current.add('reset');
-            else current.delete('reset');
-            approaches[index].enabled_modalities = Array.from(current);
-            normalizeApproachControls(approaches[index]);
-            renderApproachCards();
-        }
-
-        function renderApproachQuestionnaireStack() {
-            const container = document.getElementById('approach-questionnaire-stack');
-            if (!container) return;
-
-            container.innerHTML = approaches.map((approach, index) => {
-                const kind = questionnaireKindOf(approach.phase_questionnaire_file);
-                const hasUploadedCustom = kind === 'custom' && !!approach.phase_questionnaire_file;
-                const customLabel = hasUploadedCustom
-                    ? `<span id="approach-questionnaire-filename-${index}" class="fw-semibold small">${approach.phase_questionnaire_file}</span>
-                       <span class="badge bg-info">uploaded</span>`
-                    : `<span class="text-muted small fst-italic">no file uploaded yet</span>`;
-
-                const fileInputDisabled = kind === 'custom' ? '' : 'disabled';
-
-                return `
-                <div class="questionnaire-item">
-                    <div class="questionnaire-item-title">${approach.name || approachLabel(index)} questionnaire</div>
-                    <div class="d-flex flex-column gap-1 mb-2">
-                        <label class="form-check d-flex align-items-center gap-2 m-0">
-                            <input class="form-check-input m-0" type="radio"
-                                name="approach-questionnaire-kind-${index}" value="implicit"
-                                ${kind === 'implicit' ? 'checked' : ''}
-                                onchange="setApproachQuestionnaireKind(${index}, 'implicit')">
-                            <span class="form-check-label">
-                                Implicit feedback (default) &mdash;
-                                <code class="small">${DEFAULT_QUESTIONNAIRES.implicit}</code>
-                            </span>
-                        </label>
-                        <label class="form-check d-flex align-items-center gap-2 m-0">
-                            <input class="form-check-input m-0" type="radio"
-                                name="approach-questionnaire-kind-${index}" value="explicit"
-                                ${kind === 'explicit' ? 'checked' : ''}
-                                onchange="setApproachQuestionnaireKind(${index}, 'explicit')">
-                            <span class="form-check-label">
-                                Explicit feedback (default) &mdash;
-                                <code class="small">${DEFAULT_QUESTIONNAIRES.explicit}</code>
-                            </span>
-                        </label>
-                        <label class="form-check d-flex align-items-center gap-2 m-0">
-                            <input class="form-check-input m-0" type="radio"
-                                name="approach-questionnaire-kind-${index}" value="custom"
-                                ${kind === 'custom' ? 'checked' : ''}
-                                onchange="setApproachQuestionnaireKind(${index}, 'custom')">
-                            <span class="form-check-label">
-                                Custom upload &mdash; ${customLabel}
-                            </span>
-                        </label>
-                    </div>
-                    <input type="file" class="form-control form-control-sm"
-                        id="approach-questionnaire-file-${index}" accept=".html,.htm" ${fileInputDisabled}>
-                    <div class="form-text">Pick a template explicitly. Your selection is preserved when you tweak steering mode or modalities above.</div>
-                </div>`;
-            }).join('');
-
-            approaches.forEach((approach, index) => {
-                const input = document.getElementById(`approach-questionnaire-file-${index}`);
-                if (!input) return;
-                input.addEventListener('change', async () => {
-                    try {
-                        await uploadQuestionnaire(
-                            `approach-questionnaire-file-${index}`,
-                            `approach-questionnaire-preview-${index}`,
-                            `approach-questionnaire-filename-${index}`,
-                            value => {
-                                approaches[index].phase_questionnaire_file = value;
-                                renderApproachQuestionnaireStack();
-                            }
-                        );
-                    } catch (error) {
-                        console.error(error);
-                        alert(`Failed to upload questionnaire for ${approach.name || approachLabel(index)}`);
-                    }
-                });
-            });
-        }
-
-        async function uploadQuestionnaire(inputId, previewId, nameId, assignCallback) {
-            const file = document.getElementById(inputId).files[0];
-            if (!file) return;
-            const formData = new FormData();
-            formData.append('file', file);
-            formData.append('plugin_name', 'sae_steering');
-            const resp = await fetch('/utils/upload', {
-                method: 'POST',
-                headers: { 'X-CSRFToken': '{{ csrf_token() }}' },
-                body: formData
-            });
-            const data = await resp.json();
-            assignCallback(data.upload_name);
-            // Per-approach cards do not render a separate preview/name node
-            // (the radio stack rerenders itself once `phase_questionnaire_file`
-            // is assigned), so both lookups are best-effort.
-            const previewEl = previewId ? document.getElementById(previewId) : null;
-            if (previewEl) previewEl.style.display = 'block';
-            const nameEl = nameId ? document.getElementById(nameId) : null;
-            if (nameEl) nameEl.textContent = file.name;
         }
 
         async function loadOptions() {
             try {
-                const [datasetsResp, saeResp, modesResp, algorithmResp] = await Promise.all([
+                const [datasetsResp, saeResp] = await Promise.all([
                     fetch('{{ url_for("sae_steering.available_datasets") }}'),
                     fetch('{{ url_for("sae_steering.available_sae_models") }}'),
-                    fetch('{{ url_for("sae_steering.available_steering_modes") }}'),
-                    fetch('{{ url_for("sae_steering.available_feature_selection_algorithms") }}')
                 ]);
-
                 const datasets = await datasetsResp.json();
                 saeModels = await saeResp.json();
-                steeringModes = await modesResp.json();
-                featureSelectionAlgorithms = await algorithmResp.json();
-
-                const datasetSelect = document.getElementById('dataset-select');
-                datasetSelect.innerHTML = '';
-                datasets.forEach(ds => {
-                    const option = document.createElement('option');
-                    option.value = ds.id;
-                    option.textContent = ds.name;
-                    datasetSelect.appendChild(option);
-                });
-                const fullMl = datasets.find(ds => ds.id === 'ml-32m-filtered');
-                datasetSelect.value = fullMl ? fullMl.id : (datasets[0]?.id || '');
-
-                approaches = [createApproach(0), createApproach(1)];
-                refreshStrategyHelp();
-                ensureApproachCount();
-                renderFinalQuestionnaireStatus();
+                document.getElementById('dataset-select').innerHTML = datasets.map(ds =>
+                    `<option value="${escapeHtml(ds.id)}">${escapeHtml(ds.name)}</option>`).join('');
+                const models = saeModels.length ? saeModels : [{ id: form.legacy.sae, name: form.legacy.sae }];
+                document.getElementById('sae-model').innerHTML = models.map(m =>
+                    `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join('');
             } catch (error) {
-                console.error('Error loading options:', error);
-                alert('Error loading configuration options');
+                console.error('Could not load the options', error);
             }
+            syncInputs();
         }
 
-        document.getElementById('approach-count').addEventListener('input', ensureApproachCount);
-
-        let useDefaultFinalQuestionnaire = true;
-
-        function renderFinalQuestionnaireStatus() {
-            const container = document.getElementById('final-questionnaire-status');
-            const hint = document.getElementById('final-questionnaire-hint');
-            if (uploadedQuestionnaire) {
-                container.innerHTML = `
-                    <span class="text-muted small">Current:</span>
-                    <span class="fw-semibold small">${uploadedQuestionnaire}</span>
-                    <span class="badge bg-info">uploaded</span>
-                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" style="font-size:.75em" onclick="resetFinalQuestionnaire()">reset to default</button>`;
-                hint.textContent = 'Upload another file to replace, or click "reset to default".';
-            } else if (useDefaultFinalQuestionnaire) {
-                container.innerHTML = `
-                    <span class="text-muted small">Current:</span>
-                    <code class="small">${DEFAULT_QUESTIONNAIRES.final}</code>
-                    <span class="badge bg-secondary">default</span>
-                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" style="font-size:.75em" onclick="clearFinalQuestionnaire()">remove</button>`;
-                hint.textContent = 'Upload a custom file to override.';
-            } else {
-                container.innerHTML = `
-                    <span class="text-muted small">Current:</span>
-                    <span class="text-muted small fst-italic">none</span>
-                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" style="font-size:.75em" onclick="resetFinalQuestionnaire()">restore default</button>`;
-                hint.textContent = 'Upload a file or click "restore default".';
-            }
-        }
-
-        function clearFinalQuestionnaire() {
-            useDefaultFinalQuestionnaire = false;
-            uploadedQuestionnaire = null;
-            document.getElementById('questionnaire-file').value = '';
-            renderFinalQuestionnaireStatus();
-        }
-
-        function resetFinalQuestionnaire() {
-            useDefaultFinalQuestionnaire = true;
-            uploadedQuestionnaire = null;
-            document.getElementById('questionnaire-file').value = '';
-            renderFinalQuestionnaireStatus();
-        }
-
-        document.getElementById('questionnaire-file').addEventListener('change', async () => {
-            try {
-                await uploadQuestionnaire('questionnaire-file', 'final-questionnaire-status', 'final-questionnaire-status', value => {
-                    uploadedQuestionnaire = value;
-                    useDefaultFinalQuestionnaire = false;
-                    renderFinalQuestionnaireStatus();
-                });
-            } catch (error) {
-                console.error(error);
-                alert('Failed to upload final questionnaire file');
-            }
-        });
-
-        document.getElementById('create-study-form').addEventListener('submit', async event => {
-            event.preventDefault();
-
-            const approachCount = approaches.length;
-            const comparisonMode = approachCount === 1
-                ? 'none'
-                : (approachCount === 2 ? document.getElementById('comparison-mode').value : 'sequential');
-            const studyIntroText = document.getElementById('study-intro-text').value.trim();
-            const timeEstimate = document.getElementById('time-estimate').value.trim();
-            const prolificCode = document.getElementById('prolific-code').value.trim();
-            const recruitment = { prolific_code: prolificCode };
-
-            if (studyDesign === 'interface-study' && studyPresets['interface-study']) {
-                await submitStudyConfig(presetStudyConfig(studyPresets['interface-study'], recruitment));
-                return;
-            }
-
-            const models = approaches.map(approachToModel);
-            const noControl = approachesWithoutControl(models);
-            if (noControl.length && !confirm(
-                `${noControl.join(', ')}: participants get no control (movie selection only). Create the study anyway?`
-            )) {
-                return;
-            }
-
-            const configData = {
-                dataset: document.getElementById('dataset-select').value,
-                enable_comparison: approachCount > 1,
-                comparison_mode: comparisonMode,
-                randomize_approach_order: approachCount > 1
-                    ? document.getElementById('randomize-approach-order').checked
-                    : false,
-                approach_count: approachCount,
-                models,
-                steering_mode: models[0]?.steering_mode || 'sliders',
-                feature_selection_algorithm: models[0]?.feature_selection_algorithm || 'personalized_grouped_topk',
-                interaction_mode: document.getElementById('interaction-mode').value,
-                num_recommendations: parseInt(document.getElementById('num-recommendations').value, 10),
-                num_iterations: parseInt(document.getElementById('num-iterations').value, 10),
-                text_steering: { max_query_chars: 200 },
-                reranking_strategy: document.getElementById('reranking-strategy')?.value || 'latent-centroid',
-                text_evidence: document.getElementById('text-evidence')?.value || undefined,
-                latent_encoder_beta: (document.getElementById('reranking-strategy')?.value === 'latent-encoder'
-                    && parseFloat(document.getElementById('latent-encoder-beta')?.value) > 0)
-                    ? parseFloat(document.getElementById('latent-encoder-beta').value) : undefined,
-                enabled_modalities: models[0]?.enabled_modalities || deriveEnabledModalities(models[0]?.steering_mode || 'sliders'),
-                selection_signal_weight: models[0]?.selection_signal_weight ?? defaultSelectionSignalWeight(models[0]?.steering_mode || 'sliders'),
-                show_general_features: false,
-                skip_participation_details: true,
-                disable_demographics: true,
-                time_estimate: timeEstimate || '10-15 minutes'
-            };
-
-            if (studyIntroText) {
-                configData.text_overrides = { study_intro: studyIntroText };
-            }
-            if (uploadedQuestionnaire) {
-                configData.questionnaire_file = uploadedQuestionnaire;
-            } else if (useDefaultFinalQuestionnaire) {
-                configData.questionnaire_file = DEFAULT_QUESTIONNAIRES.final;
-            }
-            if (prolificCode) {
-                configData.prolific_code = prolificCode;
-            }
-            await submitStudyConfig(configData);
-        });
-
+        // ---- create -------------------------------------------------------------------------------------------------
         async function submitStudyConfig(configData) {
             try {
                 const response = await fetch('/create-user-study', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': '{{ csrf_token() }}'
-                    },
-                    body: JSON.stringify({
-                        parent_plugin: 'sae_steering',
-                        config: configData
-                    }),
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+                    body: JSON.stringify({ parent_plugin: 'sae_steering', config: configData }),
                     redirect: 'follow'
                 });
-
                 if (response.redirected) {
                     window.location.href = response.url;
                     return;
                 }
-
                 const text = await response.text();
-                if (response.ok) {
-                    window.location.href = '{{ url_for("main.administration") }}';
-                } else {
-                    alert('Error creating study: ' + text);
-                }
+                if (response.ok) window.location.href = '{{ url_for("main.administration") }}';
+                else alert('Error creating study: ' + text);
             } catch (error) {
                 console.error('Error creating study:', error);
                 alert('Error creating study. Please try again.');
             }
         }
 
-        loadOptions();
-        loadStudyPresets();
+        document.getElementById('create-study-form').addEventListener('submit', async event => {
+            event.preventDefault();
+            const recruitment = {
+                prolific_code: document.getElementById('prolific-code').value.trim(),
+                study_name: document.getElementById('study-name').value.trim(),
+            };
+            const preset = STUDY_PRESETS.find(p => p.id === studyDesign);
+            if (preset) {
+                await submitStudyConfig(presetStudyConfig(preset, recruitment));
+                return;
+            }
+            const config = customStudyConfig(BASE, form, recruitment);
+            const noControl = approachesWithoutControl(config.models);
+            if (noControl.length && !confirm(`${noControl.join(', ')}: participants get no control (movie selection only). Create the study anyway?`)) {
+                return;
+            }
+            await submitStudyConfig(config);
+        });
+
+        bindInputs();
+        renderApproaches();
+        syncInputs();
+        setStudyDesign(studyDesign);
+        loadOptions().then(() => { document.getElementById('create-study-form').dataset.ready = '1'; });
     </script>
 </body>
 </html>

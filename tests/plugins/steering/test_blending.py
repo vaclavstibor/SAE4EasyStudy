@@ -228,9 +228,12 @@ class _StubLatentRuntime:
     def __init__(self):
         self.calls = []
 
-    def rank(self, seed, neuron_adjustments, alpha_max, *, operator="latent-share", beta=None):
+    def rank(self, seed, neuron_adjustments, alpha_max, *, operator="latent-share", beta=None, text_vector=None):
+        # the same keywords as LatentRuntime.rank: the recommender passes the text request's vector (design A, the T
+        # condition) as text_vector, None without a request
         self.calls.append(
-            {"adjustments": dict(neuron_adjustments), "alpha_max": alpha_max, "operator": operator, "beta": beta}
+            {"adjustments": dict(neuron_adjustments), "alpha_max": alpha_max, "operator": operator, "beta": beta,
+             "text_vector": None if text_vector is None else np.asarray(text_vector).tolist()}
         )
         return {
             "base_scores": np.array([0.9, 0.5, 0.1]),
@@ -267,7 +270,7 @@ def test_latent_additive_routes_to_the_latent_runtime_with_its_beta(monkeypatch)
         {"latent_share_alpha_max": 0.2, "latent_additive_beta": 5.5},
     )
     assert calls == [
-        {"adjustments": {0: 2.0}, "alpha_max": 0.2, "operator": "latent-additive", "beta": 5.5}
+        {"adjustments": {0: 2.0}, "alpha_max": 0.2, "operator": "latent-additive", "beta": 5.5, "text_vector": None}
     ]
     assert [r["movie_id"] for r in payload["results"]] == [103, 101, 102]
     debug = payload["debug"]
@@ -411,3 +414,14 @@ def test_latent_encoder_routes_to_the_runtime_with_its_beta(monkeypatch):
     assert calls[0]["beta"] == 5.0
     _, calls = _latent_route(monkeypatch, "latent-centroid", None)
     assert calls[0]["beta"] == 2.15
+
+
+def test_the_text_requests_vector_reaches_the_latent_runtime_unchanged(monkeypatch):
+    """The T condition (design A): reranking_params["text_vector"] goes to LatentRuntime.rank as text_vector, for the
+    step operators that add it (centroid, encoder); without a request it is None."""
+    _, calls = _latent_route(monkeypatch, "latent-centroid", {"text_vector": [0.5, -0.25]})
+    assert calls[0]["text_vector"] == [0.5, -0.25] and calls[0]["operator"] == "latent-centroid"
+    _, calls = _latent_route(monkeypatch, "latent-encoder", {"text_vector": [1.0, 0.0]})
+    assert calls[0]["text_vector"] == [1.0, 0.0]
+    _, calls = _latent_route(monkeypatch, "latent-centroid", None)
+    assert calls[0]["text_vector"] is None

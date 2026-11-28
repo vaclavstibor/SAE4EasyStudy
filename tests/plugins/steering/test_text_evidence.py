@@ -349,8 +349,8 @@ def test_create_form_offers_latent_centroid_and_text_evidence():
         assert f'<option value="{kind}">' in html
     for legacy in ("latent-perturbation", "constrained-subset", "fusion", "t1", "t2"):
         assert html.index(f'<option value="{legacy}">') > html.index('<optgroup label="Legacy')
-    assert '<details class="advanced-settings' in html
-    # Study level and per approach are sent with the study config.
-    assert "text_evidence: document.getElementById('text-evidence')" in html
-    assert "text_evidence: normalized.text_evidence" in html
+    assert '<details class="legacy-settings' in html  # the settings of the 2025 study and old demos: one collapsed block
+    # The text method is chosen once and sent with every approach that has text (UI fix 2026-11-28).
+    assert "['text-evidence', 'text_evidence', el => el.value]" in html
+    assert "model.text_evidence = form.text_evidence;" in html
     assert 'url_for("sae_steering.text_evidence_stats")' in html

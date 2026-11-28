@@ -81,14 +81,17 @@ def test_the_study_configs_controls_are_sliders_then_text():
     assert [model_page_control(conf, m)[0] for m in conf["models"]] == ["sliders", "text"]
 
 
-def test_the_form_preset_is_the_shipped_study_config_and_renders_s_and_t():
-    presets = {p["id"]: p for p in load_study_presets()}
-    preset = presets["interface-study"]
-    shipped = json.loads((ROOT / preset["source"]).read_text(encoding="utf-8"))
-    assert preset["config"] == shipped and preset["source"] == "qa/configs/study_s_vs_t.json"
-    conf = normalize_study_config(preset["config"])
-    assert [model_page_control(conf, m)[0] for m in conf["models"]] == ["sliders", "text"]
-    _assert_page_shows_the_control(conf, preset["config"]["models"], "preset")
+def test_the_form_presets_are_the_shipped_configs_in_order_and_render_their_controls():
+    """The three-way study first (the December study), then the two-way one (id kept); each is its file exactly."""
+    presets = load_study_presets()
+    assert [p["id"] for p in presets] == ["three-way-study", "interface-study"]
+    assert [p["source"] for p in presets] == ["qa/configs/study_s_t_c.json", "qa/configs/study_s_vs_t.json"]
+    assert [p["design"] for p in presets] == ["3 approaches: sliders, text, clicks", "2 approaches: sliders, text"]
+    for preset in presets:
+        shipped = json.loads((ROOT / preset["source"]).read_text(encoding="utf-8"))
+        assert preset["config"] == shipped
+        conf = normalize_study_config(preset["config"])
+        _assert_page_shows_the_control(conf, preset["config"]["models"], preset["id"])
 
 
 def test_the_bug_config_renders_movie_selection_only_and_is_flagged_as_explicit():
@@ -131,73 +134,182 @@ def _form_const(name):
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 FORM_PURE = (
-    [_form_const(n) for n in ("DEFAULT_QUESTIONNAIRES", "PRIMARY_CONTROLS", "PRIMARY_MODALITIES", "LEGACY_CONTROLS")]
+    [_form_const(n) for n in ("CONTROLS", "CONTROL_WORDS", "CONTROL_IDS", "CONTROL_NAMES", "QUESTIONNAIRES")]
     + [
         _form_function(n)
         for n in (
-            "defaultPhaseQuestionnaire", "deriveSteeringModeFromModalities", "defaultSelectionSignalWeight",
-            "normalizeApproachControls", "deriveEnabledModalities", "approachLabel", "defaultSteeringMode",
-            "createApproach", "approachToModel", "approachesWithoutControl", "presetStudyConfig",
+            "clone", "approachLabel", "isTextControl", "designWords", "modelTemplates", "defaultControl", "nextId",
+            "defaultFinalQuestionnaire", "minWindowMessage", "defaultForm", "resizeForm", "customStudyConfig",
+            "withRecruitment", "presetStudyConfig", "approachesWithoutControl",
         )
     ]
 )
+THREE_WAY = json.loads((ROOT / "qa/configs/study_s_t_c.json").read_text(encoding="utf-8"))
+TWO_WAY = json.loads((ROOT / "qa/configs/study_s_vs_t.json").read_text(encoding="utf-8"))
 
 
 def _run_form_js(body):
-    script = "\n".join(FORM_PURE) + "\nfunction preferredTopKModelId() { return 'TopKSAE-1024'; }\n" + body
+    script = "\n".join(FORM_PURE) + "\nconst BASE = %s; const TWO = %s;\n" % (json.dumps(THREE_WAY), json.dumps(TWO_WAY)) + body
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
     return json.loads(out.stdout)
 
 
 @needs_node
-def test_the_forms_default_custom_design_is_sliders_then_text_never_none():
-    models = _run_form_js(
-        "console.log(JSON.stringify([0, 1, 2].map(i => approachToModel(createApproach(i), i))))"
-    )
-    assert [m["steering_mode"] for m in models] == ["sliders", "text", "text"]
-    assert models[0]["enabled_modalities"] == ["sliders", "reset"]
-    assert models[1]["enabled_modalities"] == ["text", "reset"] and models[1]["text_evidence"] == "text-bridge"
-    assert {m["selection_signal_weight"] for m in models} == {0.25}
-    conf = normalize_study_config({"comparison_mode": "sequential", "models": models})
-    _assert_page_shows_the_control(conf, models, "form default")
+def test_an_untouched_custom_design_is_the_three_way_study():
+    sent = _run_form_js("console.log(JSON.stringify(customStudyConfig(BASE, defaultForm(BASE), {})))")
+    assert sent == THREE_WAY
+    conf = normalize_study_config(sent)
+    assert [model_page_control(conf, m)[0] for m in conf["models"]] == ["sliders", "text", "examples"]
+    _assert_page_shows_the_control(conf, sent["models"], "form default")
+    # the block questionnaire after every approach, clicks included; the ranks at the end
+    assert {m["phase_questionnaire_file"] for m in sent["models"]} == {"sae_interface_study_block_questionnaire.html"}
+    assert sent["questionnaire_file"] == "sae_interface_study_final_questionnaire_ranks.html"
+
+
+@needs_node
+def test_two_approaches_take_the_two_way_questionnaire_intro_and_time():
+    sent = _run_form_js(
+        "const f = resizeForm(defaultForm(BASE), 2, modelTemplates(BASE), {3: BASE, 2: TWO});"
+        "console.log(JSON.stringify(customStudyConfig(BASE, f, {})))")
+    assert [(m["id"], m["steering_mode"]) for m in sent["models"]] == [("s", "sliders"), ("t", "text")]
+    assert sent["questionnaire_file"] == "sae_interface_study_final_questionnaire.html"
+    assert sent["text_overrides"]["study_intro"] == TWO_WAY["text_overrides"]["study_intro"]
+    assert sent["time_estimate"] == TWO_WAY["time_estimate"] and sent["approach_count"] == 2
+    # what the form says otherwise stays as in the three-way study (its options are the custom design's defaults)
+    for key in ("slider_pool", "show_steering_history", "recall_steering_line", "text_examples", "selection_signal_weight"):
+        assert sent[key] == THREE_WAY[key], key
+    _assert_page_shows_the_control(normalize_study_config(sent), sent["models"], "two approaches")
+
+
+@needs_node
+def test_every_control_of_the_form_makes_an_approach_the_steering_page_renders():
+    controls = _run_form_js("console.log(JSON.stringify(CONTROLS.map(c => c[0])))")
+    assert controls == ["sliders", "text", "examples", "both", "toggles", "none"]
+    sent = _run_form_js(
+        "const f = resizeForm(defaultForm(BASE), 6, modelTemplates(BASE), {});"
+        "CONTROLS.forEach((c, i) => { f.approaches[i].control = c[0]; });"
+        "console.log(JSON.stringify(customStudyConfig(BASE, f, {})))")
+    models = sent["models"]
+    assert [m["steering_mode"] for m in models] == controls
+    assert [m["id"] for m in models] == ["s", "t", "c", "st", "g", "n"]
+    assert models[3]["enabled_modalities"] == ["sliders", "text", "reset"] and models[3]["text_evidence"] == "text-bridge"
+    assert models[4]["enabled_modalities"] == ["toggles", "reset"] and models[5]["enabled_modalities"] == []
+    assert models[2]["example_step"] == THREE_WAY["models"][2]["example_step"]  # clicks: the study's frozen step
+    assert models[1]["text_bridge"] == THREE_WAY["models"][1]["text_bridge"]  # text: the study's frozen bridge
+    assert all(m["phase_questionnaire_file"] == "sae_interface_study_block_questionnaire.html" for m in models)
+    _assert_page_shows_the_control(normalize_study_config(sent), models, "every control")
+
+
+@needs_node
+def test_a_second_approach_with_the_same_control_gets_its_own_id():
+    sent = _run_form_js(
+        "const f = defaultForm(BASE); f.approaches[0].control = 'text'; f.approaches[2].control = 'sliders';"
+        "console.log(JSON.stringify(customStudyConfig(BASE, f, {}).models.map(m => [m.id, m.steering_mode])))")
+    assert sent == [["t2", "text"], ["t", "text"], ["s", "sliders"]]
 
 
 @needs_node
 def test_the_form_flags_an_approach_without_control():
     names = _run_form_js(
-        "const a = [createApproach(0), createApproach(1)];"
-        "a[1].enabled_modalities = []; a[1].steering_mode = 'none';"
-        "console.log(JSON.stringify(approachesWithoutControl(a.map(approachToModel))))"
-    )
-    assert names == ["Approach B"]
+        "const f = defaultForm(BASE); f.approaches[1].control = 'none'; f.approaches[1].name = 'Baseline';"
+        "console.log(JSON.stringify(approachesWithoutControl(customStudyConfig(BASE, f, {}).models)))")
+    assert names == ["Baseline"]
 
 
 @needs_node
-def test_the_forms_preset_path_sends_the_shipped_config_plus_the_completion_code():
-    preset = {p["id"]: p for p in load_study_presets()}["interface-study"]
-    sent = _run_form_js(
-        "const preset = %s; console.log(JSON.stringify(presetStudyConfig(preset, {prolific_code: 'C0DE'})))"
-        % json.dumps(preset)
-    )
-    assert sent.pop("prolific_code") == "C0DE"
-    assert sent == preset["config"]
+@pytest.mark.parametrize("preset_id", ["three-way-study", "interface-study"])
+def test_the_forms_preset_path_sends_the_shipped_config_plus_the_recruitment_fields(preset_id):
+    preset = {p["id"]: p for p in load_study_presets()}[preset_id]
+    plain, full = _run_form_js(
+        "const preset = %s; console.log(JSON.stringify([presetStudyConfig(preset, {prolific_code: '', study_name: ''}),"
+        " presetStudyConfig(preset, {prolific_code: 'C0DE', study_name: 'Pilot'})]))" % json.dumps(preset))
+    assert plain == preset["config"]  # nothing is added when the fields are empty
+    assert full.pop("prolific_code") == "C0DE" and full.pop("study_name") == "Pilot"
+    assert full == preset["config"]
 
 
-def test_the_form_keeps_legacy_controls_grouped_and_collapsed():
-    assert '<details class="custom-design mb-4" id="custom-design">' in FORM_SRC
-    assert '<summary>Advanced and legacy settings</summary>' in FORM_SRC
-    assert "['none', 'Movie selection only (no control)']" in FORM_SRC
-    # the primary choice offers only the two study controls
-    assert "['sliders', 'Sliders'],\n                                ['text', 'Text']" in FORM_SRC
+def test_the_study_name_is_read_by_no_server_code():
+    """study_name (the form's "only you see it" name) never changes behaviour: no server module reads it."""
+    readers = [p for p in (ROOT / "server").rglob("*.py") if "study_name" in p.read_text(encoding="utf-8", errors="ignore")]
+    assert readers == []
+
+
+def test_the_forms_hints_are_true_against_the_configs():
+    """Every hint that names what the three-way or the two-way study uses (sae_steering_create.html) holds."""
+    for conf in (THREE_WAY, TWO_WAY):
+        assert conf["reranking_strategy"] == "latent-centroid"  # "Centroid step (both interface studies)"
+        assert {m["text_evidence"] for m in conf["models"] if m["steering_mode"] == "text"} == {"text-bridge"}
+        assert conf["num_iterations"] == 3 and conf["num_recommendations"] == 20
+    assert THREE_WAY["selection_signal_weight"] == 0 and TWO_WAY["selection_signal_weight"] == 0.25
+    assert {m["selection_signal_weight"] for m in THREE_WAY["models"]} == {0}
+    assert {m["selection_signal_weight"] for m in TWO_WAY["models"]} == {0.25}
+    assert THREE_WAY["slider_pool"] == "not_mixed" and THREE_WAY["require_goal"] is True
+    assert (THREE_WAY["show_steering_history"], THREE_WAY["recall_steering_line"], THREE_WAY["text_examples"]) == (
+        False, True, False)
+    assert (THREE_WAY["min_resolution_width"], THREE_WAY["min_resolution_height"]) == (1280, 600)
+    for hint in ("Centroid step (both interface studies)", "Text bridge (both interface studies)",
+                 "The three-way study uses 0 (only the steering moves the list); the", "two-way study uses 0.25.",
+                 "Both interface studies use 3.", "Both interface studies use 20.",
+                 "The three-way study: a goal, no history panel, the line on the final", "The three-way study: 1280 &times; 600"):
+        assert hint in re.sub(r"\s+", " ", FORM_SRC), hint
+    assert "the thesis uses 0.25" not in FORM_SRC and "never both" not in FORM_SRC  # the two false hints of the old form
+
+
+@needs_node
+def test_the_window_message_of_the_three_way_study_is_the_forms_own_wording():
+    msg = _run_form_js("console.log(JSON.stringify(minWindowMessage(1280, 600)))")
+    assert msg == THREE_WAY["min_resolution_error"]
+
+
+def test_the_form_keeps_old_settings_in_one_collapsed_block():
+    assert FORM_SRC.count('<details class="legacy-settings') == 1
+    assert "Settings for the 2025 slider study and old demos" in FORM_SRC
+    assert "Legacy control" not in FORM_SRC and "Legacy: show a reset button" not in FORM_SRC
+    assert '<div id="custom-design" hidden>' in FORM_SRC  # shown only when "Custom design" is chosen
+
+
+@needs_node
+def test_the_administration_page_names_each_study_by_its_design():
+    """administration.html: a study's design in words is the create form's (study_presets.design_words), its name
+    (settings.study_name) comes first when set, the participant count is singular or plural, one status per study."""
+    from server.plugins.steering.study_presets import CONTROL_WORDS, design_words
+
+    src = (ROOT / "server/platform/web/templates/administration.html").read_text(encoding="utf-8")
+    script = re.findall(r"<script>(.*?)</script>", src, flags=re.S)[-1]
+    one_model = {"models": [{"id": "x"}]}  # no steering_mode: the default control, sliders
+    body = """
+    const m = OPTS.methods, call = (f, ...a) => m[f].apply(m, a);
+    const study = (conf, extra) => Object.assign({parent_plugin: 'sae_steering', settings: JSON.stringify(conf)}, extra || {});
+    console.log(JSON.stringify({
+      words: CONTROL_WORDS,
+      designs: [%s, %s, %s].map(c => call('studyDesign', study(c))),
+      names: [call('studyName', study(%s)), call('studyName', study(Object.assign({study_name: 'Pilot'}, %s)))],
+      people: [0, 1, 2].map(n => call('participantText', n)),
+      status: [{initialized: true, active: true}, {initialized: true, active: false}, {initialized: false},
+               {initialized: true, active: true, error: 'x'}].map(s => call('statusOf', s).text),
+    }))""" % (json.dumps(THREE_WAY), json.dumps(TWO_WAY), json.dumps(one_model), json.dumps(THREE_WAY),
+              json.dumps(TWO_WAY))
+    js = "const window = {}; let OPTS; function Vue(options) { OPTS = options; }\n" + script + body
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, timeout=30).stdout)
+    assert out["words"] == CONTROL_WORDS
+    assert out["designs"] == [design_words(THREE_WAY), design_words(TWO_WAY), design_words(one_model)] == [
+        "3 approaches: sliders, text, clicks", "2 approaches: sliders, text", "1 approach: sliders"]
+    assert out["names"] == ["3 approaches: sliders, text, clicks", "Pilot"]
+    assert out["people"] == ["no participants yet", "1 participant", "2 participants"]
+    assert out["status"] == ["Active", "Inactive", "Setting up", "Error"]
 
 
 @needs_node
 def test_the_create_forms_script_is_valid_javascript(tmp_path):
     jinja2 = pytest.importorskip("jinja2")
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(CREATE_FORM.parent)))
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(CREATE_FORM.parent)), autoescape=True)
     env.globals["url_for"] = lambda endpoint, **kw: "/" + endpoint
     env.globals["csrf_token"] = lambda: "tok"
-    html = env.get_template(CREATE_FORM.name).render(title="Create", create="Create", cancel="Cancel")
+    env.filters["tojson"] = lambda v: __import__("markupsafe").Markup(json.dumps(v))
+    html = env.get_template(CREATE_FORM.name).render(title="Create", create="Create Study", cancel="Cancel",
+                                                     select_dataset="Dataset", presets=load_study_presets(),
+                                                     slider_pool_sizes={"all": 668, "not_mixed": 224})
+    assert html.count('<input type="radio" name="study-design"') == 3 and 'value="three-way-study" checked' in html
     scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, flags=re.S | re.I)
     path = tmp_path / "form.js"
     path.write_text("\n;\n".join(scripts), encoding="utf-8")

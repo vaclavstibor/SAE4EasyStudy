@@ -30,6 +30,24 @@ def create():
         "create": tr("create"),
         "cancel": tr("cancel"),
     }
+    from ..study_presets import load_study_presets
+
+    # the one-click designs (the shipped config files, in the form's order); the page builds its custom design
+    # from the first one (the three-way study), so an untouched custom design equals that file
+    params["presets"] = load_study_presets()
+    # how many concepts each slider pool offers (the option's labels say it; read from the data, not typed in)
+    sizes = {}
+    try:
+        sizes["all"] = len(load_semantic_clusters(DEFAULT_TOPK_SAE_MODEL_ID)["clusters"])
+    except Exception:  # pragma: no cover - the label then names no number
+        pass
+    try:
+        from ..recommendation.semantic_registry import load_slider_pool
+
+        sizes["not_mixed"] = len(load_slider_pool("not_mixed"))
+    except Exception:  # pragma: no cover
+        pass
+    params["slider_pool_sizes"] = sizes
     return render_template("sae_steering_create.html", **params)
 
 

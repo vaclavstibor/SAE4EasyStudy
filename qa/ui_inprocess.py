@@ -33,6 +33,8 @@ the order of the phase-1 shots, so the file names match).
 
     python qa/ui_inprocess.py --out qa/screenshots/2026-11-28
     python qa/ui_inprocess.py --check --out qa/screenshots/2026-11-28-after
+    # the researcher pages; --admin-form makes the studies THROUGH the create form and checks what it stored
+    python qa/ui_inprocess.py --admin-form --out qa/screenshots/2026-11-28-admin-after --work /tmp/admin_db
     python qa/ui_inprocess.py --rerender qa/screenshots/2026-11-28 --out /tmp/rerender
 
 Environment (the container, no torch): a uv venv with playwright==1.65.2 (it ships Chromium 1255, already in
@@ -1054,6 +1056,179 @@ def participant(w, page, guid, conf):
     final_page(w)
 
 
+# ---- the researcher pages (UI fix 2026-11-28, admin pass) ----------------------------------------------------
+
+ADMIN = ("qa@example.com", "qa-walkthrough")
+CONFIGS = {"interface-study": QA / "configs" / "study_s_vs_t.json", "three-way": QA / "configs" / "study_s_t_c.json"}
+
+
+def admin_walk(args):
+    """Shoot the researcher pages (login, sign-up, administration empty and with studies, the create form with each
+    preset and with the custom design open, results, notify). Studies are made from the two config files by the JSON
+    endpoint (--admin) or through the form itself (--admin-form: click the choice, press Create Study; the stored
+    settings are compared with the file, and two custom studies are made with the form's controls). Their join links
+    and settings go to <out>/created.json, for qa/walkthrough.py --inprocess --work <work> --join-url ..."""
+    from playwright.sync_api import sync_playwright
+
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(args.work or tempfile.mkdtemp(prefix="ui_admin_")).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    app = build_app(work, Path(args.config).resolve())
+    errors, console, created = [], [], []
+    metrics = {"mode": "admin-form" if args.admin_form else "admin", "work": str(work), "app_errors": errors,
+               "console": console, "started": time.strftime("%Y-%m-%d %H:%M:%S")}
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        handler = InProcess(app, errors, redirects="state")
+        ctx.route(ORIGIN + "/**", handler)
+        page = ctx.new_page()
+        page.on("console", lambda m: console.append({"type": m.type, "text": m.text[:300], "url": page.url})
+                if m.type == "error" else None)
+        page.on("pageerror", lambda e: console.append({"type": "pageerror", "text": str(e)[:300], "url": page.url}))
+        api = InProcessRequest(handler)
+        w = Walk(page, out, metrics)
+
+        def go(path):
+            page.goto(ORIGIN + path, wait_until="commit")
+            arrive(page)
+            w.settle(600)
+
+        go("/login")
+        w.shoot("login")
+        go("/signup")
+        w.shoot("signup")
+        # the pages post with fetch and follow response.redirected, which an in-process route cannot signal: the
+        # account is made with the same two posts
+        token = re.search(r'csrf_token\W+value="([^"]+)"|csrf_token: "([^"]+)"|csrfToken: "([^"]+)"', page.content())
+        token = next(t for t in token.groups() if t) if token else ""
+        api.post("/signup", form={"email": ADMIN[0], "password": ADMIN[1], "csrf_token": token})
+        go("/login")
+        token = re.search(r'name="csrf_token" value="([^"]+)"|csrfToken: "([^"]+)"', page.content())
+        token = next(t for t in token.groups() if t) if token else ""
+        resp = api.post("/login", form={"email": ADMIN[0], "password": ADMIN[1], "csrf_token": token})
+        record("admin sign-up and login", "login", urlparse(resp.url).path.startswith("/administration"), resp.url)
+        go("/administration")
+        w.shoot("admin_empty")
+        go("/sae_steering/create")
+        w.shoot("create_default")
+        choices = page.eval_on_selector_all('input[name="study-design"]', "els => els.map(e => e.value)")
+        metrics["design_choices"] = choices
+        for value in choices:
+            if value == "custom":
+                continue
+            page.check('input[name="study-design"][value="%s"]' % value)
+            page.wait_for_timeout(300)
+            w.shoot("create_preset_%s" % value)
+        page.check('input[name="study-design"][value="custom"]')
+        page.evaluate("() => document.querySelectorAll('details').forEach(d => { d.open = true; })")
+        page.wait_for_timeout(400)
+        w.shoot("create_custom_open")
+
+        def newest_study():
+            studies = api.get("/existing-user-studies").json()
+            return max(studies, key=lambda s: s["id"]) if studies else None
+
+        def keep(how, study, expected=None):
+            settings = json.loads(study["settings"])
+            row = {"how": how, "guid": study["guid"], "join_url": urljoin(ORIGIN + "/", study["join_url"]),
+                   "initialized": study["initialized"], "active": study["active"], "error": study["error"],
+                   "settings": settings}
+            created.append(row)
+            if expected is not None:
+                record("the stored settings equal the config file (+ the completion code)", how,
+                       settings == expected, "differs: %s" % sorted(
+                           k for k in set(settings) | set(expected) if settings.get(k) != expected.get(k)))
+            return row
+
+        if not args.admin_form:  # the studies by the JSON endpoint, as the walkthrough makes them
+            for how, path in CONFIGS.items():
+                conf = json.loads(path.read_text(encoding="utf-8"))
+                api.post("/create-user-study", data=json.dumps({"parent_plugin": "sae_steering", "config": conf}),
+                         headers={"Content-Type": "application/json", "X-CSRFToken": csrf_of(page)})
+                keep("json:" + how, newest_study())
+        else:
+            form_studies(page, go, w, newest_study, keep, choices)
+        go("/administration")
+        w.shoot("admin_studies")
+        if created:
+            go("/sae_steering/results?guid=%s" % created[0]["guid"])
+            page.wait_for_timeout(800)
+            w.shoot("results")
+            go("/notify?guid=%s" % created[0]["guid"])
+            w.shoot("notify")
+        metrics["shots"] = w.shots
+        browser.close()
+    root = (REPO / "server" / "cache" / "sae_steering").resolve()
+    for row in created:  # the throwaway studies' questionnaire copies (the walkthrough makes its own when it joins)
+        cache = (root / row["guid"]).resolve()
+        if cache.parent == root and cache.is_dir():
+            import shutil
+
+            shutil.rmtree(cache)
+    errs = [c for c in console if c["type"] in ("error", "pageerror")]
+    record("no console errors on the researcher pages", "all", not errs, "; ".join(c["text"][:120] for c in errs[:5]))
+    record("no app errors", "all", not errors, str(errors[:3]))
+    (out / "created.json").write_text(json.dumps(created, indent=1), encoding="utf-8")
+    for row in created:  # each study's settings on its own, for qa/walkthrough.py --config (names, controls, options)
+        (out / ("settings_%s.json" % re.sub(r"[^a-z0-9-]+", "_", row["how"]))).write_text(
+            json.dumps(row["settings"], indent=1), encoding="utf-8")
+    metrics["checks"] = CHECKS
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=1, default=str), encoding="utf-8")
+    bad = [c for c in CHECKS if not c["ok"]]
+    for c in CHECKS:
+        print("[ui] %s %s @ %s: %s" % ("ok  " if c["ok"] else "FAIL", c["what"], c["where"], c["detail"][:200]), flush=True)
+    print("[ui] admin: %d studies, %d checks, %d failed; work %s" % (len(created), len(CHECKS), len(bad), work), flush=True)
+    return 1 if bad else 0
+
+
+def csrf_of(page):
+    m = re.search(r"'X-CSRFToken': '([^']+)'|name=\"csrf_token\" value=\"([^\"]+)\"", page.content())
+    return next(t for t in m.groups() if t) if m else ""
+
+
+def form_studies(page, go, w, newest_study, keep, choices):
+    """--admin-form: every preset through the form (one with a completion code), then two custom studies made with
+    the form's own controls: three approaches (sliders, text, clicks) and two (sliders, text)."""
+    from server.plugins.steering.study_presets import load_study_presets
+
+    presets = {p["id"]: p for p in load_study_presets()}
+    for value in choices:
+        if value == "custom" or value not in presets:
+            continue
+        go("/sae_steering/create")
+        page.check('input[name="study-design"][value="%s"]' % value)
+        code = "C0DE%s" % value[:3].upper()
+        page.fill("#prolific-code", code)
+        name = "Pilot via the form" if value == "three-way-study" else ""  # one study with a name, one without
+        if name:
+            page.fill("#study-name", name)
+        with page.expect_navigation(url=lambda u: "/administration" in u, timeout=60000):
+            page.click("#create-study-submit")
+        arrive(page)
+        expected = dict(presets[value]["config"], prolific_code=code, **({"study_name": name} if name else {}))
+        keep("form:" + value, newest_study(), expected)
+    for n, controls in ((3, ("sliders", "text", "examples")), (2, ("sliders", "text"))):
+        go("/sae_steering/create")
+        page.check('input[name="study-design"][value="custom"]')
+        page.fill("#approach-count", str(n))
+        page.dispatch_event("#approach-count", "input")
+        page.wait_for_timeout(300)
+        for i, control in enumerate(controls):
+            page.check('input[name="control-%d"][value="%s"]' % (i, control))
+            page.wait_for_timeout(100)
+        if n == 3:
+            w.shoot("create_custom_three_set")
+        with page.expect_navigation(url=lambda u: "/administration" in u, timeout=60000):
+            page.click("#create-study-submit")
+        arrive(page)
+        row = keep("form:custom-%d" % n, newest_study())
+        modes = [m.get("steering_mode") for m in row["settings"].get("models") or []]
+        record("custom study: one approach per control, as set in the form", "form:custom-%d" % n,
+               modes == list(controls), str(modes))
+
+
 def rerender(args):
     """Load each saved NN_*.html with JavaScript off and today's static files, screenshot it."""
     from playwright.sync_api import sync_playwright
@@ -1099,7 +1274,11 @@ def main(argv=None):
     ap.add_argument("--widths", default="1440,1280")
     ap.add_argument("--check", action="store_true", help="run the regression checks; exit 1 when one fails")
     ap.add_argument("--order", default="s,c,t", help="the walk's block order as model ids ('' = the app's own)")
+    ap.add_argument("--admin", action="store_true", help="shoot the researcher pages instead (see admin_walk)")
+    ap.add_argument("--admin-form", action="store_true", help="with --admin: make the studies through the form")
     a = ap.parse_args(argv)
+    if a.admin or a.admin_form:
+        return admin_walk(a)
     if a.rerender:
         rerender(a)
         return 0

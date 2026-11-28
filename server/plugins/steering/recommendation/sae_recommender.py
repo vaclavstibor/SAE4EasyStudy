@@ -888,7 +888,9 @@ def get_available_models() -> List[Dict]:
     """Get list of available SAE models."""
     available = []
     candidates = [
-        (DEFAULT_TOPK_SAE_MODEL_ID, "TopKSAE-1024 (k=64)", "Default SAE checkpoint"),
+        # k = 32 active units: the checkpoint's own training config (job_cfg["k"] in TopKSAE-1024.ckpt), which the
+        # loader also reads (load_checkpoint); the label said k=64 until 2026-11-28
+        (DEFAULT_TOPK_SAE_MODEL_ID, "TopKSAE-1024 (k=32)", "Default SAE checkpoint"),
     ]
     for model_id, name, description in candidates:
         path = find_local_model_path(model_id)

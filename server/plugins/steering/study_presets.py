@@ -1,7 +1,9 @@
-"""Study configs the create form offers as one click.
+"""Study configs the create form offers as one click, in the order it shows them.
 
-The interface study is the frozen, pre-registered config (qa/configs/study_s_vs_t.json, the same file the
-walkthrough and the tests use), so a study created from the form equals the shipped config exactly.
+Each preset is a shipped config file (the same file the walkthrough, the simulation and the tests use), so a study
+created from the form equals the file exactly (plus the recruitment fields the form adds: the Prolific completion
+code, and an optional study name only the researcher sees). The three-way interface study (sliders, text, clicks) is
+the one planned for December 2026; the two-way study (sliders, text) is the pre-registered one.
 """
 
 import json
@@ -11,19 +13,45 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 PRESETS = (
     {
+        "id": "three-way-study",
+        "name": "Three-way interface study: sliders, text, clicks",
+        "source": "qa/configs/study_s_t_c.json",
+    },
+    {
         "id": "interface-study",
-        "name": "Interface study: sliders (centroid step) vs text (text bridge)",
+        "name": "Two-way interface study: sliders vs text",
         "source": "qa/configs/study_s_vs_t.json",
     },
 )
 
+#: How each page control is named in plain words (the create form and the administration page say the same).
+CONTROL_WORDS = {
+    "sliders": "sliders",
+    "text": "text",
+    "examples": "clicks",
+    "both": "sliders and text",
+    "toggles": "toggles",
+    "none": "no steering",
+}
+
+
+def design_words(config):
+    """'3 approaches: sliders, text, clicks' for a steering config (what its approaches let participants do)."""
+    models = (config or {}).get("models") or []
+    if not models:
+        return "1 approach: %s" % CONTROL_WORDS.get((config or {}).get("steering_mode", "sliders"), "sliders")
+    controls = [CONTROL_WORDS.get(m.get("steering_mode") or (config or {}).get("steering_mode", "sliders"), "?")
+                for m in models]
+    return "%d approach%s: %s" % (len(models), "" if len(models) == 1 else "es", ", ".join(controls))
+
 
 def load_study_presets():
-    """[{id, name, source, config}] for every preset whose file is present."""
+    """[{id, name, source, design, config}] for every preset whose file is present, in the form's order."""
     out = []
     for preset in PRESETS:
         path = REPO_ROOT / preset["source"]
         if not path.is_file():
             continue
-        out.append({**preset, "config": json.loads(path.read_text(encoding="utf-8"))})
+        config = json.loads(path.read_text(encoding="utf-8"))
+        out.append({**preset, "design": design_words(config), "config": config})
     return out
