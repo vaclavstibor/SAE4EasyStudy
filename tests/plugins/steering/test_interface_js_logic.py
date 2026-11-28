@@ -252,7 +252,7 @@ def test_a37_slider_and_hybrid_pages_keep_their_controls():
         assert "aria-readonly" not in html
         assert "slider-readonly" not in html
         assert 'id="steering-instructions-sliders"' in html
-        assert "Double-click any feature card" in html
+        assert "Double-click it to reset." in html  # instructions shortened (UI review 2026-11-28)
         assert 'id="feature-search-input"' in html
 
 

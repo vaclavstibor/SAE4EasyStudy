@@ -424,6 +424,8 @@ def goal():
         goal_text=text,
         error=error,
         max_chars=goals.GOAL_MAX_CHARS,
+        part=phase + 1,  # "Part n of 3" (display only)
+        parts=len(models),
     )
     return html, (400 if error else 200)
 
@@ -470,6 +472,8 @@ def next_phase():
         ),
     )
     phase_questionnaire_title = f"Questionnaire for {current_phase_model_name}"
+    # "Part n of 3" under the title (display only; the questionnaire's items are unchanged)
+    phase_part_hint = f"Part {current_phase + 1} of {len(models)}" if len(models) > 1 else ""
 
     participation_id = session.get("participation_id")
     if participation_id:
@@ -508,7 +512,7 @@ def next_phase():
                     continuation_url=url_for(f"{PLUGIN_NAME}._advance_phase"),
                     title_override=phase_questionnaire_title,
                     header_override=phase_questionnaire_title,
-                    hint_override="",
+                    hint_override=phase_part_hint,
                     finish_override="Continue to the rest of the study",
                     hide_embedded_questionnaire_heading=1,
                 )
@@ -526,7 +530,7 @@ def next_phase():
                 continuation_url=url_for(f"{PLUGIN_NAME}._advance_phase"),
                 title_override=phase_questionnaire_title,
                 header_override=phase_questionnaire_title,
-                hint_override="",
+                hint_override=phase_part_hint,
                 finish_override="Continue to the rest of the study",
                 hide_embedded_questionnaire_heading=1,
             )

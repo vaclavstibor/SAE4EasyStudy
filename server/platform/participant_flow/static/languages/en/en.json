@@ -50,10 +50,10 @@
     "elicitation_search": "Search",
     "elicitation_cancel_search": "Cancel search",
     "elicitation_enter_name": "Enter item name",
-    "elicitation_header": "Preference elicitation",
-    "elicitation_hint_lead": "Select items that you have seen and that you like. It is advisable to select at least 5-10 items for the correct recommendation functionality.",
-    "elicitation_hint": "Items are selected by clicking on them and each selected item is highlighted in green border. If you want to load more items, you can use the button at the bottom of the page. Alternatively, you can use search bar at the top to search for items that you know and like. This step will help us to identify and better understand your preferences. When a mouse cursor is placed over a item, its name will be shown.",
-    "elicitation_title": "Preference elicitation",
+    "elicitation_header": "Pick movies you like",
+    "elicitation_hint_lead": "Select at least 5 movies that you have seen and liked.",
+    "elicitation_hint": "Click a poster to select it (it gets a green border); click it again to undo. Use the search box to find a movie you know, or show more movies at the bottom of the page.",
+    "elicitation_title": "Pick movies you like",
     "error_not_initialized": "User study is not initialized yet, please try again later",
     "error_not_active": "User study has been deactivated, please try again later",
     "error_hint": "",
@@ -77,6 +77,6 @@
     "questionnaire_title": "Final questionnaire",
     "questionnaire_header": "Final questionnaire",
     "questionnaire_finish": "Finish user study",
-    "elicitation_not_enough_movies_detail": "You have to select at least 5-10 items for correct recommendation functionality.",
-    "elicitation_not_enough_movies_header": "Insufficient selected items"
+    "elicitation_not_enough_movies_detail": "Please select at least 5 movies you have seen and liked.",
+    "elicitation_not_enough_movies_header": "Not enough movies selected"
 }

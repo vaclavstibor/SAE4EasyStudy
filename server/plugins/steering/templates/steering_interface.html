@@ -999,12 +999,15 @@
     <div class="main-container">
         <!-- Header -->
         <div class="page-header">
+            {% if is_sequential and (total_phases|default(1)) > 1 %}
+            <span class="part-label" id="part-label">Part {{ (current_phase|default(0)) + 1 }} of {{ total_phases }}</span>
+            {% endif %}
             <h1>{{ title }}</h1>
             <span class="iteration-badge" id="iteration-badge">
                 {% if iteration > max_iterations %}
-                    All iterations completed
+                    Final list
                 {% else %}
-                    Iteration <span id="current-iteration">{{ iteration }}</span> of {{ max_iterations }}
+                    Round <span id="current-iteration">{{ iteration }}</span> of {{ max_iterations }}
                 {% endif %}
             </span>
             {% if block_goal %}
@@ -1016,6 +1019,15 @@
         <div class="steering-layout{% if not enable_comparison %} is-split{% endif %}">
         <!-- Recommendations Section -->
         <div class="recommendations-section">
+            {# What the list on screen follows (display only, filled from the page's own state after each new list; not
+               a control, nothing in it is logged). The no-change note is its own full-width line here, never next to
+               the list (it squeezed the list to nothing when it sat in the list's flex row). #}
+            <div class="list-basis" id="list-basis" style="display:none">
+                <div class="list-basis-body" id="list-basis-body"></div>
+            </div>
+            {% if not enable_comparison %}
+            <div class="no-change-note" id="no-change-note" role="status" aria-live="polite" style="display:none"></div>
+            {% endif %}
             <div class="recommendations-row {% if not enable_comparison %}single-model{% endif %}">
                 {% if enable_comparison %}
                 {# Side-by-side compares two sides of the same study, not two
@@ -1050,7 +1062,6 @@
                 </div>
                 {% else %}
                 <!-- Single Model -->
-                <div class="no-change-note" id="no-change-note" role="status" aria-live="polite" style="display:none"></div>
                 <div class="model-recommendations">
                     <div class="model-header model-a">
                         Recommendations
@@ -1063,6 +1074,7 @@
                 </div>
                 {% endif %}
             </div>
+            {% if show_steering_history is not defined or show_steering_history %}
             <!-- Activity History (collapsed) -->
             <div class="activity-history-panel" id="activity-history-panel">
                 <div class="activity-header" onclick="toggleActivityHistory()">
@@ -1076,17 +1088,15 @@
                     </div>
                 </div>
             </div>
+            {% endif %}
         </div>
 
-        <aside class="control-column" aria-label="Your steps in this round">
+        {% set final_list = iteration > max_iterations %}
+        <aside class="control-column{% if final_list %} is-final{% endif %}" aria-label="Your steps in this round">
         <div class="approval-card {% if preferences_approved %}approved{% endif %}" id="approval-card">
-            <div class="approval-title">Step 1: Select movies you would consider watching in the near future.</div>
-            <div class="approval-copy">
-                Check the recommended movies and select those you would currently consider to watch by simply clicking on them.
-                If you click on one accidentally, another click de-selects the movie.
-                At any point during the current iteration, you can change your decision. 
-                By clicking the button, you primarily confirm that you have not forgotten selection step.                
-            </div>
+            {# the same words in every condition; the final list says it is the last selection (JS showFinalListCopy) #}
+            <div class="approval-title" id="approval-title">{% if final_list %}Final list: select movies you would consider watching in the near future.{% else %}Step 1: Select movies you would consider watching in the near future.{% endif %}</div>
+            <div class="approval-copy" id="approval-copy">{% if final_list %}This is the last selection in this part. Click a poster to select it, then confirm below.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button below.{% endif %}</div>
             <div class="d-flex gap-2 align-items-center flex-wrap">
                 <button class="btn btn-outline-primary" id="approve-preferences-btn">I'm done with the selection</button>
             </div>
@@ -1100,9 +1110,9 @@
                     <div id="phase-complete-content">
                         <h4>Approach complete</h4>
                         {% if has_phase_questionnaire_for_current_phase %}
-                        <p>You have completed all iterations for this approach. A short questionnaire follows.</p>
+                        <p>You have completed all rounds of this approach. A short questionnaire follows.</p>
                         {% else %}
-                        <p>You have completed all iterations for this approach. Ready for the next one?</p>
+                        <p>You have completed all rounds of this approach. Ready for the next one?</p>
                         {% endif %}
                         <a href="{{ url_for('sae_steering.next_phase') }}" class="btn lock-msg-btn">
                             {% if has_phase_questionnaire_for_current_phase %}
@@ -1124,7 +1134,7 @@
                     {% else %}
                     <div id="study-complete-content">
                         <h4>Study Complete!</h4>
-                        <p>You have completed all iterations. A short questionnaire follows.</p>
+                        <p>You have completed all rounds. A short questionnaire follows.</p>
                         <a href="{{ url_for('sae_steering.next_phase') }}" class="btn lock-msg-btn">
                             Continue &rarr;
                         </a>
@@ -1140,16 +1150,13 @@
                 This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.
             </p>
             {% elif steering_mode == 'examples' %}
+            {# S, T and C: two plain sentences of about the same length; the footer says when a change acts #}
             <p class="steering-instructions" id="steering-instructions-examples">
-                Mark movies in the list with “More like this” or “Less like this”. The bars below show what your
-                marks change, and your marks add up over the rounds. A click on a poster still selects the movie.
-                Then click Get Recommendations.
+                Mark movies with “More like this” or “Less like this”. The bars show what your marks change.
             </p>
             {% elif steering_mode == 'text' and text_bridge_mode %}
             <p class="steering-instructions" id="steering-instructions-text">
-                Describe in the box below what you want more or less of in your next recommendations, then apply it.
-                The bars under the box show what your text changed. To change it, rephrase your request and apply it
-                again. Then click Get Recommendations.
+                Write what you want more or less of, then apply it. The bars show what your text changes.
             </p>
             {% elif steering_mode == 'text' %}
             <p class="steering-instructions" id="steering-instructions-text">
@@ -1159,9 +1166,7 @@
             </p>
             {% else %}
             <p class="steering-instructions" id="steering-instructions-sliders">
-                Below, you can modify the features of your recommendations. Use the controls to increase or decrease
-                the presence of particular movie types in your next recommendation iteration.
-                Double-click any feature card to easily reset its value. You can also search for additional features using the field below.
+                Move a concept to the right for more of it, to the left for less. Double-click it to reset.
             </p>
             {% endif %}
             <div class="steering-lock-target" id="steering-lock-target">
@@ -1210,6 +1215,19 @@
                 {% if read_only_sliders %}
                 <div class="slider-readonly-note" id="slider-readonly-note">Set by your text; rephrase to change.</div>
                 {% endif %}
+                <!-- Feature Search (not in text-only mode: nothing to add by hand); its results come first -->
+                {% if not read_only_sliders %}
+                <div class="feature-search-container">
+                    <div class="feature-search-row">
+                        <input type="text" id="feature-search-input" class="form-control form-control-sm"
+                               placeholder="Search concepts, e.g. war"
+                               onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('feature-search-btn').click();}">
+                        <button type="button" id="feature-search-btn" class="btn btn-sm btn-outline-primary">Search</button>
+                    </div>
+                    <div class="feature-search-status" id="feature-search-status" aria-live="polite"></div>
+                    <div id="feature-search-results" class="sliders-grid"></div>
+                </div>
+                {% endif %}
                 <div class="sliders-grid" id="sliders-container">
                     {% for feature in features %}
                     <div class="slider-card{% if read_only_sliders %} slider-readonly{% endif %}" id="slider-card-{{ feature.id }}" title="{{ feature.description }}">
@@ -1247,46 +1265,33 @@
                         {% if steering_mode != 'toggles' %}
                         <div class="slider-value" id="slider-value-{{ feature.id }}">0</div>
                         {% endif %}
-                        <div class="slider-local-impact" id="slider-impact-{{ feature.id }}">No impact</div>
+                        <div class="slider-local-impact" id="slider-impact-{{ feature.id }}"></div>
                     </div>
                     {% endfor %}
                 </div>
+            </div>
+            {% endif %}
+            </div>
 
-                <!-- Feature Search (not in text-only mode: nothing to add by hand) -->
-                {% if not read_only_sliders %}
-                <div class="feature-search-container" style="margin-top: 14px;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <input type="text" id="feature-search-input" class="form-control form-control-sm"
-                               placeholder="Search features by label..."
-                               style="max-width:260px; font-size:0.85em;"
-                               onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('feature-search-btn').click();}">
-                        <button type="button" id="feature-search-btn" class="btn btn-sm btn-outline-primary"
-                                style="font-size:0.82em; white-space:nowrap;">Search</button>
-                        <span class="text-muted" style="font-size:0.75em;" id="feature-search-status"></span>
-                    </div>
-                    <div id="feature-search-results" class="sliders-grid" style="margin-top:8px;"></div>
+            {# the footer: pinned under the control in every condition (inside the panel, so the lock covers it) #}
+            <div class="control-footer" id="control-footer">
+                <div class="control-state" id="control-state" role="status" aria-live="polite"></div>
+                <!-- Undo and reset: the same bar in every condition; only the control above differs -->
+                {% if steering_mode != 'none' %}
+                <div class="control-bar" id="control-bar">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="undo-btn" disabled>Undo last change</button>
+                    {% if 'reset' in enabled_modalities %}
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="reset-all-btn">Reset all controls</button>
+                    {% endif %}
                 </div>
                 {% endif %}
-            </div>
-            {% endif %}
-            
-            <!-- Undo and reset: the same bar in every condition; only the control above differs -->
-            {% if steering_mode != 'none' %}
-            <div class="control-bar" id="control-bar">
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="undo-btn" disabled>Undo last change</button>
-                {% if 'reset' in enabled_modalities %}
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="reset-all-btn">Reset all controls</button>
-                {% endif %}
-            </div>
-            {% endif %}
 
-            <!-- Action Buttons -->
-            <div class="action-buttons">
-                <button class="btn btn-primary btn-lg" id="apply-btn">
-                    Get Recommendations
-                </button>
-            </div>
-
+                <!-- Action Buttons -->
+                <div class="action-buttons">
+                    <button class="btn btn-primary btn-lg" id="apply-btn">
+                        Get Recommendations
+                    </button>
+                </div>
             </div>
         </div>
         </aside>
@@ -1318,7 +1323,9 @@
             readOnlySliders: {{ 'true' if steering_mode == 'text' else 'false' }},
             exampleMode: {{ 'true' if steering_mode == 'examples' else 'false' }},
             enabledModalities: {{ enabled_modalities | tojson }},
-            toggleDefaultWeight: {{ toggle_default_weight|default(0.65) }}
+            toggleDefaultWeight: {{ toggle_default_weight|default(0.65) }},
+            // no history panel (study option show_steering_history: false): moved sliders stay on screen instead
+            keepMovedSliders: {{ 'false' if (show_steering_history is not defined or show_steering_history) else 'true' }}
         };
         const ROUTES = {
             adjustFeatures: '{{ url_for("sae_steering.adjust_features") }}',
@@ -1445,10 +1452,96 @@
             recSection.classList.toggle('final-locked', isStudyLocked);
         }
 
+        // The fourth list: only the selection is left (step 2 is hidden; the same words in every condition).
+        function showFinalListCopy() {
+            const title = document.getElementById('approval-title');
+            const copy = document.getElementById('approval-copy');
+            if (title) title.textContent = 'Final list: select movies you would consider watching in the near future.';
+            if (copy) copy.textContent = 'This is the last selection in this part. Click a poster to select it, then confirm below.';
+            document.querySelector('.control-column')?.classList.add('is-final');
+        }
+
+        // ---- the footer's state line (display only; the same words in every condition) ----
+        // Pure; unit-tested in tests/plugins/steering.
+        function controlStateText(locked, pending) {
+            if (locked) return 'Finish step 1 first.';
+            if (!pending) return 'No changes to apply yet.';
+            return pending === 1
+                ? '1 change waits for Get Recommendations.'
+                : `${pending} changes wait for Get Recommendations.`;
+        }
+
+        let listTextQuery = null;    // T: the request the list on screen was made with (set once the page has loaded)
+        let resetPending = false;    // a reset that cleared something the list on screen followed
+        const blockMarks = { more: 0, less: 0 };   // C: the marks sent in this part (display only)
+        let lastBridgeShown = [];    // T: the bars of the request in force (display only)
+
+        function pendingChangeCount() {
+            let n = resetPending ? 1 : 0;
+            if (CONFIG.exampleMode) n += exampleMarksPayload(exampleMarks).length;
+            const input = document.getElementById('text-input');
+            if (input) {
+                if (pendingTextToApply(input.value, appliedTextQuery)
+                    || (listTextQuery !== null && (requestInForce || '') !== (listTextQuery || ''))) n += 1;
+            }
+            if (!CONFIG.readOnlySliders && !CONFIG.exampleMode) {
+                n += Object.keys(featureAdjustments).filter(
+                    k => Math.abs((featureAdjustments[k] || 0) - (sentAdjustments[k] || 0)) > 0.001).length;
+            }
+            return n;
+        }
+
+        let controlStateReady = false;   // set once the page's state is built (the first updateApprovalUI below)
+        function renderControlState() {
+            const box = document.getElementById('control-state');
+            if (!box || !controlStateReady) return;
+            const pending = pendingChangeCount();
+            box.textContent = controlStateText(steeringIsLocked() && !isStudyLocked, pending);
+            box.classList.toggle('has-pending', pending > 0 && !steeringIsLocked());
+        }
+
+        // ---- the strip above the list: what the list on screen follows (display only, no events) ----
+        function listBasisHtml(data) {
+            const glyph = v => (v > 0 ? '▲' : '▼');
+            let what = '';
+            let bars = '';
+            if (CONFIG.exampleMode) {
+                const total = blockMarks.more + blockMarks.less;
+                what = total
+                    ? `your marks in this part: <span class="basis-chip more">▲ ${blockMarks.more} more like this</span>`
+                      + `<span class="basis-chip less">▼ ${blockMarks.less} less like this</span>`
+                    : 'no marks (all were reset)';
+                bars = conceptBarsHtml(data && data.example_shown, 'Concepts moved by your marks (read-only)');
+            } else if (document.getElementById('text-input')) {
+                what = requestInForce ? `your request <q class="basis-request">${escapeText(requestInForce)}</q>` : 'no request';
+                bars = requestInForce ? conceptBarsHtml(lastBridgeShown, 'Concepts moved by your sentence (read-only)') : '';
+            } else {
+                const moved = Object.entries(sentAdjustments).filter(([, v]) => Math.abs(Number(v)) > 0.001);
+                what = moved.length
+                    ? moved.map(([fid, v]) => `<span class="basis-chip ${v > 0 ? 'more' : 'less'}">${glyph(v)} `
+                        + `${escapeText(featureLabelMap[fid] || fid)}</span>`).join('')
+                    : 'no concept moved (all at 0)';
+            }
+            return `<div class="list-basis-line"><span class="list-basis-label">This list follows</span> ${what}</div>${bars}`;
+        }
+
+        function renderListBasis(data) {
+            const box = document.getElementById('list-basis');
+            const body = document.getElementById('list-basis-body');
+            if (!box || !body) return;
+            if (noChangeText(data)) {   // the no-change note says it, on its own full-width line
+                box.style.display = 'none';
+                return;
+            }
+            body.innerHTML = listBasisHtml(data);
+            box.style.display = '';
+        }
+
         function updateApprovalUI() {
             const approvalCard = document.getElementById('approval-card');
             const approvalBtn = document.getElementById('approve-preferences-btn');
             const applyBtn = document.getElementById('apply-btn');
+            if (isStudyLocked || isFinalIterationPending) showFinalListCopy();
 
             if (isStudyLocked) {
                 if (approvalCard) {
@@ -1502,6 +1595,7 @@
             setSteeringLocked(locked);
             updateFinalLockMessage();
             refreshResolutionGate(false);
+            renderControlState();
         }
 
         async function approvePreferences() {
@@ -1603,7 +1697,7 @@
                         syncSlider(featureId, 0);
                         featureAdjustments[featureId] = 0;
                         recordSliderChange(featureId);
-                        showToast('Feature was reset to zero.');
+                        showToast('Concept set back to 0.');
                     });
                 }
             }
@@ -1650,13 +1744,11 @@
             return (snapAdjustmentValue(value) * SLIDER_SCALE) + SLIDER_CENTER;
         }
 
+        // The direction of a moved slider (nothing at 0; the value beside the slider says how far).
         function localImpactLabel(value) {
             const numeric = Number(value) || 0;
-            if (Math.abs(numeric) < 1e-6) return 'No impact';
-            const mag = Math.abs(numeric);
-            if (mag >= 0.7) return 'High impact';
-            if (mag >= 0.35) return 'Medium impact';
-            return 'Low impact';
+            if (Math.abs(numeric) < 1e-6) return '';
+            return numeric > 0 ? '▲ More' : '▼ Less';
         }
 
         function setLocalImpactLabel(featureId, value) {
@@ -1821,10 +1913,11 @@
                             ${atoms.map(a => {
                                 const pct = Math.round(50 * Math.abs(Number(a.coef)) / maxCoef);
                                 const neg = Number(a.coef) < 0;
-                                return `<div class="text-bridge-row"><span class="text-bridge-label">${escapeText(a.label)}</span>
+                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}">${neg ? '▼' : '▲'}<span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${escapeText(a.label)}</span>
                                     <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
                                         style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
                             }).join('')}
+                            <div class="text-bridge-legend">▲ more of it · ▼ less of it · a longer bar acts more</div>
                         </div>`;
         }
 
@@ -1876,6 +1969,7 @@
                     button.setAttribute('aria-pressed', String(mark === dir));
                 });
             });
+            renderControlState();
         }
 
         // Set a movie's mark (+1, -1 or 0), log it, and show the bars the server computes for it.
@@ -1935,6 +2029,7 @@
             list.innerHTML = requestInForce
                 ? `<span class="text-request-chip">“${escapeText(requestInForce)}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>`
                 : '';
+            renderControlState();
         }
 
         async function runBusy(fn) {
@@ -1963,6 +2058,7 @@
             }
             requestInForce = '';
             appliedTextQuery = '';
+            lastBridgeShown = [];
             if (record) pushControlChange(textChange(before, ''));
             const container = document.getElementById('detected-tags-container');
             if (container) container.innerHTML = '';
@@ -2037,7 +2133,9 @@
                     if (noMatchBox) {
                         noMatchBox.textContent = data.message || `Nothing found for “${query}”, so nothing changed.`;
                         noMatchBox.style.display = '';
+                        noMatchBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });   // the control area scrolls
                     }
+                    renderControlState();
                     return false;
                 }
                 // A-18: the new request replaces what the previous one set (the server composes
@@ -2095,18 +2193,25 @@
                         }).join('');
                     // Text bridge: the concepts the sentence moved, read-only signed bars (no slider is set).
                     const bridgeBars = conceptBarsHtml(data.text_bridge_shown, 'Concepts moved by your sentence (read-only)');
+                    const barsHeading = bridgeBars ? '<div class="text-steering-label bars-heading">What your text changes</div>' : '';
                     container.innerHTML = features.map(feature => `
                         <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1"
                               title="${feature.phrase ? `from &quot;${String(feature.phrase).replace(/"/g, '&quot;')}&quot;` : ''}">
                             ${feature.label} ${feature.weight >= 0 ? '+' : ''}${Number(feature.weight).toFixed(2)}
                         </span>
-                    `).join('') + evidence + bridgeBars;
+                    `).join('') + evidence + barsHeading + bridgeBars;
+                }
+                lastBridgeShown = Array.isArray(data.text_bridge_shown) ? data.text_bridge_shown : [];
+                // the control area scrolls: bring what the text changes into view (the footer stays where it is)
+                if (container && container.children.length && !implicit) {
+                    container.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
                 }
                 appliedTextQuery = query;
                 if (record) pushControlChange(textChange(requestInForce, query));
                 requestInForce = query;
                 renderRequestsInForce();
-                showToast(trigger === 'undo' ? 'Your last change was undone.' : 'Your request was applied.');
+                // no "applied" toast: the list has not changed yet; the footer line says when the request acts
+                if (trigger === 'undo') showToast('Your last change was undone.');
                 return true;
             } catch (error) {
                 console.error(error);
@@ -2116,6 +2221,12 @@
         }
 
         async function resetAllControls() {
+            // the footer line: a reset of something the list on screen followed is a change for the next list
+            resetPending = resetPending || Object.values(sentAdjustments).some(v => Math.abs(Number(v)) > 0.001)
+                || !!listTextQuery || (blockMarks.more + blockMarks.less) > 0;
+            blockMarks.more = 0;
+            blockMarks.less = 0;
+            lastBridgeShown = [];
             textSetValues = {};
             requestInForce = '';
             appliedTextQuery = '';
@@ -2154,6 +2265,7 @@
                 console.error('reset failed', error);
             }
             showToast('All controls and movie selections were reset.');
+            renderControlState();
         }
 
         // ------------------------------------------------------------------
@@ -2287,10 +2399,13 @@
                     commitSentSnapshot(sentAdjustments, sentSnapshot);
                     controlHistory.length = 0;  // undo works within a round
                     refreshUndoButton();
+                    listTextQuery = requestInForce;   // the footer line: what the new list was made with
+                    resetPending = false;
 
                     recordActivity();
                     // condition C: this round's marks now act (the server added them to the block's); a new list,
                     // a new round. The bars keep showing what acts.
+                    exampleMarksPayload(exampleMarks).forEach(m => { if (m.direction === 1) blockMarks.more += 1; else blockMarks.less += 1; });
                     Object.keys(exampleMarks).forEach(movieId => { delete exampleMarks[movieId]; });
                     if (CONFIG.exampleMode) renderExampleBars(data.example_shown || []);
 
@@ -2304,7 +2419,9 @@
                     if (data.updated_features && document.getElementById('sliders-container')) {
                         rebuildSliderGrid(data.updated_features);
                     }
+                    keepMovedSlidersOnScreen();
                     showNoChangeNote(data);
+                    renderListBasis(data);
 
                     if (data.iteration) {
                         currentIteration = data.iteration;
@@ -2312,9 +2429,9 @@
                         const maxIter = {{ max_iterations }};
                         const badge = document.getElementById('iteration-badge');
                         if (currentIteration > maxIter) {
-                            badge.textContent = 'All iterations completed';
+                            badge.textContent = 'Final list';
                         } else {
-                            badge.innerHTML = 'Iteration <span id="current-iteration">' + currentIteration + '</span> of ' + maxIter;
+                            badge.innerHTML = 'Round <span id="current-iteration">' + currentIteration + '</span> of ' + maxIter;
                         }
                     }
 
@@ -2342,16 +2459,9 @@
                     if (searchResults) searchResults.innerHTML = '';
                     if (searchStatus) searchStatus.textContent = '';
 
-                    // The text-steering surface is a *per-iteration* affordance:
-                    // the prompt that just produced the new recommendations is
-                    // already encoded into the adjustments (and into
-                    // session["last_text_steering"] for composition modes that
-                    // need it). Carrying the prompt text + detected chips into
-                    // the next iteration is visually misleading — the next
-                    // recommendations are not "because you said X" anymore,
-                    // they're whatever the participant decides to do next.
-                    // The server-side payload that drives composition is
-                    // untouched; only the visible surface is reset.
+                    // The text box is for the next request: it is emptied. The request in force stays (its chip)
+                    // and so do its bars, as C's bars and S's slider values stay: they show what acts now
+                    // (UI review 2026-11-28; the server-side payload is untouched).
                     const textInput = document.getElementById('text-input');
                     if (textInput) {
                         textInput.value = '';
@@ -2359,8 +2469,6 @@
                         textInput.dispatchEvent(new Event('input'));
                     }
                     loadSteeringSuggestions();
-                    const detectedTagsContainer = document.getElementById('detected-tags-container');
-                    if (detectedTagsContainer) detectedTagsContainer.innerHTML = '';
                     const previousTextQueryBox = document.getElementById('previous-text-query');
                     if (previousTextQueryBox) previousTextQueryBox.style.display = 'none';
                     const textNoMatchBox = document.getElementById('text-steering-no-match');
@@ -2406,12 +2514,15 @@
                 counter.classList.toggle('text-danger', length >= TEXT_STEERING_MAX_CHARS);
             };
             textInput.addEventListener('input', update);
+            textInput.addEventListener('input', () => renderControlState());
             update();
         })();
 
         if (isFinalIterationPending || isStudyLocked) {
             document.getElementById('apply-btn').style.display = 'none';
         }
+        listTextQuery = requestInForce;   // the list on screen was made with the request in force
+        controlStateReady = true;
         updateApprovalUI();
 
         // ------------------------------------------------------------------
@@ -2424,6 +2535,20 @@
                 .filter(Boolean)
                 .slice(0, 4);
             return genres.map(genre => `<span class="rec-genre-pill">${genre}</span>`).join('');
+        }
+
+        // MovieLens keeps a leading article at the end ("Lion King, The (1994)"); the card shows the natural order
+        // ("The Lion King (1994)"). Display only: the stored title (data-title, the history, the logs) is untouched.
+        // Pure; unit-tested in tests/plugins/steering.
+        function naturalTitle(title) {
+            const s = String(title || '');
+            const cut = s.indexOf(' (');
+            const main = cut >= 0 ? s.slice(0, cut) : s;
+            const rest = cut >= 0 ? s.slice(cut) : '';
+            const m = main.match(/^(.+), (The|A|An|Les|La|Le|Il|El|Das|Der|Die)$/);
+            if (m) return `${m[2]} ${m[1]}${rest}`;
+            const l = main.match(/^(.+), L'$/);
+            return l ? `L'${l[1]}${rest}` : s;
         }
 
         function renderRecommendations(containerId, recommendations) {
@@ -2439,13 +2564,14 @@
 
                 let posterContent;
                 if (rec.url && rec.url !== 'None' && rec.url !== null && rec.url !== '') {
-                    posterContent = `<img src="${rec.url}" alt="${rec.title || ''}" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.parentElement.innerHTML='<span style=\\'font-size:3em\\'>&#127916;</span>';" />`;
+                    posterContent = `<img src="${rec.url}" alt="${escapeText(naturalTitle(rec.title || ''))}" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.parentElement.innerHTML='<span style=\\'font-size:3em\\'>&#127916;</span>';" />`;
                 } else {
                     posterContent = `<span style="font-size:3em;">&#127916;</span>`;
                 }
 
                 const safeOverview = (rec.overview || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
                 const safeTitle = (rec.title || '').replace(/"/g, '&quot;');
+                const shownTitle = escapeText(naturalTitle(rec.title || ''));
                 const safeMetadata = (rec.metadata || '').replace(/"/g, '&quot;');
                 const safeUrl = (rec.url || '').replace(/"/g, '&quot;');
                 const selectedClass = isSelected ? ' selected' : '';
@@ -2467,7 +2593,7 @@
                         ${isSelected ? '<div class="rec-selected-badge">Selected</div>' : ''}
                         <div class="rec-poster">${posterContent}</div>
                         <div class="rec-hover-info">
-                            <div class="rec-title" title="${rec.title}">${rec.title}</div>
+                            <div class="rec-title" title="${shownTitle}">${shownTitle}</div>
                             <div class="rec-genres">${renderGenrePills(rec.metadata || '')}</div>
                             ${CONFIG.exampleMode ? markBarHtml(movieId) : ''}
                         </div>
@@ -2518,14 +2644,13 @@
 
         function toggleLike(movieId, title, url, metadata, context = {}) {
             if (isStudyLocked) return;
+            // no toast per movie: the card's own selected state says it (UI review 2026-11-28)
             if (likedMovies[movieId]) {
                 delete likedMovies[movieId];
                 delete likedInIteration[movieId];
-                showToast(`Removed "${title}" from selection`);
             } else {
                 likedMovies[movieId] = { title, url, metadata };
                 likedInIteration[movieId] = currentIteration;
-                showToast(`Selected "${title}"`);
             }
             syncCardSelectionUI(movieId);
             logFeedback(movieId, likedMovies[movieId] ? 'like' : 'neutral', context);
@@ -2617,6 +2742,7 @@
                 if (value > 0.05) searchCard.classList.add('active-boost');
                 else if (value < -0.05) searchCard.classList.add('active-suppress');
             }
+            renderControlState();
         }
 
         /**
@@ -2662,7 +2788,7 @@
                 const boostCls = snappedVal > 0.05 ? ' active-boost' : (snappedVal < -0.05 ? ' active-suppress' : '');
                 const isNew = !existingIds.has(fid);
                 const desc = f.description || f.label || '';
-                const descSnippet = desc.length > 80 ? desc.substring(0, 80) + '…' : desc;
+                const descSnippet = desc;   // one line on screen; the whole text on hover and on keyboard focus (CSS)
                 const controlHtml = isToggleMode()
                     ? toggleControlsHtml(fid)
                     : sliderControlHtml(fid, sliderVal, CONFIG.readOnlySliders, f.label);
@@ -2707,6 +2833,58 @@
                 featureDescMap[String(f.id)] = f.description || f.label || '';
                 featureMovieCountMap[String(f.id)] = f.movie_count || 0;
             });
+        }
+
+        // No history panel (CONFIG.keepMovedSliders): every concept whose slider is not at 0 (it acts) is listed at the top
+        // of the slider list after each new list, also one that is no longer among the sliders on screen (a new slider
+        // set, or a search result), so it can be moved again or set back to 0. Its value was sent already; it is not
+        // sent again. Display and reach only (the history panel used to be the way back to such a slider).
+        function keepMovedSlidersOnScreen() {
+            const container = document.getElementById('sliders-container');
+            if (!CONFIG.keepMovedSliders || CONFIG.readOnlySliders || !container) return;
+            container.querySelectorAll('.moved-slider-header').forEach(h => h.remove());
+            const moved = Object.entries(sentAdjustments).filter(([, v]) => Math.abs(Number(v)) > 0.001);
+            if (!moved.length) return;
+            const header = text => {
+                const el = document.createElement('div');
+                el.className = 'slider-section-header moved-slider-header';
+                el.textContent = text;
+                return el;
+            };
+            const top = header('Concepts you moved (they act now)');
+            container.prepend(top);
+            let anchor = top;
+            moved.forEach(([fid, v]) => {
+                const value = snapAdjustmentValue(Number(v));
+                let card = document.getElementById(`slider-card-${fid}`);
+                const isNew = !card;
+                if (isNew) {
+                    const label = featureLabelMap[fid] || `Concept ${fid}`;
+                    const desc = featureDescMap[fid] || label;
+                    const boostCls = value > 0.05 ? ' active-boost' : (value < -0.05 ? ' active-suppress' : '');
+                    const controlHtml = isToggleMode()
+                        ? toggleControlsHtml(fid)
+                        : sliderControlHtml(fid, sliderRawFromAdjustment(value), false, label);
+                    const holder = document.createElement('div');
+                    holder.innerHTML = `
+                        <div class="slider-card${boostCls} role-activated" id="slider-card-${fid}" title="${escapeText(desc)}">
+                            <div class="slider-label" title="${escapeText(desc)}">${escapeText(label)}</div>
+                            <div class="slider-description-snippet">${escapeText(desc)}</div>
+                            ${controlHtml}
+                            ${valueHtml(fid, formatAdjustmentValue(value))}
+                            <div class="slider-local-impact" id="slider-impact-${fid}">${localImpactLabel(value)}</div>
+                        </div>`;
+                    card = holder.firstElementChild;
+                }
+                anchor.after(card);
+                anchor = card;
+                if (isNew) {
+                    featureAdjustments[fid] = value;
+                    sliderCommitted[fid] = value;
+                    wireFeatureControl(fid);
+                }
+            });
+            if (anchor.nextElementSibling) anchor.after(header('Other concepts'));
         }
 
         function injectTextSliders(topFeatures) {
@@ -2826,6 +3004,8 @@
             const panel = document.getElementById('activity-history-panel');
             const container = document.getElementById('activity-items');
             const countBadge = document.getElementById('activity-count');
+            // the study hides the panel (show_steering_history: false): activityByIteration is still kept (autosave)
+            if (!panel || !container || !countBadge) return;
 
             panel.style.display = 'block';
 
@@ -2994,10 +3174,10 @@
                 const sliderValue = sliderRawFromAdjustment(currentValue);
                             const displayValue = formatAdjustmentValue(currentValue);
                 const badge = f.already_shown
-                    ? '<span style="font-size:0.65em;color:#888;margin-left:4px;">(shown above)</span>'
+                    ? '<span class="search-shown-note">(already shown)</span>'
                     : '';
                 const desc = f.description || f.label || '';
-                const descSnippet = desc.length > 80 ? desc.substring(0, 80) + '…' : desc;
+                const descSnippet = desc;   // one line on screen; the whole text on hover and on keyboard focus (CSS)
                 const controlHtml = isToggleMode()
                     ? `<div class="toggle-control-stack">
                             <button type="button" class="btn btn-sm btn-outline-success toggle-control" id="toggle-boost-search-${fid}" data-feature-id="${fid}" data-toggle-direction="boost">Boost</button>
@@ -3057,12 +3237,6 @@
                 });
             });
 
-            if (searchResultsData.length) {
-                const hasDescMatches = searchResultsData.some(f => f.match_rank >= 4);
-                status.textContent += hasDescMatches
-                    ? ' · label matches first, then description matches'
-                    : ' · sorted by relevance';
-            }
         }
 
         function clientSideSearch(query) {
@@ -3071,12 +3245,15 @@
                 (window._currentFeatureIds || []).map(String)
             );
 
+            // word starts only ("war" finds "War Dramas" and "Cold War", not "heartwarming"); the catalogue
+            // searched is unchanged (the study's slider pool, filtered on the server)
+            const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const wordStart = new RegExp('(^|[^a-z0-9])' + escaped);
             function matchRank(text, field) {
                 const t = text.toLowerCase();
                 if (t === q) return field === 'label' ? 0 : 4;
                 if (t.startsWith(q)) return field === 'label' ? 1 : 5;
-                if (t.includes(' ' + q)) return field === 'label' ? 2 : 6;
-                if (t.includes(q)) return field === 'label' ? 3 : 7;
+                if (wordStart.test(t)) return field === 'label' ? 2 : 6;
                 return -1;
             }
 
@@ -3129,10 +3306,14 @@
                 const data = clientSideSearch(q);
                 lastSearchQuery = q;
                 lastSearchResultIds = data.map(f => f.id);
-                status.textContent = data.length ? `${data.length} results` : 'No matches';
+                status.textContent = data.length
+                    ? `${data.length} concept${data.length === 1 ? '' : 's'} found`
+                    : 'No concept found. Try another word.';
                 searchResultsData = data;
                 searchShowAll = false;
                 renderSearchResults();
+                const area = document.getElementById('steering-lock-target');
+                if (area) area.scrollTop = 0;   // the results sit at the top of the control area
 
                 searchQueryHistory.push({
                     query: q,
@@ -3190,26 +3371,20 @@
                 timestamp: new Date().toISOString(),
                 trigger,
             };
+            // keepalive: the browser finishes the request after the page is left (beforeunload); the body and the
+            // CSRF headers are the same as before (a beacon cannot carry the header). Browsers refuse a keepalive
+            // body above 64 KB, so a larger snapshot goes as before.
+            const body = JSON.stringify(payload);
             fetch('{{ url_for("sae_steering.autosave") }}', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: JSON_CSRF_HEADERS,
-                body: JSON.stringify(payload)
+                body,
+                keepalive: body.length < 60000
             }).catch(() => {}).finally(() => { _autosavePending = false; });
         }
         setInterval(() => doAutosave('periodic'), 180000);
         window.addEventListener('beforeunload', () => doAutosave('beforeunload'));
-    </script>
-    <script>
-        (function () {
-            const cols = document.querySelectorAll('.steering-layout.is-split > .control-column, .steering-layout.is-split > .recommendations-section');
-            function fit() {
-                cols.forEach(function (c) { c.classList.toggle('fits', c.offsetHeight <= window.innerHeight - 32); });
-            }
-            if (window.ResizeObserver) { const ro = new ResizeObserver(fit); cols.forEach(function (c) { ro.observe(c); }); }
-            window.addEventListener('resize', fit);
-            fit();
-        })();
     </script>
 </body>
 </html>

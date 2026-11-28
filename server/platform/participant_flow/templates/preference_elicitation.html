@@ -477,12 +477,12 @@
 
       <div class="selection-summary">
         <div class="summary-chip">
-          <div class="summary-label">Selected Movies</div>
+          <div class="summary-label">selected</div>
           <div class="summary-value">[[ selected.length ]]</div>
         </div>
         <div class="summary-chip">
-          <div class="summary-label">Continue Threshold</div>
-          <div class="summary-value">5 - 10</div>
+          <div class="summary-label">needed to continue</div>
+          <div class="summary-value">5</div>
         </div>
       </div>
     </div>
@@ -507,7 +507,7 @@
       <div class="gallery-header">
         <div>
           <p class="gallery-title mb-1">Choose films you would enjoy</p>
-          <p class="gallery-subtitle">Your selections seed the next recommendation stage.</p>
+          <p class="gallery-subtitle">Your picks are the starting point for your recommendations.</p>
         </div>
         {# search sits where the item count was (author 11-19); same ids, names and handlers as before #}
         <div class="gallery-search">
@@ -517,7 +517,7 @@
             @keydown="onKeyDownSearchMovieName"
             v-model="searchMovieName"
             type="search"
-            placeholder="{{enter_name}}"
+            placeholder="Search for a movie by its title"
             aria-label="{{enter_name}}"
           ></b-input>
           <transition name="fade-slide">
@@ -535,7 +535,7 @@
       </div>
 
       <div v-if="visibleItems.length === 0" class="empty-state">
-        No items to show right now. Try searching or load more items.
+        No movies to show right now. Try another search or show more movies.
       </div>
 
       <div v-else class="movie-grid">
@@ -589,7 +589,7 @@
         {# progress towards the five movies needed to continue (visual only, no text) #}
         <div class="dock-progress" :class="{ 'is-done': selected.length >= 5 }" aria-hidden="true"><span :style="{ width: Math.min(100, selected.length * 20) + '%' }"></span></div>
         <div class="actions-copy">
-          Continue once you have selected at least five movies you like.
+          Continue once you have selected at least 5 movies you like.
         </div>
         <div class="actions-buttons">
           <b-overlay

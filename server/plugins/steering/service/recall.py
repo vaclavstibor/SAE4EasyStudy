@@ -8,6 +8,7 @@ escapes every value); ``load_blocks`` reads the last recommendation list per blo
 from __future__ import annotations
 
 import html
+import re
 from typing import Dict, List
 
 from ..persistence.models import SaeRecommendationItem, SaeRecommendationSet
@@ -35,6 +36,23 @@ def last_list(participation_id: int, approach_index: int, limit: int = THUMBNAIL
     return [{"title": it.title, "url": (it.raw_payload or {}).get("url") or ""} for it in items]
 
 
+_ARTICLE = re.compile(r"^(.+), (The|A|An|Les|La|Le|Il|El|Das|Der|Die)$")
+
+
+def natural_title(title: str) -> str:
+    """MovieLens keeps a leading article at the end ("Lion King, The (1994)"); shown in natural order ("The Lion King
+    (1994)"). Display only (the same rule as the steering page and the elicitation)."""
+    text = str(title or "")
+    cut = text.find(" (")
+    main, rest = (text[:cut], text[cut:]) if cut >= 0 else (text, "")
+    m = _ARTICLE.match(main)
+    if m:
+        return "%s %s%s" % (m.group(2), m.group(1), rest)
+    if main.endswith(", L'"):
+        return "L'%s%s" % (main[: -len(", L'")], rest)
+    return text
+
+
 def render_recall_html(blocks: List[Dict]) -> str:
     """Markup for the recall aid. ``blocks``: dicts with name, goal and items (title, url)."""
     parts = ['<div class="recall-aid" id="recall-aid">']
@@ -48,7 +66,7 @@ def render_recall_html(blocks: List[Dict]) -> str:
             % (html.escape(block.get("name") or ""), goal)
         )
         for item in block.get("items") or []:
-            title = html.escape(item.get("title") or "")
+            title = html.escape(natural_title(item.get("title") or ""))
             url = item.get("url") or ""
             img = (
                 '<img src="%s" alt="%s" loading="lazy" '

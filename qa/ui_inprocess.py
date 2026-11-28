@@ -22,7 +22,17 @@ Writes NN_<step>_<width>.png and NN_<step>.html (the DOM at that moment) into --
 (geometry, tab order, contrast, console errors). --rerender DIR re-renders saved HTML files with the current
 CSS (JavaScript off), for fast CSS loops in a later phase.
 
+--check (UI fix, 2026-11-28) adds regression checks and exits non-zero when one fails: whenever the "nothing was
+changed" note shows, the list is at least 600 px wide and its first card takes a click; Get Recommendations is
+inside the viewport at 1440x900, 1280x800 and 1366x768 in S, T and C (at the top of the page and scrolled to its
+end), the control area shows at least 100 px; no element of the right column (or a toast) overlaps the list; the
+locked step 2's text has a contrast of at least 4.5:1; every ranking cell is at least 40 px in both directions; no
+console errors. The results go to metrics.json ("checks") and checks.txt. The steering pages are also shot at 1366x768
+(_1366, the window only) and at two low windows (_1366x650, _1280x600); --order fixes the block order (default s,c,t,
+the order of the phase-1 shots, so the file names match).
+
     python qa/ui_inprocess.py --out qa/screenshots/2026-11-28
+    python qa/ui_inprocess.py --check --out qa/screenshots/2026-11-28-after
     python qa/ui_inprocess.py --rerender qa/screenshots/2026-11-28 --out /tmp/rerender
 
 Environment (the container, no torch): a uv venv with playwright==1.65.2 (it ships Chromium 1255, already in
@@ -51,9 +61,15 @@ REPO = Path(__file__).resolve().parents[1]
 QA = REPO / "qa"
 ORIGIN = "http://app.local"
 CONFIG = QA / "configs" / "study_s_t_c.json"
-HEIGHTS = {1440: 900, 1280: 800, 768: 1024, 1920: 1080, 375: 812}
+HEIGHTS = {1440: 900, 1280: 800, 1366: 768, 768: 1024, 1920: 1080, 375: 812}
 WIDE = (1440, 1280)
+LAPTOP = 1366                  # the steering pages are also shot (and checked) at 1366x768
+STEER = WIDE + (LAPTOP,)
 NARROW = 768
+# a 1366x768 laptop leaves about 650 px of window height inside the browser; the lowest window the gate admits
+LOW_WINDOWS = ((1366, 650), (1280, 600))
+CHECK = {"on": False}
+CHECKS = []   # one dict per check: {"what", "where", "ok", "detail"}
 GOAL = "Something light and funny for a Friday evening, but not childish"
 TEXT_REQUEST = "less violence, more feel-good comedy"
 TEXT_NOTHING = "please"
@@ -112,8 +128,138 @@ CONTRAST_SELECTORS = [
     ".no-change-note", ".text-requests-note", "#feature-search-btn", ".lock-msg-btn",
 ]
 
+# the steering page's frame, measured in the real viewport (scrolled to the top and to the end of the page)
+FRAME_JS = r"""() => {
+  const vis = e => { if (!e) return false; const cs = getComputedStyle(e);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const box = e => { const r = e.getBoundingClientRect(); return {x: Math.round(r.left), y: Math.round(r.top),
+    w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom)}; };
+  const go = y => window.scrollTo({top: y, behavior: 'instant'});
+  const out = {vw: innerWidth, vh: innerHeight};
+  const note = document.getElementById('no-change-note');
+  out.note = vis(note);
+  out.final_locked = !!document.querySelector('.recommendations-section.final-locked');
+  const list = document.querySelector('.model-recommendations');
+  out.list = list ? box(list) : null;
+  const card = document.querySelector('.recommendations-scroll .rec-card');
+  if (card) {
+    card.scrollIntoView({block: 'center', behavior: 'instant'});
+    const r = card.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 3);
+    out.card = {w: Math.round(r.width), h: Math.round(r.height), hit: !!hit && card.contains(hit)};
+  }
+  const btn = document.getElementById('apply-btn');
+  const area = document.getElementById('steering-lock-target');
+  const col = document.querySelector('.control-column');
+  const sect = document.querySelector('.recommendations-section');
+  out.apply_shown = vis(btn);
+  out.at = {};
+  for (const [name, y] of [['top', 0], ['end', document.documentElement.scrollHeight]]) {
+    go(y);
+    const a = {};
+    if (out.apply_shown) { const r = btn.getBoundingClientRect();
+      a.apply = {top: Math.round(r.top), bottom: Math.round(r.bottom),
+                 inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth}; }
+    if (vis(area)) { const r = area.getBoundingClientRect();
+      a.control_px = Math.round(Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0))); }
+    if (col && sect) {
+      const s = sect.getBoundingClientRect();
+      const hits = [];
+      const others = Array.from(col.querySelectorAll('*')).filter(vis)
+        .concat(Array.from(document.querySelectorAll('.toast-msg')).filter(vis));
+      others.forEach(e => { const r = e.getBoundingClientRect();
+        const ox = Math.min(r.right, s.right) - Math.max(r.left, s.left);
+        const oy = Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top);
+        if (ox > 1 && oy > 1) hits.push((e.id || e.className || e.tagName).toString().slice(0, 40)); });
+      a.overlaps = hits.slice(0, 5);
+    }
+    out.at[name] = a;
+  }
+  go(0);
+  // S: every concept the strip lists as acting has a slider on screen with its value (reachable, can go back to 0)
+  const chips = Array.from(document.querySelectorAll('#list-basis .basis-chip')).filter(vis)
+    .map(c => c.textContent.replace(/^[\u25B2\u25BC]\s*/, '').trim());
+  if (document.getElementById('sliders-container') && chips.length) {
+    const cards = Array.from(document.querySelectorAll('#sliders-container .slider-card')).map(c => ({
+      label: (c.querySelector('.slider-label')?.textContent || '').trim(),
+      value: (c.querySelector('.slider-value')?.textContent || '').trim()}));
+    out.strip_chips = chips;
+    out.strip_unreachable = chips.filter(l => !cards.some(c => c.label === l && c.value !== '0.00'));
+  }
+  // the locked step 2: contrast of its text with every ancestor's opacity applied
+  const parse = c => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null;
+    const p = m[1].split(',').map(s => parseFloat(s)); return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1}; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+  const bgOf = el => { let e = el; while (e) { const c = parse(getComputedStyle(e).backgroundColor);
+      if (c && c.a > 0.5) return c; e = e.parentElement; } return {r: 255, g: 255, b: 255, a: 1}; };
+  const panel = document.getElementById('steering-panel');
+  out.locked = !!panel && panel.classList.contains('locked') && vis(panel);
+  if (out.locked) {
+    const low = [];
+    panel.querySelectorAll('.steering-header h3, .steering-instructions, #control-state, .slider-label, '
+      + '.slider-description-snippet, .text-steering-label, .text-steering-hint, .text-steering-example, '
+      + '#example-marks-count').forEach(el => {
+      if (!vis(el) || !(el.innerText || '').trim()) return;
+      const fg = parse(getComputedStyle(el).color); const bg = bgOf(el);
+      let alpha = fg.a; for (let e = el; e && e !== document.body; e = e.parentElement) alpha *= parseFloat(getComputedStyle(e).opacity);
+      const mix = k => fg[k] * alpha + bg[k] * (1 - alpha);
+      const a = lum({r: mix('r'), g: mix('g'), b: mix('b')}), b = lum(bg);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < 4.5) low.push({sel: (el.id || el.className).toString().slice(0, 40), ratio: Math.round(ratio * 100) / 100});
+    });
+    out.locked_low_contrast = low;
+  }
+  return out;
+}"""
+
+RANK_JS = r"""() => Array.from(document.querySelectorAll('label.ranking-cell')).map(l => {
+  const r = l.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })"""
+
+
+def record(what, where, ok, detail=""):
+    CHECKS.append({"what": what, "where": where, "ok": bool(ok), "detail": detail})
+
+
+def check_frame(page, where, size):
+    """The regression checks of the steering page at one window size (CHECK mode)."""
+    m = page.evaluate(FRAME_JS)
+    w, h = size
+    if m.get("note") and not m.get("final_locked"):  # after the last selection the cards are locked on purpose
+        lw = (m.get("list") or {}).get("w", 0)
+        record("list >= 600 px wide with the no-change note", where, lw >= 600, "list %s px" % lw)
+        record("first card takes a click with the no-change note", where, (m.get("card") or {}).get("hit"),
+               str(m.get("card")))
+    if w >= 1280:
+        for at, a in m["at"].items():
+            if m["apply_shown"] and (w, h) in ((1440, 900), (1280, 800), (1366, 768)) + LOW_WINDOWS:
+                record("Get Recommendations inside the viewport (%s)" % at, where, a.get("apply", {}).get("inside"),
+                       str(a.get("apply")))
+                record("control area shows >= 100 px (%s)" % at, where, a.get("control_px", 0) >= 100,
+                       "%s px" % a.get("control_px"))
+            record("nothing of the right column overlaps the list (%s)" % at, where, not a.get("overlaps"),
+                   ", ".join(a.get("overlaps") or []))
+    if m.get("locked"):
+        record("locked step 2 text >= 4.5:1", where, not m.get("locked_low_contrast"), str(m.get("locked_low_contrast")))
+    if "strip_unreachable" in m:
+        record("every slider the strip lists is on screen with its value", where, not m["strip_unreachable"],
+               "%s of %s" % (m["strip_unreachable"], m.get("strip_chips")))
+    return m
+
 
 # ---- the app, in-process, with the stubbed recommender made realistic ---------------------------------
+
+def fix_block_order(order: str, config_path: Path):
+    """QA only: give the walk's participants a fixed block order (model ids, e.g. "s,c,t", the order of the phase-1
+    shots), so the shot names (S1, C2, T3) can be compared run by run. The app's counterbalancing is replaced here
+    only; the labels stay random per participant as in the app."""
+    from server.plugins.steering.service import participation
+
+    ids = [m.get("id") for m in json.loads(config_path.read_text(encoding="utf-8"))["models"]]
+    wanted = [ids.index(x.strip()) for x in order.split(",")]
+    participation.order_for_slot = lambda k, seed, slot: list(wanted) if k == len(wanted) else list(range(k))
+
 
 def build_app(work: Path, config_path: Path):
     os.environ["DATABASE_URL"] = "sqlite:///%s" % (work / "ui.sqlite")
@@ -357,19 +503,29 @@ class Walk:
             page.mouse.move(0, 0)
         (self.out / (stem + ".html")).write_text(page.content(), encoding="utf-8")
         rec = {"stem": stem, "url": urlparse(page.url).path, "widths": {}}
-        for w in widths:
-            page.set_viewport_size({"width": w, "height": HEIGHTS.get(w, 900)})
+        steering = page.locator("#steering-panel").count() > 0
+        for spec in widths:
+            # an int is a width at its usual height; a (width, height) pair is an explicit window (file _WxH)
+            w, h = spec if isinstance(spec, tuple) else (spec, HEIGHTS.get(spec, 900))
+            suffix = "%dx%d" % (w, h) if isinstance(spec, tuple) else "%d" % w
+            page.set_viewport_size({"width": w, "height": h})
             page.wait_for_timeout(350)
             shown = page.evaluate("() => !!document.querySelector('#resolutionOverlay.show')")
             page.evaluate("""hide => { let s = document.getElementById('qa-hide-gate'); if (s) s.remove();
                 if (!hide) return; s = document.createElement('style'); s.id = 'qa-hide-gate';
                 s.textContent = '#resolutionOverlay{display:none !important}'; document.head.appendChild(s); }""",
                           bool(shown and not gate))
-            path = self.out / ("%s_%d.png" % (stem, w))
-            page.screenshot(path=str(path), full_page=not viewport_only, animations="disabled")
+            path = self.out / ("%s_%s.png" % (stem, suffix))
+            # full page as in phase 1 (the sticky right column is drawn once, at the top, at the window's height);
+            # the steering page at 1366x768 and at the low windows: only the window, as the participant sees it
+            page.evaluate("() => window.scrollTo({top: 0, behavior: 'instant'})")
+            window_only = viewport_only or (steering and (isinstance(spec, tuple) or w == LAPTOP))
+            page.screenshot(path=str(path), full_page=not window_only, animations="disabled")
             m = page.evaluate(METRICS_JS)
             m["gate_shown"] = shown
-            rec["widths"][str(w)] = m
+            if CHECK["on"] and steering and not gate:
+                m["frame"] = check_frame(page, "%s_%s" % (stem, suffix), (w, h))
+            rec["widths"][suffix] = m
             page.evaluate("() => { const s = document.getElementById('qa-hide-gate'); if (s) s.remove(); }")
         page.set_viewport_size({"width": 1440, "height": 900})
         page.wait_for_timeout(200)
@@ -386,6 +542,9 @@ class Walk:
             page.keyboard.press("Tab")
             seq.append(page.evaluate(TAB_ORDER_JS))
         self.metrics.setdefault("tab_order", {})[key] = seq
+        # the Tab presses scrolled the control area to the focused slider: back to the top, as a participant finds it
+        page.evaluate("() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0);"
+                      " const a = document.getElementById('steering-lock-target'); if (a) a.scrollTop = 0; }")
 
     def contrast(self, key):
         self.metrics.setdefault("contrast", {})[key] = self.page.evaluate(CONTRAST_JS, CONTRAST_SELECTORS)
@@ -445,7 +604,7 @@ def block(w: Walk, pos: int):
     tag = "%s%d" % (c, pos + 1)
     label = page.inner_text(".page-header h1").strip()
     w.metrics.setdefault("blocks", []).append({"pos": pos + 1, "condition": c, "label": label})
-    w.shoot("%s_it1_initial" % tag, widths=WIDE + (NARROW,))
+    w.shoot("%s_it1_initial" % tag, widths=STEER + (NARROW,))
     if pos == 0:
         w.shoot("%s_it1_initial_768_gate" % tag, widths=(NARROW,), gate=True, viewport_only=True)
     w.contrast(c)
@@ -460,7 +619,7 @@ def block(w: Walk, pos: int):
     select_cards(page, 2)
     w.shoot("%s_it1_two_selected" % tag, widths=(1440,))
     approve(page)
-    w.shoot("%s_it1_approved" % tag)
+    w.shoot("%s_it1_approved" % tag, widths=STEER + LOW_WINDOWS)
     w.tab_order(c + "_unlocked")
 
     if c == "S":
@@ -473,11 +632,11 @@ def block(w: Walk, pos: int):
                 s.press(key)
             page.wait_for_timeout(150)
         w.shoot("%s_it1_keyboard_focus_on_slider" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
-        w.shoot("%s_it1_two_sliders_moved" % tag, widths=WIDE + (NARROW,))
+        w.shoot("%s_it1_two_sliders_moved" % tag, widths=STEER + (NARROW,) + LOW_WINDOWS)
         page.fill("#feature-search-input", "war")
         page.click("#feature-search-btn")
         page.wait_for_timeout(400)
-        w.shoot("%s_it1_search_war" % tag)
+        w.shoot("%s_it1_search_war" % tag, widths=STEER)
         page.fill("#feature-search-input", "zzzq")
         page.click("#feature-search-btn")
         page.wait_for_timeout(300)
@@ -485,12 +644,24 @@ def block(w: Walk, pos: int):
         page.fill("#feature-search-input", "war")
         page.click("#feature-search-btn")
         page.wait_for_timeout(300)
+        # move one search result that is not on the slider list: after the new list it must stay reachable
+        # (without the history panel it is kept at the top of the slider list)
+        found = page.locator("#feature-search-results input.slider-control")
+        for i in range(found.count()):
+            fid = found.nth(i).get_attribute("data-search-feature-id")
+            if fid and not page.locator("#slider-card-%s" % fid).count():
+                found.nth(i).focus()
+                for _ in range(6):
+                    found.nth(i).press("ArrowRight")
+                w.metrics["search_moved"] = fid
+                break
+        page.wait_for_timeout(150)
     elif c == "T":
         page.fill("#text-input", TEXT_REQUEST)
         with page.expect_response(lambda r: "/parse-text-steering" in r.url):
             page.click("#parse-text-btn")
         page.wait_for_timeout(600)
-        w.shoot("%s_it1_text_applied" % tag, widths=WIDE + (NARROW,))
+        w.shoot("%s_it1_text_applied" % tag, widths=STEER + (NARROW,) + LOW_WINDOWS)
     else:
         free = [i for i, sel in enumerate(page.evaluate(
             "() => Array.from(document.querySelectorAll('.recommendations-scroll .rec-card')).map(c => c.classList.contains('selected'))"))
@@ -499,16 +670,20 @@ def block(w: Walk, pos: int):
             with page.expect_response(lambda r: "/example-mark" in r.url):
                 page.locator(".recommendations-scroll .rec-card").nth(i).locator(which).click()
             page.wait_for_timeout(250)
-        w.shoot("%s_it1_marks_2more_1less" % tag, widths=WIDE + (NARROW,))
+        w.shoot("%s_it1_marks_2more_1less" % tag, widths=STEER + (NARROW,) + LOW_WINDOWS)
     w.metrics.setdefault("adjust", {})[tag + "_it1"] = {k: v for k, v in get_recommendations(page).items()
                                                         if k in ("status", "steering_changed", "no_change_message",
                                                                  "iteration", "is_final_iteration")}
     w.settle()
-    w.shoot("%s_it2_after_first_change" % tag, widths=WIDE + (NARROW,))
-    page.click("#activity-history-panel .activity-header")
-    page.wait_for_timeout(300)
-    w.shoot("%s_it2_history_open" % tag, widths=WIDE if c == "S" else (1440,))
-    page.click("#activity-history-panel .activity-header")
+    w.shoot("%s_it2_after_first_change" % tag, widths=STEER + (NARROW,))
+    if page.locator("#activity-history-panel").count():
+        page.click("#activity-history-panel .activity-header")
+        page.wait_for_timeout(300)
+        w.shoot("%s_it2_history_open" % tag, widths=WIDE if c == "S" else (1440,))
+        page.click("#activity-history-panel .activity-header")
+    else:  # the study hides the panel (show_steering_history: false); keep the shot numbers of phase 1
+        w.n += 1
+        w.metrics.setdefault("history_hidden", []).append(tag)
 
     select_cards(page, 1)
     approve(page)
@@ -517,12 +692,12 @@ def block(w: Walk, pos: int):
         with page.expect_response(lambda r: "/parse-text-steering" in r.url):
             page.press("#text-input", "Enter")
         page.wait_for_timeout(500)
-        w.shoot("%s_it2_text_nothing_found" % tag)
+        w.shoot("%s_it2_text_nothing_found" % tag, widths=STEER)
     # round 2 changes nothing: the next list must say so
     w.metrics["adjust"][tag + "_it2"] = {k: v for k, v in get_recommendations(page).items()
                                          if k in ("status", "steering_changed", "no_change_message", "iteration")}
     w.settle()
-    w.shoot("%s_it3_after_no_change" % tag)
+    w.shoot("%s_it3_after_no_change" % tag, widths=STEER)
     select_cards(page, 1)
     approve(page)
     if not page.locator("#steering-lock-message.visible").count():
@@ -530,7 +705,7 @@ def block(w: Walk, pos: int):
         w.metrics["adjust"][tag + "_it3"] = {k: v for k, v in get_recommendations(page).items()
                                              if k in ("status", "steering_changed", "iteration", "is_final_iteration")}
         w.settle()
-        w.shoot("%s_final_list" % tag)
+        w.shoot("%s_final_list" % tag, widths=STEER)
         select_cards(page, 1)
         approve(page)
     page.wait_for_selector("#steering-lock-message.visible")
@@ -582,6 +757,15 @@ def final_page(w: Walk):
         cell("r1_preference", "B", 1).click()  # a tie: the page clears the first
         page.wait_for_timeout(200)
         w.shoot("final_comparison_tie_cleared", widths=(1440,))
+        if CHECK["on"]:
+            for size in ((1440, 900), (1280, 800)):
+                page.set_viewport_size({"width": size[0], "height": size[1]})
+                page.wait_for_timeout(200)
+                cells = page.evaluate(RANK_JS)
+                small = [c for c in cells if min(c) < 40]
+                record("ranking cells >= 40 px both ways", "final_%dx%d" % size, cells and not small,
+                       "%d cells, smallest %s" % (len(cells), min(cells, key=min) if cells else None))
+            page.set_viewport_size({"width": 1440, "height": 900})
         for f, order in {"r1_preference": "ABC", "r2_better_recs": "BCA", "r3_more_control": "CAB",
                          "r4_easier": "ACB"}.items():
             for place, lab in enumerate(order, start=1):
@@ -614,6 +798,8 @@ def walk(args):
     work.mkdir(parents=True, exist_ok=True)
     config = Path(args.config).resolve()
     app = build_app(work, config)
+    if args.order:
+        fix_block_order(args.order, config)
     guid, conf = create_study(app, config)
     errors, console = [], []
     metrics = {"config": str(config.relative_to(REPO)), "guid": guid, "app_errors": errors, "console": console,
@@ -656,6 +842,12 @@ def walk(args):
                 pass
         metrics["shots"] = w0.shots + w.shots
         metrics["problems"] = PROBLEMS
+        if CHECK["on"]:
+            errs = [c for c in console if c.get("type") in ("error", "pageerror")]
+            record("no console errors", "all pages", not errs, "; ".join(c["text"][:120] for c in errs[:5]))
+            record("the walk finished", "all pages", not metrics.get("failed"), metrics.get("failed") or "")
+            record("every movie card took a real click", "all pages", not PROBLEMS, str(PROBLEMS[:3]))
+            metrics["checks"] = CHECKS
         browser.close()
     import shutil
 
@@ -666,6 +858,17 @@ def walk(args):
     (out / "metrics.json").write_text(json.dumps(metrics, indent=1, default=str), encoding="utf-8")
     print("[ui] %d shot states, %d app errors, %d console messages -> %s" % (
         len(metrics["shots"]), len(errors), len(console), out), flush=True)
+    if CHECK["on"]:
+        bad = [c for c in CHECKS if not c["ok"]]
+        lines = ["%s  %-60s %-40s %s" % ("ok  " if c["ok"] else "FAIL", c["what"][:60], c["where"][:40], c["detail"][:160])
+                 for c in CHECKS]
+        summary = "[ui] checks: %d run, %d failed" % (len(CHECKS), len(bad))
+        (out / "checks.txt").write_text("\n".join(lines + [summary]) + "\n", encoding="utf-8")
+        for c in bad:
+            print("[ui] CHECK FAILED: %s @ %s: %s" % (c["what"], c["where"], c["detail"][:200]), flush=True)
+        print(summary, flush=True)
+        if bad:
+            return 1
     return 1 if metrics.get("failed") else 0
 
 
@@ -749,10 +952,13 @@ def main(argv=None):
     ap.add_argument("--rerender", default=None, help="re-render the saved HTML files of this folder")
     ap.add_argument("--pattern", default="*.html")
     ap.add_argument("--widths", default="1440,1280")
+    ap.add_argument("--check", action="store_true", help="run the regression checks; exit 1 when one fails")
+    ap.add_argument("--order", default="s,c,t", help="the walk's block order as model ids ('' = the app's own)")
     a = ap.parse_args(argv)
     if a.rerender:
         rerender(a)
         return 0
+    CHECK["on"] = a.check
     return walk(a)
 
 

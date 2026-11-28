@@ -87,7 +87,7 @@ def test_text_bridge_page_shows_no_slider_grid_and_says_bars():
     _, t = _study_pages()
     assert 'id="sliders-container"' not in t and 'type="range"' not in t
     assert "Set by your text" not in t and "The sliders show" not in t
-    assert "The bars under the box show what your text changed." in t
+    assert "The bars show what your text changes." in t  # instructions shortened (UI review 2026-11-28)
     assert 'id="text-input"' in t and 'id="text-steering-example"' in t
     # three static examples, the same for everyone (author 11-20), taken from the illustrations written before any run
     assert "Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”." in t

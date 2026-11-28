@@ -39,7 +39,9 @@ def _c_page(raw=False):
 def test_the_c_page_has_bars_no_sliders_no_text_box_and_the_shared_bar():
     page = _c_page()
     assert 'id="example-steering"' in page and 'id="example-bars"' in page and 'id="example-marks-count"' in page
-    assert "“More like this” or “Less like this”" in page and "A click on a poster still selects the movie." in page
+    # instructions shortened (UI review 2026-11-28); step 1, the same in every condition, says a poster click selects
+    assert "“More like this” or “Less like this”" in page and "The bars show what your marks change." in page
+    assert "Click a poster to select it" in page
     assert 'id="sliders-container"' not in page and 'type="range"' not in page and 'id="text-input"' not in page
     assert 'id="feature-search-input"' not in page
     assert 'id="undo-btn" disabled' in page and 'id="reset-all-btn"' in page and 'id="goal-reminder"' in page

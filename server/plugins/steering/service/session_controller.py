@@ -402,5 +402,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         "text_bridge_mode": (active_model if is_sequential else active_model_cfg).get("text_evidence") == "text-bridge",
         # The same goal reminder in every condition (the goal written before the block).
         "block_goal": goals.get_goal(int(current_phase or 0)) if is_sequential else goals.get_goal(0),
+        # "Your Steering History" under the list (study option show_steering_history, default on; the three-way
+        # study turns it off: author 2026-11-28). Off, the moved sliders stay on screen instead (page JS).
+        "show_steering_history": conf.get("show_steering_history", True) is not False,
         "reranking_strategy": conf.get("reranking_strategy", "feature-conditioned"),
     }

@@ -2,6 +2,7 @@
 
 <div class="container goal-page">
     <div class="text-center mb-4">
+        {% if parts is defined and parts > 1 %}<span class="part-label" id="part-label">Part {{ part }} of {{ parts }}</span>{% endif %}
         <h1 id="goal-title">{{ approach_name }}</h1>
         <p class="text-muted">Before you start, tell us in a few words what you want from the recommendations in this part.</p>
     </div>
@@ -11,7 +12,7 @@
             <label for="goal" class="font-weight-bold">Your goal for this approach</label>
             <textarea class="form-control{% if error %} is-invalid{% endif %}" id="goal" name="goal" rows="3"
                       maxlength="{{ max_chars }}" required
-                      placeholder="e.g. a light comedy for a Friday evening, something like my favourite sci-fi films, ...">{{ goal_text }}</textarea>
+                      placeholder="Describe in a few words what you feel like watching">{{ goal_text }}</textarea>
             {% if error %}<div class="invalid-feedback" id="goal-error">{{ error }}</div>{% endif %}
             <small class="form-text text-muted">
                 A sentence is enough (at most {{ max_chars }} characters). You will see it again in the questionnaire.

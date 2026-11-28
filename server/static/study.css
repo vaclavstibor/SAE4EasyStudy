@@ -65,6 +65,16 @@
     --neg-soft: #fdecea;
     --pos-line: #a6dab8;
     --neg-line: #f2bdb6;
+    /* the steering page's one "more / less" pair (sliders, bars, marks), always with a ▲ / ▼ shape cue; never the
+       selection green, so green means "selected" only (UI review 2026-11-28) */
+    --more: #0e6a80;          /* teal, 6.2:1 on white */
+    --more-soft: #e0f4f8;
+    --more-line: #9ed3df;
+    --more-bar: #0e7490;
+    --less: #8a4b00;          /* amber, 6.1:1 on its soft fill */
+    --less-soft: #fff1d6;
+    --less-line: #efc68a;
+    --less-bar: #c2640a;
     --warn: #8a4b00;
     --warn-soft: #fff1d6;
     --teal: #0e6a80;
@@ -696,6 +706,20 @@ html .iteration-badge {
 }
 html .goal-reminder { flex-basis: 100%; margin: 0; font-size: 15px; opacity: 0.92; }
 html .goal-reminder em { font-style: normal; font-weight: 650; color: var(--ink); }
+/* "Part n of 3" over the approach label (steering page and goal page) */
+html .part-label { flex-basis: 100%; display: block; margin: 0 0 -2px; font-size: var(--t-tiny); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #1e40af; }
+
+/* the strip above the list: what the list on screen follows (S: the moved concepts; T: the request and its bars;
+   C: the marks and their bars). Display only. */
+html .list-basis { margin: 0 0 var(--s-3); padding: var(--s-3) var(--s-5); background: var(--g-main); border-radius: var(--r-lg); box-shadow: var(--sh-1); font-size: var(--t-small); color: var(--ink-2); }
+html .list-basis-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; line-height: 1.5; }
+html .list-basis-label { margin-right: 4px; font-size: var(--t-tiny); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+html .basis-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border: 1px solid; border-radius: var(--r-pill); font-size: var(--t-label); font-weight: 650; }
+html .basis-chip.more { background: var(--more-soft); border-color: var(--more-line); color: var(--more); }
+html .basis-chip.less { background: var(--less-soft); border-color: var(--less-line); color: var(--less); }
+html .basis-request { font-weight: 650; color: var(--ink); }
+html .list-basis .text-bridge-bars { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: var(--s-6); margin-top: var(--s-1); }
+html .list-basis .text-bridge-legend { grid-column: 1 / -1; }
 
 /* two columns: header and list left; the two steps right, from the top of the page and always in view */
 html .main-container:has(> .steering-layout.is-split) {
@@ -706,21 +730,51 @@ html .main-container:has(> .steering-layout.is-split) {
     align-items: start;
 }
 html .main-container:has(> .steering-layout.is-split) > .page-header { grid-column: 1; grid-row: 1; }
+/* the bottom padding equals the sticky column's gap, so the column does not move at the end of the page */
+html .main-container:has(> .steering-layout.is-split) { padding-bottom: var(--s-4); }
 html .steering-layout.is-split { display: contents; }
 html .steering-layout.is-split > .recommendations-section { grid-column: 1; grid-row: 2; margin: 0; }
+/* one frame in S, T and C (UI review 2026-11-28): the list scrolls with the page; the right column stays in view at
+   the viewport's height: step 1 on top, the control in its own scrolling area, a pinned footer with the state line
+   and the buttons, so Get Recommendations never leaves the screen */
 html .steering-layout.is-split > .control-column {
     grid-column: 2;
     grid-row: 1 / span 2;
     align-self: start;
+    position: sticky;
+    top: var(--s-4);
+    height: calc(100vh - 2 * var(--s-4));
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
 }
 html .steering-layout.is-split > .recommendations-section { align-self: start; }
-html .steering-layout.is-split > .control-column.fits, html .steering-layout.is-split > .recommendations-section.fits {
-    position: sticky; top: var(--s-4);
-}
 html .steering-layout.is-split > .control-column > * { flex: none; }
+html .steering-layout.is-split > .control-column > .steering-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+html .steering-layout.is-split .steering-panel > .steering-header, html .steering-layout.is-split .steering-panel > .steering-instructions { flex: none; }
+html .steering-layout.is-split .steering-lock-target {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    margin: 0 calc(-1 * var(--s-2)); padding: var(--s-1) var(--s-2) var(--s-2);
+    /* a soft shadow at the top or bottom edge while there is more to scroll */
+    background:
+        linear-gradient(var(--g-main) 30%, rgba(255, 255, 255, 0)) top / 100% 24px no-repeat local,
+        linear-gradient(rgba(255, 255, 255, 0), var(--g-main) 70%) bottom / 100% 24px no-repeat local,
+        radial-gradient(farthest-side at 50% 0, rgba(15, 23, 42, 0.16), transparent) top / 100% 8px no-repeat scroll,
+        radial-gradient(farthest-side at 50% 100%, rgba(15, 23, 42, 0.16), transparent) bottom / 100% 8px no-repeat scroll;
+}
+html .control-footer { flex: none; margin-top: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+/* the state line: nothing to apply (grey dot) or changes waiting for Get Recommendations (blue dot) */
+html .control-state { position: relative; min-height: 1.45em; padding-left: 16px; font-size: var(--t-label); line-height: 1.45; color: var(--ink-2); }
+html .control-state::before { content: ""; position: absolute; left: 2px; top: 0.42em; width: 8px; height: 8px; border-radius: 50%; background: #8a97ab; }
+html .control-state.has-pending { color: #1e3a8a; font-weight: 600; }
+html .control-state.has-pending::before { background: var(--action); box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.18); }
+html .control-state:empty { display: none; }
+/* the final list: only the selection is left; after it, only the "Approach complete" card */
+html .control-column.is-final .steering-panel:not(:has(.steering-lock-message.visible)) { display: none; }
+html .steering-panel:has(.steering-lock-message.visible) { flex: none !important; padding: 0; background: transparent; box-shadow: none !important; }
+html .steering-panel:has(.steering-lock-message.visible) > :not(.steering-lock-overlay) { display: none !important; }
+html .steering-panel:has(.steering-lock-message.visible) .steering-lock-overlay { position: static; display: block !important; padding: 0 !important; background: none !important; backdrop-filter: none !important; }
+html .steering-panel:has(.steering-lock-message.visible) .steering-lock-message { width: 100%; }
 
 /* the list */
 html .recommendations-section { margin-bottom: var(--s-4); }
@@ -774,15 +828,13 @@ html .steering-panel { position: relative; }
 html .steering-header { margin-bottom: var(--s-2); }
 html .steering-header h3 { font-size: 17px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
 html .steering-instructions { color: var(--ink-2) !important; font-size: var(--t-small) !important; line-height: 1.6; margin: 0 0 var(--s-4); }
-/* locked until step 1 is done: readable, plainly not yet */
+/* locked until step 1 is done: the text stays fully readable (no opacity on text: at least 4.5:1); the colours go
+   grey, the buttons look disabled, the footer line says "Finish step 1 first", and a clear overlay takes the clicks */
 html .steering-panel.locked { opacity: 1; background: var(--g-main); }
 html .steering-panel.locked .steering-header, html .steering-panel.locked .steering-instructions,
-html .steering-panel.locked .steering-lock-target { opacity: 0.42; filter: none; }
+html .steering-panel.locked .steering-lock-target { opacity: 1; filter: grayscale(1); }
+html .steering-panel.locked .control-bar .btn { opacity: 0.45; }
 html .steering-panel.locked .steering-lock-overlay { background: transparent; }
-html .steering-panel.locked .steering-lock-overlay:has(.steering-lock-message.visible) {
-    background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(3px);
-    align-items: flex-start; padding-top: var(--s-5); border-radius: var(--r-lg);
-}
 html .steering-lock-message {
     width: calc(100% - 2 * var(--s-4));
     padding: var(--s-5);
@@ -822,12 +874,18 @@ html .detected-tags { display: block !important; }
 html .text-evidence { display: block; width: 100%; font-size: var(--t-label); color: var(--ink-2); margin: 0; }
 html .text-evidence + .text-evidence { margin-top: var(--s-3); }
 html .text-evidence-phrase { display: block; font-weight: 650; color: var(--ink); margin-bottom: var(--s-1); }
-html .text-bridge-row { display: flex; width: 100%; gap: var(--s-3); font-size: var(--t-tiny); margin-top: 6px; align-items: center; }
-html .text-bridge-label { flex: 0 0 58%; color: var(--ink-2); line-height: 1.3; }
-html .text-bridge-track { flex: 1 1 auto; height: 8px; background: var(--g-sunk); border-radius: var(--r-pill); }
-html .text-bridge-bar { height: 8px; border-radius: var(--r-pill); }
-.text-bridge-bar.pos { background: var(--sel) !important; }
-.text-bridge-bar.neg { background: #dc2626 !important; }
+/* the read-only bars (T and C): a ▲/▼ per row, a zero line in the middle, teal = more, amber = less, a legend */
+html .text-bridge-row { display: flex; width: 100%; gap: var(--s-2); font-size: var(--t-tiny); margin-top: 6px; align-items: center; }
+html .text-bridge-dir { flex: none; width: 12px; text-align: center; font-size: 10px; line-height: 1; color: var(--more); }
+html .text-bridge-dir.is-less { color: var(--less); }
+html .text-bridge-label { flex: 0 0 52%; color: var(--ink-2); line-height: 1.3; }
+html .text-bridge-track { position: relative; flex: 1 1 auto; height: 10px; background: var(--g-sunk); border-radius: var(--r-pill); }
+html .text-bridge-track::before { content: ""; position: absolute; z-index: 1; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: #7b889c; }
+html .text-bridge-bar { position: absolute; top: 0; height: 10px; }
+.text-bridge-bar.pos { background: var(--more-bar) !important; border-radius: 0 999px 999px 0; }
+.text-bridge-bar.neg { background: var(--less-bar) !important; border-radius: 999px 0 0 999px; }
+html .text-bridge-legend { margin-top: var(--s-2); font-size: var(--t-tiny); color: var(--muted); }
+html .bars-heading { margin: 0 0 2px; }
 html #text-steering-no-match { font-size: var(--t-label) !important; padding: var(--s-2) var(--s-3) !important; }
 html .suggestion-chip { border-radius: var(--r-pill); border: 0; background: var(--tonal); color: var(--ink-2); font-size: var(--t-label); }
 
@@ -836,11 +894,11 @@ html .sliders-section { margin-top: 0; }
 html .steering-layout.is-split .sliders-grid { grid-template-columns: 1fr; gap: var(--s-2); }
 html .slider-card {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 96px;
+    grid-template-columns: minmax(0, 1fr) 64px;
     grid-template-areas: "label impact" "desc desc" "control value";
     column-gap: var(--s-3);
     align-items: center;
-    padding: 10px var(--s-3) 6px;
+    padding: 7px var(--s-3) 3px;
     background: #f8fafd;
     border: 1px solid var(--line) !important;
     border-radius: var(--r-sm) !important;
@@ -850,16 +908,19 @@ html .slider-card {
 html .slider-card:hover { border-color: var(--line-strong) !important; background: var(--g-main); }
 html .slider-label { grid-area: label; height: auto; min-height: 0; margin: 0; font-size: var(--t-label); font-weight: 650; color: var(--ink); line-height: 1.35; -webkit-line-clamp: 2; }
 html .slider-value { grid-area: value; margin: 0; width: 3.6em; justify-self: end; text-align: right; font-size: var(--t-label); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
-html .slider-description-snippet { grid-area: desc; height: auto; margin: 2px 0 0; font-size: var(--t-tiny); line-height: 1.4; color: var(--muted); -webkit-line-clamp: 1; }
+/* one line of description; the whole text on hover (the card's title) and on keyboard focus (below) */
+html .slider-description-snippet { grid-area: desc; height: auto; margin: 1px 0 0; font-size: var(--t-tiny); line-height: 1.4; color: var(--muted); -webkit-line-clamp: 1; }
+html .slider-card:focus-within .slider-description-snippet { display: block; -webkit-line-clamp: unset; overflow: visible; color: var(--ink-2); }
 html .slider-control, html .toggle-control-stack { grid-area: control; }
-html .slider-local-impact { grid-area: impact; align-self: start; justify-self: end; margin: 1px 0 0; font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--muted); white-space: nowrap; }
-html .slider-card.active-boost { background: var(--pos-soft); border-color: var(--pos-line) !important; }
-html .slider-card.active-boost .slider-value, html .slider-card.active-boost .slider-local-impact { color: var(--pos); }
-html .slider-card.active-suppress { background: var(--neg-soft); border-color: var(--neg-line) !important; }
-html .slider-card.active-suppress .slider-value, html .slider-card.active-suppress .slider-local-impact { color: var(--neg); }
-html .slider-control { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 4px 0 0; background: transparent; border: 0; cursor: pointer; }
-html .slider-control::-webkit-slider-runnable-track { height: 6px; border-radius: var(--r-pill); background: linear-gradient(90deg, #f6c4be, #dfe5ee 45%, #dfe5ee 55%, #b8e2c6); }
-html .slider-control::-moz-range-track { height: 6px; border-radius: var(--r-pill); background: linear-gradient(90deg, #f6c4be, #dfe5ee 45%, #dfe5ee 55%, #b8e2c6); }
+html .slider-local-impact { grid-area: impact; align-self: start; justify-self: end; margin: 1px 0 0; font-size: 12px; font-weight: 650; text-transform: none; letter-spacing: 0; color: var(--muted); white-space: nowrap; }
+html .slider-card.active-boost { background: var(--more-soft); border-color: var(--more-line) !important; }
+html .slider-card.active-boost .slider-value, html .slider-card.active-boost .slider-local-impact { color: var(--more); }
+html .slider-card.active-suppress { background: var(--less-soft); border-color: var(--less-line) !important; }
+html .slider-card.active-suppress .slider-value, html .slider-card.active-suppress .slider-local-impact { color: var(--less); }
+html .slider-control { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 2px 0 0; background: transparent; border: 0; cursor: pointer; }
+/* the track: amber (less) on the left, teal (more) on the right, a tick at 0 */
+html .slider-control::-webkit-slider-runnable-track { height: 6px; border-radius: var(--r-pill); background: linear-gradient(90deg, transparent calc(50% - 1px), #7b889c calc(50% - 1px), #7b889c calc(50% + 1px), transparent calc(50% + 1px)), linear-gradient(90deg, #f3cd96, #dfe5ee 42%, #dfe5ee 58%, #a8d8e3); }
+html .slider-control::-moz-range-track { height: 6px; border-radius: var(--r-pill); background: linear-gradient(90deg, transparent calc(50% - 1px), #7b889c calc(50% - 1px), #7b889c calc(50% + 1px), transparent calc(50% + 1px)), linear-gradient(90deg, #f3cd96, #dfe5ee 42%, #dfe5ee 58%, #a8d8e3); }
 html .slider-control::-webkit-slider-thumb {
     -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%;
     background: var(--g-main); border: 3px solid var(--action); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
@@ -867,13 +928,20 @@ html .slider-control::-webkit-slider-thumb {
 html .slider-control::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--g-main); border: 3px solid var(--action); }
 html .slider-control:focus-visible { outline: none !important; }
 html .slider-control:focus-visible::-webkit-slider-thumb { box-shadow: var(--ring); }
-html .feature-search-container input { max-width: none !important; flex: 1; font-size: var(--t-small) !important; }
-html .feature-search-container .btn { font-size: var(--t-label) !important; }
+/* concept search: on top of the control area; the box keeps its width, the status has its own line */
+html .feature-search-container { margin: 0 0 var(--s-3); }
+html .feature-search-row { display: flex; align-items: center; gap: var(--s-2); }
+html .feature-search-container input { flex: 1 1 auto; min-width: 180px; max-width: none !important; font-size: var(--t-small) !important; }
+html .feature-search-container .btn { flex: none; font-size: var(--t-label) !important; }
+html .feature-search-status { margin-top: var(--s-1); font-size: var(--t-tiny); color: var(--muted); }
+html .feature-search-status:empty { display: none; }
+html #feature-search-results:not(:empty) { margin-top: var(--s-2); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
+html .search-shown-note { margin-left: 4px; font-size: 11px; font-weight: 500; color: var(--muted); }
 
 /* undo, reset, get recommendations */
-html .control-bar { display: flex; gap: var(--s-2); justify-content: stretch; margin-top: var(--s-4); }
+html .control-bar { display: flex; gap: var(--s-2); justify-content: stretch; margin-top: var(--s-2); }
 html .control-bar .btn { flex: 1 1 0; min-height: var(--btn-h-sm); padding: 0 var(--s-3); font-size: var(--t-label); }
-html .action-buttons { margin: var(--s-3) 0 0; justify-content: stretch; }
+html .action-buttons { margin: var(--s-2) 0 0; justify-content: stretch; }
 html .action-buttons .btn, html #apply-btn { width: 100%; min-height: 50px; padding: 0 var(--s-5); font-size: var(--t-body); border-radius: var(--r-sm); }
 html body.is-busy .action-buttons .btn, html body.is-busy .control-bar .btn, html body.is-busy #parse-text-btn { opacity: 0.55; }
 html .activity-history-panel { margin-top: var(--s-4); border: 0 !important; border-radius: var(--r-lg) !important; background: var(--g-main) !important; box-shadow: var(--sh-1); overflow: hidden; }
@@ -882,7 +950,8 @@ html .activity-body { padding: 0 var(--s-5) var(--s-4); }
 html .activity-header:hover { background: var(--g-sunk); }
 html .activity-label { font-weight: 650; color: var(--ink-2); }
 html .loading-overlay { background: rgba(238, 242, 248, 0.8); backdrop-filter: blur(3px); color: var(--ink); font-weight: 600; }
-html .toast-container { top: auto; bottom: var(--s-5); left: var(--s-5); right: auto; align-items: flex-start; gap: var(--s-2); }
+/* toasts: over the top of the right column, never over the list; they let clicks through */
+html .toast-container { top: var(--s-4); bottom: auto; left: auto; right: var(--s-5); width: 400px; align-items: stretch; gap: var(--s-2); pointer-events: none; }
 html .toast-container .toast-msg:nth-last-child(n+3) { display: none; }
 html .toast-msg { background: #0f172a; color: #fff; font-size: var(--t-small); font-weight: 500; padding: 10px var(--s-4); border-radius: var(--r-sm); box-shadow: var(--sh-3); max-width: 380px; }
 
@@ -1031,7 +1100,21 @@ html .auth-page .btn-link { width: 100%; justify-content: center; font-size: var
     html .main-container:has(> .steering-layout.is-split) { display: block; }
     html .steering-layout.is-split { display: block; }
     html .steering-layout.is-split > .control-column, html .steering-layout.is-split > .recommendations-section { position: static !important; margin: var(--s-4) 0 0; }
+    html .steering-layout.is-split > .control-column { height: auto; }
+    html .steering-layout.is-split .steering-lock-target { overflow: visible; margin: 0; padding: 0; background: none; }
     html .steering-layout.is-split .sliders-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+    html .toast-container { right: var(--s-4); }
+}
+/* short windows (a 1366x768 laptop leaves about 650 px; the gate admits 600): a tighter right column */
+@media (max-height: 720px) and (min-width: 1200px) {
+    html .approval-card, html .steering-panel { padding: var(--s-4); }
+    html .approval-card.approved { padding: var(--s-3) var(--s-4); }
+    html .approval-card .btn { min-height: 44px; }
+    html .steering-header { margin-bottom: var(--s-1); }
+    html .steering-instructions { margin-bottom: var(--s-3); }
+    html .control-footer { padding-top: var(--s-2); }
+    html .control-bar .btn { min-height: 32px; }
+    html .action-buttons .btn, html #apply-btn { min-height: 44px; }
 }
 @media (max-width: 640px) {
     :root { --t-h1: 25px; --t-h2: 19px; }
@@ -1044,16 +1127,51 @@ html .auth-page .btn-link { width: 100%; justify-content: center; font-size: var
 }
 
 /* a round without any change: why the next list changed little (all conditions, the same words) */
-html .no-change-note { margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3); font-size: var(--t-label); color: var(--ink-2);
-    background: #f6f8fc; border: 1px solid var(--line); border-left: 3px solid #94a3b8; border-radius: var(--r-sm); }
+html .no-change-note { margin: 0 0 var(--s-3); padding: var(--s-3) var(--s-5); font-size: var(--t-small); color: var(--ink-2);
+    background: var(--g-main); border: 0; border-left: 4px solid #8a97ab; border-radius: var(--r-lg); box-shadow: var(--sh-1); }
 
-/* condition C: "more like this" / "less like this" under every poster (a click on the poster still selects) */
-html .rec-card.with-marks { --info-h: 112px; }
+/* condition C: "more like this" / "less like this" under every poster (a click on the poster still selects).
+   30 px buttons with a ▲ / ▼ drawn here (their text, which the event log records, is unchanged), in the more/less
+   pair, not the selection green; the title keeps two lines so the buttons line up across a row */
+html .rec-card.with-marks { --info-h: 124px; }
+html .rec-card.with-marks .rec-title { min-height: 2.6em; }
 html .rec-mark-bar { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-html .mark-btn { width: 100%; padding: 3px 6px; font-size: 11px; font-weight: 600; line-height: 1.3; color: var(--ink-2);
-    background: var(--g-main); border: 1px solid var(--line); border-radius: var(--r-pill); cursor: pointer; }
-html .mark-btn:hover:not(:disabled) { border-color: var(--action-line); color: var(--ink); }
-html .mark-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-html .mark-btn.mark-more.active { background: var(--sel-soft); border-color: var(--sel); color: var(--ink); }
-html .mark-btn.mark-less.active { background: #fde8e8; border-color: #dc2626; color: var(--ink); }
+html .mark-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 30px; padding: 0 8px;
+    font-size: 12px; font-weight: 650; line-height: 1.2; color: var(--ink-2);
+    background: var(--g-main); border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer;
+    transition: background-color var(--ease), border-color var(--ease); }
+html .mark-btn::before { content: "\25B2"; font-size: 9px; color: var(--more); }
+html .mark-btn.mark-less::before { content: "\25BC"; color: var(--less); }
+html .mark-btn:hover:not(:disabled) { border-color: #8a97ab; color: var(--ink); background: #f6f8fc; }
+html .mark-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+html .mark-btn.mark-more.active { background: var(--more-soft); border-color: var(--more); color: #0b4d5e; box-shadow: inset 0 0 0 1px var(--more); }
+html .mark-btn.mark-less.active { background: var(--less-soft); border-color: var(--less); color: #5c3200; box-shadow: inset 0 0 0 1px var(--less); }
 html .example-steering .text-steering-hint { margin-bottom: var(--s-2); }
+
+/* the final page's ranking (R1-R4, the primary outcome): large cells, a filled selected state, a focus ring; the
+   radios stay in the page (hidden, still focusable), so the page's own no-ties rule and the posted values are as before */
+html .q-wrap .ranking-table { width: auto; border-collapse: separate; border-spacing: var(--s-2) var(--s-2); margin: 0 calc(-1 * var(--s-2)); }
+html .q-wrap .ranking-table th { padding: 0 0 2px; font-size: var(--t-label); font-weight: 650; color: var(--muted); text-align: center; white-space: nowrap; }
+html .q-wrap .ranking-table th[scope=row] { padding: 0 var(--s-3) 0 0; font-size: var(--t-body); color: var(--ink); text-align: left; }
+html .q-wrap .ranking-table td { width: 104px; padding: 0; }
+html .q-wrap .ranking-cell {
+    position: relative; display: flex; align-items: center; justify-content: center; gap: 6px;
+    min-width: 88px; min-height: var(--btn-h); margin: 0; padding: 0 var(--s-3);
+    background: var(--tonal); border: 0; border-radius: var(--r-sm);
+    color: var(--ink-2); font-size: 15px; font-weight: 650; cursor: pointer; user-select: none;
+    transition: background-color var(--ease), color var(--ease);
+}
+html .q-wrap .ranking-cell input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+html .q-wrap .ranking-cell:hover { background: var(--tonal-hover); }
+html .q-wrap .ranking-cell:has(input:checked) { background: var(--action); color: #fff; box-shadow: 0 2px 6px rgba(29, 78, 216, 0.35); }
+html .q-wrap .ranking-cell:has(input:checked)::before {
+    content: ""; width: 14px; height: 14px; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html .q-wrap .ranking-cell:focus-within { outline: 2px solid var(--action); outline-offset: 2px; }
+html .q-wrap .ranking-question.ranking-invalid .ranking-table { outline: 2px solid var(--neg); outline-offset: 4px; border-radius: var(--r-sm); }
+/* no history panel (study option show_steering_history: false): sliders moved earlier that left the screen stay on top */
+html .slider-section-header.moved-slider-header { margin: 6px 0 0; padding: 0 2px; border: 0; font-size: var(--t-tiny); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+html .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+html .slider-section-header.moved-slider-header:first-child { margin-top: 0; }
+html #goal-counter { white-space: nowrap; }

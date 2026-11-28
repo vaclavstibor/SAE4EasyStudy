@@ -99,8 +99,19 @@ window.app = new Vue({
                 }
             }
 
+            // MovieLens keeps a leading article at the end ("Lion King, The (1994)"): shown in natural order
+            // ("The Lion King (1994)"). Display only; movieName (what is posted) stays as stored.
+            displayTitle = displayTitle.trim();
+            const cut = displayTitle.indexOf(" (");
+            const main = cut >= 0 ? displayTitle.slice(0, cut) : displayTitle;
+            const rest = cut >= 0 ? displayTitle.slice(cut) : "";
+            const art = main.match(/^(.+), (The|A|An|Les|La|Le|Il|El|Das|Der|Die)$/);
+            const apos = main.match(/^(.+), L'$/);
+            if (art) displayTitle = art[2] + " " + art[1] + rest;
+            else if (apos) displayTitle = "L'" + apos[1] + rest;
+
             return {
-                "displayTitle": displayTitle.trim(),
+                "displayTitle": displayTitle,
                 "genreList": genres
             };
         },

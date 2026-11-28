@@ -230,8 +230,8 @@
             <div class="intro-content">
                 <div class="study-metadata">
                     <span class="meta-pill meta-time">Estimated time: {{ time_estimate }}</span>
-                    <span class="meta-pill meta-screen">Minimum screen resolution: {{ min_resolution_width }}x{{ min_resolution_height }}</span>
-                    <span class="meta-pill meta-rounds">{{ num_iterations }} iteration{% if num_iterations != 1 %}s{% endif %} per approach</span>
+                    <span class="meta-pill meta-screen">Minimum browser window: {{ min_resolution_width }}x{{ min_resolution_height }}</span>
+                    <span class="meta-pill meta-rounds">{{ num_iterations }} round{% if num_iterations != 1 %}s{% endif %} and a final list per approach</span>
                     {% if has_questionnaire %}
                     <span class="meta-pill meta-questionnaire">Questionnaire included</span>
                     {% endif %}
