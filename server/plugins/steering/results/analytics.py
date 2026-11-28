@@ -7,6 +7,7 @@ or chart does not require changing the analytics contract.
 
 from __future__ import annotations
 
+import datetime
 import json
 from collections import Counter, defaultdict
 
@@ -261,180 +262,72 @@ def _slider_movement_by_position(user_study_id: int, config_models: list[dict]) 
 
 
 def _approach_modality_breakdown(
-    user_study_id: int, config_models: list[dict]
+    user_study_id: int, config_models: list[dict], conditions: dict | None = None
 ) -> dict:
-    """Per-approach modality counts driven by each approach's enabled_modalities.
+    """One card per approach (config order) with what its participants did, in the participant's words.
 
-    Returns a dict keyed by ``approach_id`` (config-models order) with:
+    The figures come from the event log (``results/activity.py``; 2026-11-28): the typed audit tables miss the click
+    condition (no ``sae_example_steering`` rows), the text bridge (no ``sae_text_steering_match`` rows) and, without the
+    page's control state, the slider moves. Each card lists the control of the approach (sliders, text or marks) and
+    the reset button; a figure that has no meaning for an approach is not listed.
 
-    ``label``: approach display name from config.
-    ``steering_mode``: from config; surfaced in the section header.
-    ``modalities``: dict keyed by canonical modality name. Each entry has
-    ``label`` (display string) and ``metrics`` (list of
-    ``{key, label, value, fmt?}`` rows). Only modalities listed in the
-    approach's ``enabled_modalities`` appear here — an approach using only
-    text never gets a "Slider steering" card, even if the audit table
-    happens to contain text-driven feature adjustments (those land in the
-    text modality's metrics, not the slider's).
-
-    Adding a new modality requires (a) listing it in ``_MODALITY_LABELS``
-    and (b) adding a branch in this function. The frontend renders the
-    result generically and does not need to know about modality names.
+    Shape (unchanged): ``{approach_id: {label, steering_mode, modalities_enabled, participations,
+    modalities: {name: {label, metrics: [{key, label, value, fmt}]}}}}``.
     """
-    runs_by_approach = _approach_run_ids_by_approach(user_study_id)
+    from ..service.study_monitor import excluded_ids
+    from . import activity
 
-    placeholder_filters = [
-        ~SaeFeatureAdjustment.cluster_label.ilike(pattern, escape="\\")
-        for pattern in _PLACEHOLDER_CLUSTER_LIKE_PATTERNS
-    ]
+    if conditions is None:
+        conditions = activity.per_condition(user_study_id, config_models, excluded_ids(user_study_id))
 
     def metric(key: str, label: str, value, fmt: str = "int") -> dict:
         return {"key": key, "label": label, "value": value, "fmt": fmt}
 
-    def _slider_metrics(run_ids: list[int]) -> list[dict]:
-        if not run_ids:
-            return [
-                metric("adjustments", "Adjustments", 0),
-                metric("distinct_clusters", "Distinct clusters", 0),
-                metric("mean_abs_delta", "Mean |Δ|", None, fmt="decimal"),
-            ]
-        total = (
-            db.session.query(func.count(SaeFeatureAdjustment.id))
-            .filter(SaeFeatureAdjustment.approach_run_id.in_(run_ids))
-            .scalar()
-        ) or 0
-        distinct = (
-            db.session.query(func.count(func.distinct(SaeFeatureAdjustment.cluster_label)))
-            .filter(
-                SaeFeatureAdjustment.approach_run_id.in_(run_ids),
-                SaeFeatureAdjustment.cluster_label.isnot(None),
-                SaeFeatureAdjustment.cluster_label != "",
-                *placeholder_filters,
-            )
-            .scalar()
-        ) or 0
-        mean_abs = (
-            db.session.query(func.avg(func.abs(SaeFeatureAdjustment.delta)))
-            .filter(SaeFeatureAdjustment.approach_run_id.in_(run_ids))
-            .scalar()
-        )
-        return [
-            metric("adjustments", "Adjustments", int(total)),
-            metric("distinct_clusters", "Distinct named clusters", int(distinct)),
-            metric("mean_abs_delta", "Mean |Δ|", _round(_to_float(mean_abs), 4), fmt="decimal"),
-        ]
-
-    def _toggle_metrics(run_ids: list[int]) -> list[dict]:
-        if not run_ids:
-            return [
-                metric("toggle_events", "Toggle events", 0),
-                metric("distinct_features", "Distinct features toggled", 0),
-            ]
-        total = (
-            db.session.query(func.count(SaeFeatureAdjustment.id))
-            .filter(
-                SaeFeatureAdjustment.approach_run_id.in_(run_ids),
-                SaeFeatureAdjustment.applied_via == "toggle",
-            )
-            .scalar()
-        ) or 0
-        distinct = (
-            db.session.query(func.count(func.distinct(SaeFeatureAdjustment.feature_id)))
-            .filter(
-                SaeFeatureAdjustment.approach_run_id.in_(run_ids),
-                SaeFeatureAdjustment.applied_via == "toggle",
-            )
-            .scalar()
-        ) or 0
-        return [
-            metric("toggle_events", "Toggle events", int(total)),
-            metric("distinct_features", "Distinct features toggled", int(distinct)),
-        ]
-
-    def _text_metrics(run_ids: list[int]) -> list[dict]:
-        if not run_ids:
-            return [
-                metric("queries", "Prompts submitted", 0),
-                metric("distinct_prompts", "Distinct prompts", 0),
-                metric("cluster_mappings", "Prompt→cluster matches", 0),
-            ]
-        queries = (
-            db.session.query(func.count(SaeTextSteeringQuery.id))
-            .filter(SaeTextSteeringQuery.approach_run_id.in_(run_ids))
-            .scalar()
-        ) or 0
-        distinct = (
-            db.session.query(func.count(func.distinct(SaeTextSteeringQuery.query_text)))
-            .filter(SaeTextSteeringQuery.approach_run_id.in_(run_ids))
-            .scalar()
-        ) or 0
-        matches = (
-            db.session.query(func.count(SaeTextSteeringMatch.id))
-            .join(
-                SaeTextSteeringQuery,
-                SaeTextSteeringMatch.query_id == SaeTextSteeringQuery.id,
-            )
-            .filter(SaeTextSteeringQuery.approach_run_id.in_(run_ids))
-            .scalar()
-        ) or 0
-        return [
-            metric("queries", "Prompts submitted", int(queries)),
-            metric("distinct_prompts", "Distinct prompts", int(distinct)),
-            metric("cluster_mappings", "Prompt→cluster matches", int(matches)),
-        ]
-
-    def _examples_metrics(run_ids: list[int]) -> list[dict]:
-        if not run_ids:
-            return [metric("example_events", "Example events", 0)]
-        total = (
-            db.session.query(func.count(SaeExampleSteering.id))
-            .filter(SaeExampleSteering.approach_run_id.in_(run_ids))
-            .scalar()
-        ) or 0
-        return [metric("example_events", "Example events", int(total))]
-
-    def _reset_metrics(run_ids: list[int]) -> list[dict]:
-        if not run_ids:
-            return [metric("reset_count", "Reset events", 0)]
-        total = (
-            db.session.query(func.count(SaeResetAction.id))
-            .filter(SaeResetAction.approach_run_id.in_(run_ids))
-            .scalar()
-        ) or 0
-        return [metric("reset_count", "Reset events", int(total))]
-
-    metric_fns = {
-        "sliders": _slider_metrics,
-        "toggles": _toggle_metrics,
-        "text": _text_metrics,
-        "examples": _examples_metrics,
-        "reset": _reset_metrics,
-    }
-
     breakdown: dict[str, dict] = {}
     for i, model in enumerate(config_models):
         approach_id = str(model.get("id") or f"approach_{i + 1}")
-        run_ids = runs_by_approach.get(approach_id, [])
+        c = conditions.get(approach_id) or {}
         enabled = list(model.get("enabled_modalities") or [])
+        mode = str(model.get("steering_mode") or "")
         modalities: dict[str, dict] = {}
-        # Preserve _MODALITY_LABELS order regardless of how enabled_modalities
-        # was authored, so the frontend renders modalities consistently.
-        for canonical_name in _MODALITY_LABELS:
-            if canonical_name not in enabled:
-                continue
-            metric_fn = metric_fns.get(canonical_name)
-            if metric_fn is None:
-                continue
-            modalities[canonical_name] = {
-                "label": _MODALITY_LABELS[canonical_name],
-                "metrics": metric_fn(run_ids),
-            }
+        if mode in ("sliders", "toggles", "both", "hybrid") or "sliders" in enabled:
+            modalities["sliders"] = {"label": "Sliders", "metrics": [
+                metric("sliders_moved", "Slider changes sent (all participants)", c.get("sliders_moved")),
+                metric("sliders_moved_per_participant", "Slider changes per participant",
+                       c.get("sliders_moved_per_participant"), "decimal"),
+                metric("searches", "Concept searches", c.get("searches")),
+                metric("search_concepts_moved", "Found concepts moved", c.get("search_concepts_moved")),
+            ]}
+        if mode in ("text", "both", "hybrid") or "text" in enabled:
+            modalities["text"] = {"label": "Text requests", "metrics": [
+                metric("text_applied", "Requests applied", c.get("text_applied")),
+                metric("text_applied_per_participant", "Requests applied per participant",
+                       c.get("text_applied_per_participant"), "decimal"),
+                metric("text_found_nothing", "Requests that found nothing", c.get("text_found_nothing")),
+                metric("requests_removed", "Requests removed", c.get("requests_removed")),
+            ]}
+        if mode == "examples" or "examples" in enabled:
+            modalities["examples"] = {"label": "Marks (More / Less like this)", "metrics": [
+                metric("c_requests", "Requests applied (Get Recommendations)", c.get("c_requests")),
+                metric("c_more_per_participant", "\"More like this\" marks per participant",
+                       c.get("c_more_per_participant"), "decimal"),
+                metric("c_less_per_participant", "\"Less like this\" marks per participant",
+                       c.get("c_less_per_participant"), "decimal"),
+                metric("c_more_per_round", "\"More like this\" marks per round", c.get("c_more_per_round"), "decimal"),
+                metric("c_less_per_round", "\"Less like this\" marks per round", c.get("c_less_per_round"), "decimal"),
+                metric("c_without_marks", "Requests without a mark", c.get("c_without_marks")),
+                metric("marks_removed", "Marks removed", c.get("marks_removed")),
+            ]}
+        if "reset" in enabled:
+            modalities["reset"] = {"label": "Reset all controls", "metrics": [
+                metric("reset_count", "Resets", c.get("resets")),
+            ]}
         breakdown[approach_id] = {
             "label": model.get("name") or approach_label(i),
             "steering_mode": model.get("steering_mode"),
             "modalities_enabled": enabled,
             "modalities": modalities,
-            "participations": len(run_ids),
+            "participations": c.get("started", 0),
         }
     return breakdown
 
@@ -692,77 +585,79 @@ def _summarize_field(values: list) -> dict:
     }
 
 
-def _questionnaire_monitor(user_study_id: int) -> dict:
-    """Auto-discover every questionnaire submission identity and aggregate answers.
+def _questionnaire_monitor(user_study_id: int, config_models: list[dict] | None = None,
+                           ranks: dict | None = None) -> dict:
+    """Every questionnaire's answers, summarised per field.
 
-    Each group is keyed by ``(questionnaire_file, approach_index)``. A study
-    where two approaches both use the same per-approach questionnaire file
-    produces two separate groups; the final questionnaire (approach_index is
-    None) is its own group. Within each group every field in the JSON answers
-    turns into a summary row whose chart is chosen from the inferred kind
-    (likert / numeric / categorical / text). The frontend renders one section
-    per group.
+    The after-block questionnaire is grouped by the APPROACH it was about (its id: s, t, c), never by the block's
+    position: the order is random per participant, so "the first block" mixes the approaches (2026-11-28). The final
+    page is one group; its rankings, answered under each participant's own neutral letters (A, B, C are random per
+    participant), are summarised per approach from the ranks the app mapped back (``ranks``, from
+    ``activity.rank_summary``); the per-letter fields are left out because a letter means a different approach for
+    each participant.
     """
     rows = (
-        SaeQuestionnaireResponse.query.join(
-            SaeStudyRun, SaeQuestionnaireResponse.study_run_id == SaeStudyRun.id
-        )
+        db.session.query(SaeQuestionnaireResponse, SaeApproachRun.approach_id)
+        .join(SaeStudyRun, SaeQuestionnaireResponse.study_run_id == SaeStudyRun.id)
+        .outerjoin(SaeApproachRun, SaeQuestionnaireResponse.approach_run_id == SaeApproachRun.id)
         .filter(SaeStudyRun.user_study_id == user_study_id, _counted(user_study_id))
+        .order_by(SaeQuestionnaireResponse.id)
         .all()
     )
-    groups: dict[tuple[str, object], dict] = {}
-    for row in rows:
+    names = {str(m.get("id")): m.get("name") for m in (config_models or [])}
+    order = {str(m.get("id")): i for i, m in enumerate(config_models or [])}
+    rank_fields = set((ranks or {}).keys())
+    groups: dict[tuple, dict] = {}
+    for row, approach_id in rows:
         answers = row.answers or {}
         if not isinstance(answers, dict):
             continue
         file_label = row.questionnaire_file or f"{row.response_type or 'unknown'} (no file)"
-        approach_key: object = (
-            int(row.approach_index) if row.approach_index is not None else None
-        )
-        group_key = (file_label, approach_key)
-        group = groups.setdefault(
-            group_key,
-            {
-                "questionnaire_file": row.questionnaire_file,
-                "response_type": row.response_type,
-                "approach_index": approach_key,
-                "approach_name": row.approach_name,
-                "responses": 0,
-                "_fields": defaultdict(list),
-            },
-        )
-        # First-seen approach_name wins; downstream display prefers approach_index.
-        if not group["approach_name"] and row.approach_name:
-            group["approach_name"] = row.approach_name
+        key = (file_label, str(approach_id) if approach_id is not None else None)
+        group = groups.setdefault(key, {
+            "questionnaire_file": row.questionnaire_file,
+            "response_type": row.response_type,
+            "approach_id": key[1],
+            "approach_name": names.get(key[1]) or row.approach_name if key[1] is not None else None,
+            "approach_index": None,  # the position differs per participant: not a property of the group
+            "responses": 0,
+            "attention_passed": 0,
+            "attention_total": 0,
+            "_fields": defaultdict(list),
+        })
         group["responses"] += 1
+        if row.attention_check_passed is not None:
+            group["attention_total"] += 1
+            group["attention_passed"] += int(bool(row.attention_check_passed))
         for field, value in answers.items():
             if value is None or value == "":
                 continue
+            if any(field.startswith(crit + "_") for crit in rank_fields):
+                continue  # a ranking under the participant's own letter: summarised per approach below
             group["_fields"][field].append(value)
 
-    # Stable display order: per-approach groups first (sorted by approach_index),
-    # then the final questionnaire group (approach_index is None) at the bottom.
     def _sort_key(item: tuple) -> tuple:
-        (file_label, approach_key), _ = item
-        if approach_key is None:
+        (file_label, approach_id), _ = item
+        if approach_id is None:
             return (1, 0, file_label)
-        return (0, int(approach_key), file_label)
+        return (0, order.get(approach_id, 99), file_label)
 
     monitor: dict[str, dict] = {}
-    for (file_label, approach_key), group in sorted(groups.items(), key=_sort_key):
+    for (file_label, approach_id), group in sorted(groups.items(), key=_sort_key):
         fields = group.pop("_fields")
-        if approach_key is None:
+        summary = {name: _summarize_field(values) for name, values in fields.items()}
+        if approach_id is None:
             display_key = f"{file_label} · Final"
+            for crit, per in sorted((ranks or {}).items()):
+                for aid in sorted(per, key=lambda a: order.get(a, 99)):
+                    r = per[aid]
+                    summary[f"{crit} → {aid} ({names.get(aid) or aid})"] = {
+                        "kind": "rank", "n": r["n"], "mean": r["mean_rank"], "ranked_first": r["ranked_first"],
+                    }
         else:
-            display_key = f"{file_label} · Approach #{int(approach_key) + 1}"
-        monitor[display_key] = {
-            "questionnaire_file": group["questionnaire_file"],
-            "response_type": group["response_type"],
-            "approach_index": group["approach_index"],
-            "approach_name": group["approach_name"],
-            "responses": group["responses"],
-            "fields": {name: _summarize_field(values) for name, values in fields.items()},
-        }
+            display_key = f"{file_label} · {group['approach_name'] or approach_id}"
+        group["fields"] = summary
+        monitor[display_key] = group
     return monitor
 
 
@@ -788,13 +683,33 @@ def build_results_payload(guid):
         if p.id not in flagged
     ]
 
+    from . import activity
+
+    num_iterations = int(study_config.get("num_iterations") or 3)
+    # what the participants did in each approach, from the event log (results/activity.py; 2026-11-28)
+    conditions = activity.per_condition(user_study.id, config_models, sorted(flagged), num_iterations)
+    concepts = activity.concept_tables(user_study.id, sorted(flagged))
+    ranks = activity.rank_summary(user_study.id, sorted(flagged))
     approach_overview = _approach_overview(user_study.id, config_models)
     selection_dynamics = _selection_dynamics(user_study.id, config_models)
     rank_distribution = _selected_rank_distribution(user_study.id, config_models)
     slider_movement = _slider_movement_by_position(user_study.id, config_models)
+    # the slider chart counts what the server applied (the feature-adjustment events), like the cards: the typed
+    # rows exist only when the page sends its control state
+    for approach_id, table in concepts.items():
+        if table["kind"] == "slider-moves":
+            slider_movement.setdefault(approach_id, {"label": approach_id, "clusters": []})["clusters"] = [
+                {"cluster_label": r["label"], "mean_abs_delta": r["mean_abs_change"], "n": r["n"]}
+                for r in table["rows"]
+            ]
     text_mappings = _text_prompt_cluster_mappings(user_study.id)
-    modality_breakdown = _approach_modality_breakdown(user_study.id, config_models)
-    questionnaire_monitor = _questionnaire_monitor(user_study.id)
+    modality_breakdown = _approach_modality_breakdown(user_study.id, config_models, conditions)
+    questionnaire_monitor = _questionnaire_monitor(user_study.id, config_models, ranks)
+    from ..service.assignment import DEFAULT_DROPOUT_TIMEOUT
+    from ..service.channel import extra_of
+
+    now = datetime.datetime.utcnow()
+    models_by_index = list(config_models)
 
     modality_rows = (
         db.session.query(SaeSteeringEvent.modality, func.count(SaeSteeringEvent.id))
@@ -879,13 +794,38 @@ def build_results_payload(guid):
             )
             attn_total = len(attn_rows)
             attn_passed = sum(1 for (passed,) in attn_rows if passed)
+        # the order the participant met the approaches: the assignment (as the study monitor reads it). The study
+        # run's effective_order is NOT used: it is written before the order is known and always says 0, 1, 2
+        # (reported 2026-11-28; the export keeps it as it is).
+        extra = extra_of(participant)
+        raw_order = extra.get("approach_order")
+        labels = extra.get("approach_labels") or []
+        order_rows = []
+        if isinstance(raw_order, list):
+            for pos, idx in enumerate(raw_order):
+                try:
+                    model = models_by_index[int(idx)]
+                except (TypeError, ValueError, IndexError):
+                    continue
+                order_rows.append({
+                    "position": pos + 1,
+                    "approach_id": str(model.get("id")),
+                    "name": model.get("name"),
+                    "label": labels[int(idx)] if int(idx) < len(labels) else None,
+                })
+        if participant.time_finished:
+            status = "completed"
+        elif participant.time_joined and now - participant.time_joined > DEFAULT_DROPOUT_TIMEOUT:
+            status = "abandoned"
+        else:
+            status = "in_progress"
         participants_table.append(
             {
                 "participation_id": participant.id,
                 "uuid": participant.uuid,
                 "email": participant.participant_email,
                 "language": participant.language,
-                "status": "completed" if participant.time_finished else "in_progress",
+                "status": status,
                 "time_joined": (
                     participant.time_joined.isoformat() if participant.time_joined else None
                 ),
@@ -894,7 +834,8 @@ def build_results_payload(guid):
                 ),
                 "duration_sec": duration_sec,
                 "prolific": build_prolific_block(participant.extra_data, study_config),
-                "effective_order": study_run.effective_order if study_run else [],
+                "effective_order": [r["name"] for r in order_rows],
+                "approach_order": order_rows,
                 "questionnaire_responses": int(questionnaire_count),
                 "attention_checks": {
                     "passed": attn_passed,
@@ -909,6 +850,7 @@ def build_results_payload(guid):
             "participants_total": len(all_participations),
             "participants_completed": len(completed_participations),
             "participants_in_progress": (len(all_participations) - len(completed_participations)),
+            "participants_not_finished": (len(all_participations) - len(completed_participations)),
         },
         "approaches": {
             "labels": {
@@ -919,6 +861,10 @@ def build_results_payload(guid):
             "selection_dynamics": selection_dynamics,
             "rank_distribution": rank_distribution,
             "modality_breakdown": modality_breakdown,
+            # per approach, from the event log (results/activity.py; 2026-11-28)
+            "conditions": conditions,
+            "concepts": concepts,
+            "ranks": ranks,
         },
         "modalities": {
             "modality_usage": dict(modality_counter),

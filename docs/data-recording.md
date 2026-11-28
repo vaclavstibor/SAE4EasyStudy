@@ -16,7 +16,8 @@ from the code.
   unknown event is rejected with a 4xx and a log line, never stored half-way, never swallowed.
 * **One transaction.** `audit.record_*` write the typed rows, the legacy `sae_steering_event`
   envelope and the `study_event` row together (`eventlog.transaction()`); the typed tables stay
-  as derived views for the results pages and `scripts/reconstruct_journey.py`.
+  as derived views for the results pages; the per-approach figures of the results page and
+  `scripts/reconstruct_journey.py` (every step of a participant) read the `study_event` log.
 * **Outbox.** If the database fails, the transaction is rolled back and the event(s) are
   appended (fsync) to `server/instance/outbox/study_events_outbox.jsonl` (`EVENT_OUTBOX_PATH`).
   The error is logged and counted (`write_errors.jsonl`). The outbox is replayed at startup,

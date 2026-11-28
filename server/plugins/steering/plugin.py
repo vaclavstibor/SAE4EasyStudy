@@ -75,6 +75,11 @@ from .service.event_context import resolve_event_context  # noqa: E402
 register_context_resolver(PLUGIN_NAME, resolve_event_context)
 register_completeness_provider(PLUGIN_NAME, check_study)
 
+# every pick and un-pick of the movie-picking page into the event log (2026-11-28)
+from .service import elicitation_hooks  # noqa: E402
+
+elicitation_hooks.install()
+
 
 def get_plugin():
     return PLUGIN

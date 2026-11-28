@@ -172,5 +172,22 @@ const runTimers = async (env) => { const t = env._timers.filter((x) => x.live); 
     log.flush();
     assert.ok(log._state().queue.some((e) => e.type === 'client.queue-overflow'));
   }
+  // 10. the window size when the page opens and after a resize (page.viewport, 2026-11-28); none without sizes
+  {
+    const env = makeEnv();
+    Object.assign(env.window, { innerWidth: 1440, innerHeight: 900, devicePixelRatio: 2, screen: { width: 1512, height: 982 } });
+    const log = createEventLog(env); log.start();
+    let vp = log._state().queue.filter((e) => e.type === 'page.viewport');
+    assert.strictEqual(vp.length, 1);
+    assert.deepStrictEqual(vp[0].payload, { reason: 'load', width: 1440, height: 900, path: '/p', screen_width: 1512, screen_height: 982, device_pixel_ratio: 2 });
+    env.window.innerWidth = 1280; env.window.innerHeight = 700;
+    env._listeners['resize'][0](); env._listeners['resize'][0]();  // two resize events, one logged after the pause
+    env._timers.filter((t) => t.live && t.ms === 500).forEach((t) => { t.live = false; t.fn(); });
+    vp = log._state().queue.filter((e) => e.type === 'page.viewport');
+    assert.strictEqual(vp.length, 2);
+    assert.deepStrictEqual([vp[1].payload.reason, vp[1].payload.width, vp[1].payload.height], ['resize', 1280, 700]);
+    const bare = makeEnv(); const b = createEventLog(bare); b.start();
+    assert.strictEqual(b._state().queue.filter((e) => e.type === 'page.viewport').length, 0);
+  }
   console.log('OK');
 })().catch((e) => { console.error(e); process.exit(1); });

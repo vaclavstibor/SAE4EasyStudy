@@ -703,7 +703,7 @@
                     const nextValue = Math.abs((featureAdjustments[featureId] || 0) - targetValue) < 0.001 ? 0 : targetValue;
                     featureAdjustments[featureId] = nextValue;
                     syncSlider(featureId, nextValue);
-                    recordSliderChange(featureId);
+                    recordSliderChange(featureId, 'toggle');
                 });
             });
 
@@ -714,7 +714,7 @@
                     card.addEventListener('dblclick', () => {
                         syncSlider(featureId, 0);
                         featureAdjustments[featureId] = 0;
-                        recordSliderChange(featureId);
+                        recordSliderChange(featureId, 'dblclick');
                         showToast('Concept set back to 0.');
                     });
                 }
@@ -913,12 +913,13 @@
             refreshUndoButton();
         }
 
-        function recordSliderChange(featureId) {
+        function recordSliderChange(featureId, trigger = 'change') {
             const change = sliderChange(sliderCommitted, featureId, featureAdjustments[featureId]);
             if (!change) return;
             pushControlChange(change);
+            // trigger and label: how and which concept moved (step-by-step record, 2026-11-28)
             logUiEvent('ui-event', { action: 'slider-change', source: 'slider', feature_id: featureId,
-                before: change.before, after: change.after });
+                label: featureLabelMap[featureId] || null, trigger, before: change.before, after: change.after });
         }
 
         // Read-only signed bars of the concepts a step moved: the text bridge (T) and the marks (C) draw the same.

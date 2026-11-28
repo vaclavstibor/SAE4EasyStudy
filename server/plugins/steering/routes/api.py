@@ -54,6 +54,11 @@ def get_initial_data():
                 )
         el_movies.extend(rows)
         session["elicitation_movies"] = el_movies
+        # the page behind the consent button loads its movies: consent given (logged once; 2026-11-28)
+        participation_id = session.get("participation_id")
+        if participation_id and session.get("consent_logged") != participation_id:
+            audit.record_consent_given(participation_id=participation_id)
+            session["consent_logged"] = participation_id
         return jsonify(_with_plots(el_movies))
     except Exception as exc:
         print(f"Error in get_initial_data: {exc}")

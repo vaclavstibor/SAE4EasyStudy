@@ -60,13 +60,38 @@ def changed_viewport():
     return body, status
 
 
+# Listeners for the picks of the movie-picking page: fn(action, payload) with action "select" or "deselect" and the
+# page's payload. A plugin registers one to put each pick into its own event log (the steering plugin:
+# service/elicitation_hooks.py; 2026-11-28). A failing listener never fails the page's request.
+ITEM_LISTENERS = []
+
+
+def register_item_listener(fn):
+    if fn not in ITEM_LISTENERS:
+        ITEM_LISTENERS.append(fn)
+
+
+def _notify_item_listeners(action, payload):
+    import logging
+
+    for fn in list(ITEM_LISTENERS):
+        try:
+            fn(action, payload if isinstance(payload, dict) else {})
+        except Exception:  # pragma: no cover - logged, never raised to the participant
+            logging.getLogger(__name__).exception("item listener failed")
+
+
 def selected_item():
-    body, status = persist_interaction("selected-item", request.get_json())
+    payload = request.get_json()
+    body, status = persist_interaction("selected-item", payload)
+    _notify_item_listeners("select", payload)
     return body, status
 
 
 def deselected_item():
-    body, status = persist_interaction("deselected-item", request.get_json())
+    payload = request.get_json()
+    body, status = persist_interaction("deselected-item", payload)
+    _notify_item_listeners("deselect", payload)
     return body, status
 
 

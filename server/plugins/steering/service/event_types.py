@@ -94,9 +94,22 @@ register(
 )
 register(
     "elicitation-pick",
-    [F("movie_id", "int"), F("action", "str", doc="select or deselect")],
-    description="The participant picked or dropped a movie in the elicitation step.",
+    [
+        F("movie_id", "int"),
+        F("action", "str", doc="select or deselect"),
+        # added 2026-11-28 (step-by-step record): logged on every pick and un-pick of the movie-picking page
+        F("selected_count", "int", required=False, doc="Movies picked after this change."),
+        F("movie_index", "int", required=False, doc="The page's catalogue index of the movie (movie_id is the id)."),
+    ],
+    description="The participant picked or dropped a movie in the elicitation step (each pick and un-pick, in order).",
     group="elicitation",
+)
+register(
+    "consent-given",
+    [F("page", "str", required=False, doc="The page that logged it (the movie picking, reached only by the consent button).")],
+    description="The participant gave consent on the intro page: logged once, when the page behind the consent button "
+    "(the movie picking) loads its movies. Added 2026-11-28.",
+    group="flow",
 )
 register(
     "elicitation-completed",
@@ -143,6 +156,9 @@ register(
             "and the latency in ms of embedding, bridge and OMP.",
         ),
         F("features", "list", required=False, doc="Matched concepts: id, label, weight, match_score."),
+        F("shown", "list", required=False,
+          doc="Text bridge: the read-only bars the page showed after this request (id, label, coef, atoms = the SAE "
+          "units merged into the bar); the units and weights behind them are in text_bridge.code. Added 2026-11-28."),
     ],
     description="A text request was parsed into concept adjustments.",
     group="steering",
@@ -269,6 +285,10 @@ register(
           doc="R11: the movie ids of that list without this round's change, in rank order (the list itself when "
           "no_steering is true)."),
         F("debug", "dict", required=False, doc="Strategy, beta, matcher and other run details."),
+        F("list_number", "int", required=False,
+          doc="Which list of the block this is (1 = the first list; the number of rounds + 1 = the final list). The "
+          "event's iteration is the round of the request that produced the list (the first list and the list after "
+          "round 1 both have iteration 1). Added 2026-11-28."),
     ],
     description="A recommendation list was shown to the participant.",
     group="lists",
@@ -335,6 +355,17 @@ register(
         F("source", "str", required=False),
         F("found_via_query", "str", required=False, free_text=True),
         F("suggestions", "list", required=False),
+        # named 2026-11-28 so an anonymised export keeps the concept a slider change names (an unnamed extra string is
+        # withheld); before / after stay free text: a text undo carries the participant's requests
+        F("feature_id", "any", required=False,
+          doc="slider-change / undo: the concept id moved (or, for a mark, the movie id)."),
+        F("label", "str", required=False, doc="slider-change: the concept's label on screen."),
+        F("trigger", "str", required=False,
+          doc="slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle."),
+        F("before", "any", required=False, free_text=True,
+          doc="slider-change / undo: the value before (a number for a slider or a mark; a text undo's request is "
+          "free text)."),
+        F("after", "any", required=False, free_text=True, doc="slider-change / undo: the value after."),
     ],
     description="Open-ended interface event (extra fields allowed, e.g. suggestion clicks).",
     **_UI_OPEN
@@ -397,6 +428,21 @@ register(
         F("path", "str"),
     ],
     description="Page became visible, hidden, was left, or the network changed.",
+    source="client",
+    group="ui",
+)
+register(
+    "page.viewport",
+    [
+        F("reason", "str", doc="load (the page opened) or resize (the window changed size)."),
+        F("width", "int", doc="window.innerWidth (CSS px)."),
+        F("height", "int", doc="window.innerHeight (CSS px)."),
+        F("screen_width", "int", required=False),
+        F("screen_height", "int", required=False),
+        F("device_pixel_ratio", "num", required=False),
+        F("path", "str", required=False),
+    ],
+    description="The window size when a page opens and after it is resized. Added 2026-11-28.",
     source="client",
     group="ui",
 )

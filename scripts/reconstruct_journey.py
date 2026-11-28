@@ -1,120 +1,59 @@
 #!/usr/bin/env python3
-"""
-Reconstruct a participant's chronological journey from an exported study JSON.
+"""Every step of a participant's session, from the anonymised event export alone (rewritten 2026-11-28).
 
 Usage:
-    python scripts/reconstruct_journey.py <export.json> [--participant 0] [--verbose]
+    python scripts/reconstruct_journey.py <export.zip | events.csv> [--participant P-xxxxxxxxxx] [--rounds 3]
+                                          [--verbose] [--limit N] [--width W]
 
-Consumes the ``schema = sae-typed-audit.v1`` JSON shape produced by the admin
-``/export-raw/<guid>`` endpoint and replays one participant's chronological
-journey on stdout. The actual timeline assembly lives in
-:mod:`server.plugins.steering.results.journey_builder` so the offline CLI and
-the on-screen admin journey view stay in sync.
+Reads the export of the event log (Export anonymised (ZIP) on the results page, or ``python -m
+server.scripts.eventlog export``) and prints, per participant, one line per step in the order it happened:
+
+    time  #seq  block:approach  round  action | object | value
+
+``round`` is R1..R3 (the list on screen when the action happened) or ``final`` (the final list); ``-`` outside a
+block. Free text (goals, text requests, comments) reads ``[withheld: free text]`` in an anonymised export.
+``--verbose`` also prints the browser bookkeeping (every click, request and response, autosaves).
+
+The steps come from :mod:`server.plugins.steering.results.steps`, which the results page's Journey view uses too.
+The older version of this script read the raw admin JSON (``/export-raw``; participant identifiers, the legacy
+timeline without the browser events, the marks of the click condition or the order the participant met the
+approaches); it was not right for the three-way study and is replaced.
 """
 
 import argparse
-import json
 import os
 import sys
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from server.plugins.steering.results.journey_builder import build_journey  # noqa: E402
+from server.plugins.steering.results import steps  # noqa: E402
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Reconstruct participant journey")
-    parser.add_argument("export_json", help="Path to exported study JSON")
-    parser.add_argument(
-        "--participant", "-p", type=int, default=0, help="Participant index (default: 0)"
-    )
-    parser.add_argument(
-        "--verbose", "-v", action="store_true", help="Include autosave / system noise events"
-    )
-    args = parser.parse_args()
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("export", help="the export ZIP (or its events.csv)")
+    ap.add_argument("--participant", "-p", help="participant code (default: every participant)")
+    ap.add_argument("--rounds", type=int, default=3, help="rounds per block (the study's num_iterations; default 3)")
+    ap.add_argument("--verbose", "-v", action="store_true", help="also every click, request, response and autosave")
+    ap.add_argument("--limit", type=int, default=0, help="print at most N steps per participant")
+    ap.add_argument("--width", type=int, default=0, help="cut lines longer than W characters")
+    a = ap.parse_args(argv)
 
-    with open(args.export_json) as f:
-        data = json.load(f)
-
-    participants = data.get("participants", [])
-    if args.participant >= len(participants):
-        print(f"Only {len(participants)} participant(s) in export.", file=sys.stderr)
-        sys.exit(1)
-
-    p = participants[args.participant]
-    journey = build_journey(p, include_noise=args.verbose)
-
-    conf = data.get("study_config", {})
-    models = conf.get("models", [])
-
-    print("=" * 80)
-    print("STUDY JOURNEY RECONSTRUCTION")
-    print("=" * 80)
-    print(f"Study GUID:       {data.get('study_guid', '?')}")
-    print(f"Exported at:      {data.get('exported_at', '?')}")
-    print(f"Participant UUID: {p.get('uuid', '?')}")
-    prolific = p.get("prolific") or {}
-    if prolific.get("pid"):
-        print(f"Prolific PID:     {prolific.get('pid', '?')}")
-        print(f"Prolific Study:   {prolific.get('study_id', '?')}")
-        print(f"Prolific Session: {prolific.get('session_id', '?')}")
-    print(f"Joined:           {p.get('time_joined', '?')}")
-    print(f"Finished:         {p.get('time_finished', '?')}")
-    print(f"Total interactions: {journey['summary']['total_interactions']}")
-    print()
-
-    print("STUDY CONFIG:")
-    print(f"  Comparison mode: {conf.get('comparison_mode', '?')}")
-    print(f"  Iterations:      {conf.get('num_iterations', '?')}")
-    print(f"  Recommendations: {conf.get('num_recommendations', '?')}")
-    for i, m in enumerate(models):
-        print(
-            f"  Model {chr(65 + i)}: {m.get('name', '?')} | "
-            f"steering={m.get('steering_mode', '?')} | "
-            f"sae={m.get('sae', '?')} | "
-            f"questionnaire={m.get('phase_questionnaire_file', 'none')}"
-        )
-    print(f"  Final questionnaire: {conf.get('questionnaire_file', 'none')}")
-    print()
-
-    print("CHRONOLOGICAL TIMELINE:")
-    print("-" * 80)
-    prev_section = None
-    for entry in journey["timeline"]:
-        if entry["section"] != prev_section:
-            print()
-            print(f"  --- {entry['section']} ---")
-            prev_section = entry["section"]
-        print(f"  [{entry['ts_short']}]  {entry['summary']}")
-
-    print()
-    print("=" * 80)
-    print("SUMMARY OF INTERACTION COUNTS:")
-    print("-" * 40)
-    for t, c in journey["summary"]["type_counts"].items():
-        print(f"  {t:40s} {c:>4}")
-
-    if not args.verbose and journey["summary"]["noise_hidden"]:
-        print(
-            f"\n  ({journey['summary']['noise_hidden']} mouse/viewport noise events hidden, "
-            f"use --verbose to show)"
-        )
-
-    print()
-    print("=" * 80)
-    print("PHASE-BY-PHASE SUMMARY:")
-    print("-" * 80)
-    for ph in journey["summary"]["phases"]:
-        models_label = ", ".join(ph["models"]) if ph["models"] else "?"
-        print(f"  Phase {ph['phase']} ({models_label}):")
-        print(f"    Iterations used: {ph['iterations']}")
-        print(f"    Likes: {ph['likes']}, Dislikes: {ph['dislikes']}")
-        print(f"    Slider adjustments (total values): {ph['slider_adjustments']}")
-        if ph["searches"]:
-            print(f"    Feature searches: {ph['searches']}")
+    by_code = steps.load_export(a.export)
+    codes = [a.participant] if a.participant else sorted(by_code)
+    if a.participant and a.participant not in by_code:
+        print("no participant %s in the export (%d participants)" % (a.participant, len(by_code)), file=sys.stderr)
+        return 1
+    for code in codes:
+        step_list = steps.steps(by_code[code], rounds=a.rounds, verbose=a.verbose)
+        print("participant %s: %d steps" % (code, len(step_list)))
+        out = steps.lines(step_list, width=a.width or None)
+        for line in out[: a.limit or None]:
+            print("  " + line)
         print()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

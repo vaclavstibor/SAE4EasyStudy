@@ -290,6 +290,22 @@
       wrapFetch();
       var path = (win.location && win.location.pathname) || '';
       enqueue('page.lifecycle', { state: 'load', path: path });
+      // the window size when the page opens and after a resize (page.viewport; 2026-11-28)
+      var viewport = safe(function (reason) {
+        if (typeof win.innerWidth !== 'number' || typeof win.innerHeight !== 'number') return;
+        var scr = win.screen || {};
+        var payload = { reason: reason, width: Math.round(win.innerWidth), height: Math.round(win.innerHeight), path: path };
+        if (typeof scr.width === 'number') payload.screen_width = Math.round(scr.width);
+        if (typeof scr.height === 'number') payload.screen_height = Math.round(scr.height);
+        if (typeof win.devicePixelRatio === 'number') payload.device_pixel_ratio = win.devicePixelRatio;
+        enqueue('page.viewport', payload);
+      });
+      viewport('load');
+      var resizeTimer = null;
+      win.addEventListener('resize', safe(function () {
+        if (resizeTimer) clearTimer(resizeTimer);
+        resizeTimer = setTimer(function () { resizeTimer = null; viewport('resize'); }, 500);
+      }));
       doc.addEventListener('visibilitychange', safe(function () {
         var state = doc.visibilityState === 'hidden' ? 'hidden' : 'visible';
         enqueue('page.lifecycle', { state: state, path: path });

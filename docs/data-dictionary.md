@@ -137,6 +137,15 @@ Result of the automatic completeness check after the participation ended.
 | `rules_version` | int | yes |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
+#### `consent-given`  (source: server, schema v1)
+
+The participant gave consent on the intro page: logged once, when the page behind the consent button (the movie picking) loads its movies. Added 2026-11-28.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `page` | str | no |  | The page that logged it (the movie picking, reached only by the consent button). |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
+
 #### `goal-text`  (source: both, schema v1, contains free text)
 
 Free-text goal (at most 200 characters) the participant stated before a block; written by the server when the goal page is submitted.
@@ -181,12 +190,14 @@ Elicitation ended; these movies seed the profile.
 
 #### `elicitation-pick`  (source: server, schema v1)
 
-The participant picked or dropped a movie in the elicitation step.
+The participant picked or dropped a movie in the elicitation step (each pick and un-pick, in order).
 
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
 | `movie_id` | int | yes |  |  |
 | `action` | str | yes |  | select or deselect |
+| `selected_count` | int | no |  | Movies picked after this change. |
+| `movie_index` | int | no |  | The page's catalogue index of the movie (movie_id is the id). |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `elicitation-search`  (source: server, schema v1, contains free text)
@@ -319,6 +330,7 @@ A text request was parsed into concept adjustments.
 | `text_centroid` | any | no | **in** `query` | Design A (text-centroid) only: source, k, weights, whether the read-back values act (snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids. |
 | `text_bridge` | any | no | **in** `query` | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, conditional_pool (exploratory switch, off in the study), per clause the query, sign, residual, code (atom id, label, coefficient) and pool ('all', or 'clause 1' when it attended within the first clause's pool), the relative residual (the part of the request vector the code cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), and the latency in ms of embedding, bridge and OMP. |
 | `features` | list | no |  | Matched concepts: id, label, weight, match_score. |
+| `shown` | list | no |  | Text bridge: the read-only bars the page showed after this request (id, label, coef, atoms = the SAE units merged into the bar); the units and weights behind them are in text_bridge.code. Added 2026-11-28. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Recommendation lists and feedback
@@ -351,6 +363,7 @@ A recommendation list was shown to the participant.
 | `replaced_share` | num | no |  | R11: the share of this list's movies that are not in list_without_step, the list the same request gives without this round's change (the slider values, text request and marks acting at the previous list; the same exclusions, candidates and profile). 0.0 when no_steering is true; absent on the first list of a block. |
 | `list_without_step` | list | no |  | R11: the movie ids of that list without this round's change, in rank order (the list itself when no_steering is true). |
 | `debug` | dict | no |  | Strategy, beta, matcher and other run details. |
+| `list_number` | int | no |  | Which list of the block this is (1 = the first list; the number of rounds + 1 = the final list). The event's iteration is the round of the request that produced the list (the first list and the list after round 1 both have iteration 1). Added 2026-11-28. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Questionnaires
@@ -437,6 +450,21 @@ Page became visible, hidden, was left, or the network changed.
 | `path` | str | yes |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
+#### `page.viewport`  (source: client, schema v1)
+
+The window size when a page opens and after it is resized. Added 2026-11-28.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `reason` | str | yes |  | load (the page opened) or resize (the window changed size). |
+| `width` | int | yes |  | window.innerWidth (CSS px). |
+| `height` | int | yes |  | window.innerHeight (CSS px). |
+| `screen_width` | int | no |  |  |
+| `screen_height` | int | no |  |  |
+| `device_pixel_ratio` | num | no |  |  |
+| `path` | str | no |  |  |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
+
 #### `slider-adjusted`  (source: both, schema v1, open)
 
 A slider was moved.
@@ -469,6 +497,11 @@ Open-ended interface event (extra fields allowed, e.g. suggestion clicks).
 | `source` | str | no |  |  |
 | `found_via_query` | str | no | **yes** |  |
 | `suggestions` | list | no |  |  |
+| `feature_id` | any | no |  | slider-change / undo: the concept id moved (or, for a mark, the movie id). |
+| `label` | str | no |  | slider-change: the concept's label on screen. |
+| `trigger` | str | no |  | slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle. |
+| `before` | any | no | **yes** | slider-change / undo: the value before (a number for a slider or a mark; a text undo's request is free text). |
+| `after` | any | no | **yes** | slider-change / undo: the value after. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `ui.click`  (source: client, schema v1)

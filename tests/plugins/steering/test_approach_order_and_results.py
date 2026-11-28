@@ -494,11 +494,11 @@ def test_modality_breakdown_is_driven_by_enabled_modalities(app_ctx):
     assert slider["label"] == "Slider approach"
     assert slider["steering_mode"] == "sliders"
     assert set(slider["modalities"].keys()) == {"sliders", "reset"}
+    # Since 2026-11-28 the cards count the event log (results/activity.py; the three-way audit): this test writes
+    # typed rows only, so every count is 0 here. tests/plugins/steering/test_results_dashboard_truth.py checks the
+    # values on data written through the audit layer.
     slider_metrics = {m["key"]: m["value"] for m in slider["modalities"]["sliders"]["metrics"]}
-    assert slider_metrics["adjustments"] == 2
-    assert slider_metrics["distinct_clusters"] == 2  # both named clusters
-    assert slider_metrics["mean_abs_delta"] == 0.5
-    # Reset modality is enabled but had zero events.
+    assert set(slider_metrics) == {"sliders_moved", "sliders_moved_per_participant", "searches", "search_concepts_moved"}
     reset_metrics = {m["key"]: m["value"] for m in slider["modalities"]["reset"]["metrics"]}
     assert reset_metrics["reset_count"] == 0
 
@@ -509,6 +509,4 @@ def test_modality_breakdown_is_driven_by_enabled_modalities(app_ctx):
     assert "sliders" not in text["modalities"]
     assert "text" in text["modalities"]
     text_metrics = {m["key"]: m["value"] for m in text["modalities"]["text"]["metrics"]}
-    assert text_metrics["queries"] == 1
-    assert text_metrics["distinct_prompts"] == 1
-    assert text_metrics["cluster_mappings"] == 2
+    assert set(text_metrics) == {"text_applied", "text_applied_per_participant", "text_found_nothing", "requests_removed"}

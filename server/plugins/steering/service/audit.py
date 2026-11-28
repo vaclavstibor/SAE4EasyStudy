@@ -14,6 +14,8 @@ import functools
 import json
 from typing import Any, Iterable, List, Optional
 
+from sqlalchemy import func
+
 from server.platform.eventlog import build_envelope, stage, transaction
 from server.platform.persistence.base_models import Participation, UserStudy
 from server.platform.persistence.db import db
@@ -484,9 +486,22 @@ def record_elicitation_completed(
 
 
 @transactional
+def record_consent_given(*, participation_id: int, page: str = "movie-picking") -> None:
+    """Consent given on the intro page: logged when the page behind its consent button loads (2026-11-28)."""
+    _stage_event("consent-given", {"page": page}, _participation(participation_id))
+
+
+@transactional
 def record_elicitation_pick(
-    movie_id: Any, action: str, *, participation_id: int
+    movie_id: Any,
+    action: str,
+    *,
+    participation_id: int,
+    selected_count: Optional[int] = None,
+    movie_index: Optional[int] = None,
 ) -> SaeElicitationPick:
+    """One pick or un-pick on the movie-picking page (logged by /utils/selected-item and /utils/deselected-item
+    through ``elicitation_hooks``; 2026-11-28)."""
     participation = _participation(participation_id)
     pick = SaeElicitationPick(
         study_run_id=None,
@@ -498,11 +513,12 @@ def record_elicitation_pick(
     )
     db.session.add(pick)
     db.session.flush()
-    event_row, env = _stage_event(
-        "elicitation-pick",
-        {"movie_id": int(movie_id), "action": str(action), "refs": {"sae_elicitation_pick": pick.id}},
-        participation,
-    )
+    payload = {"movie_id": int(movie_id), "action": str(action), "refs": {"sae_elicitation_pick": pick.id}}
+    if selected_count is not None:
+        payload["selected_count"] = int(selected_count)
+    if movie_index is not None:
+        payload["movie_index"] = int(movie_index)
+    event_row, env = _stage_event("elicitation-pick", payload, participation)
     return pick
 
 
@@ -569,6 +585,9 @@ def record_text_steering(
             "text_bridge": resolved.metadata.get("text_bridge"),
             **({"trigger": trigger} if trigger else {}),
             **({"changed": bool(changed)} if changed is not None else {}),
+            # the read-only bars the page shows for this request (text bridge; 2026-11-28)
+            **({"shown": _bars(resolved.metadata.get("text_bridge_shown"))}
+               if resolved.metadata.get("text_bridge_shown") is not None else {}),
             "features": [
                 {
                     "id": row.get("id"),
@@ -1085,6 +1104,13 @@ def record_recommendation_set(
             )
         )
     db.session.flush()
+    # which list of the block this is (1 = first; rounds + 1 = the final list); the iteration below is the round of
+    # the request that produced it (2026-11-28)
+    list_number = (
+        db.session.query(func.count(SaeRecommendationSet.id))
+        .filter(SaeRecommendationSet.approach_run_id == approach_run.id)
+        .scalar()
+    )
     event = record_event(
         "recommendations-shown",
         participation_id=participation_id,
@@ -1119,6 +1145,7 @@ def record_recommendation_set(
             **({"no_steering": bool(no_steering)} if no_steering is not None else {}),
             **({"replaced_share": float(replaced_share)} if replaced_share is not None else {}),
             **({"list_without_step": [int(m) for m in list_without_step]} if list_without_step is not None else {}),
+            "list_number": int(list_number or 0),
         },
     )
     _attach_refs(event, sae_steering_event=event.id, sae_recommendation_set=rec_set.id)

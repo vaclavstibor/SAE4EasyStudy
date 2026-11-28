@@ -40,8 +40,8 @@
         <div class="stats-row">
             <div class="stat-item"><div class="stat-value" id="stat-total">-</div><div class="stat-label">Joined</div></div>
             <div class="stat-item"><div class="stat-value" id="stat-completed">-</div><div class="stat-label">Completed</div></div>
-            <div class="stat-item"><div class="stat-value" id="stat-inprogress">-</div><div class="stat-label">In Progress</div></div>
-            <div class="stat-item"><div class="stat-value" id="stat-with-prolific">-</div><div class="stat-label">With Prolific PID</div></div>
+            <div class="stat-item"><div class="stat-value" id="stat-inprogress">-</div><div class="stat-label">Not finished</div></div>
+            <div class="stat-item"><div class="stat-value" id="stat-with-prolific">-</div><div class="stat-label">Joined via Prolific</div></div>
         </div>
 
         <div class="section" id="recording-panel">
@@ -52,14 +52,14 @@
                 </div>
             </div>
             <div class="stats-row" id="recording-stats">
-                <div class="stat-item"><div class="stat-value" id="rec-epm">-</div><div class="stat-label">Events / min</div></div>
-                <div class="stat-item"><div class="stat-value" id="rec-errors">-</div><div class="stat-label">Write errors (1 h)</div></div>
-                <div class="stat-item"><div class="stat-value" id="rec-outbox">-</div><div class="stat-label">Outbox backlog</div></div>
-                <div class="stat-item"><div class="stat-value" id="rec-incomplete">-</div><div class="stat-label">Incomplete participations</div></div>
+                <div class="stat-item"><div class="stat-value" id="rec-epm">-</div><div class="stat-label">Events / min (last 5 min)</div></div>
+                <div class="stat-item"><div class="stat-value" id="rec-errors">-</div><div class="stat-label">Write errors, all studies (1 h)</div></div>
+                <div class="stat-item"><div class="stat-value" id="rec-outbox">-</div><div class="stat-label">Outbox backlog, all studies</div></div>
+                <div class="stat-item"><div class="stat-value" id="rec-incomplete">-</div><div class="stat-label">Finished with data missing</div></div>
                 <div class="stat-item"><div class="stat-value" id="rec-abandoned">-</div><div class="stat-label">Abandoned (&gt;3 h)</div></div>
             </div>
             <table class="data-table" id="completeness-table" style="margin-top:12px;display:none;">
-                <thead><tr><th>Participation</th><th>Finished</th><th>Complete</th><th>Events</th><th>Missing</th></tr></thead>
+                <thead><tr><th>Participation</th><th>Finished</th><th>Complete</th><th>Events at the check</th><th>Missing</th></tr></thead>
                 <tbody id="completeness-tbody"></tbody>
             </table>
         </div>
@@ -102,18 +102,18 @@
             <div class="section">
                 <div class="section-header">
                     <h2>Approach Overview</h2>
-                    <p>Per-approach behavioural metrics drawn directly from the typed audit tables.</p>
+                    <p>Per approach (whatever its place in a participant's order), counted from the event log. Test and withdrawn participations are left out.</p>
                 </div>
                 <div class="table-wrap">
                     <table class="data-table">
                         <thead>
                             <tr>
                                 <th>Approach</th>
-                                <th>Participants</th>
-                                <th>Mean iterations</th>
-                                <th>Mean abs adjustment</th>
-                                <th>Mean adjustment events</th>
-                                <th>Mean slider changes</th>
+                                <th title="Participants who started this approach / finished it (its last list confirmed)">Started / finished</th>
+                                <th title="Lists shown in a finished block: the first list, one after each round, the final list">Lists per finished block</th>
+                                <th title="Movies selected on a list and confirmed, per list">Selected per list</th>
+                                <th title="Rounds whose Get Recommendations changed nothing that acts (the next list says so)">Rounds without change</th>
+                                <th title="From the first list to the last confirmation, finished blocks">Minutes per finished block</th>
                             </tr>
                         </thead>
                         <tbody id="approach-table"></tbody>
@@ -129,21 +129,21 @@
                 <div class="chart-grid">
                     <div class="chart-card">
                         <div class="chart-title">Selected movie rank distribution</div>
-                        <div class="chart-sub">Counts of likes by rank (lower rank = higher in the list), one series per approach.</div>
+                        <div class="chart-sub">Movies selected, by their place in the list (1 = top), one series per approach.</div>
                         <div class="chart-wrap"><canvas id="rankDistChart"></canvas></div>
                     </div>
                     <div class="chart-card">
                         <div class="chart-title">Selection Dynamics</div>
-                        <div class="chart-sub">Likes vs. neutrals per approach.</div>
+                        <div class="chart-sub">Clicks that selected a movie and clicks that unselected one, per approach.</div>
                         <div class="table-wrap">
                             <table class="data-table">
                                 <thead>
                                     <tr>
                                         <th>Approach</th>
-                                        <th>Participants</th>
-                                        <th>Likes</th>
-                                        <th>Removals</th>
-                                        <th>Likes / participant</th>
+                                        <th>Participants who selected</th>
+                                        <th>Selections</th>
+                                        <th>Unselected again</th>
+                                        <th>Selections / participant</th>
                                     </tr>
                                 </thead>
                                 <tbody id="selection-dynamics-table"></tbody>
@@ -156,7 +156,7 @@
             <div class="section">
                 <div class="section-header">
                     <h2>Modality Usage by Approach</h2>
-                    <p>One card per approach. Each approach only shows the modalities it had enabled (per <code>enabled_modalities</code> in the study config). Counts come from the typed audit tables and reflect only what participants actually did with each modality.</p>
+                    <p>One card per approach: what its participants did with its control and with "Reset all controls", counted from the event log. A figure that has no meaning for an approach is not listed.</p>
                 </div>
                 <div id="modality-breakdown-cards" class="card-grid"></div>
             </div>
@@ -175,7 +175,7 @@
             <div class="section">
                 <div class="section-header">
                     <h2>Questionnaire Monitor</h2>
-                    <p>One section per questionnaire file. Every answer field is auto-detected (Likert / numeric / categorical / text) and aggregated. Adding a new questionnaire does not require code changes here.</p>
+                    <p>The after-block questionnaire per approach (whatever its place in a participant's order) and the final page. Every answer field is detected (Likert / numeric / categorical / text) and summarised; the rankings are shown per approach, mapped back from each participant's own letters.</p>
                 </div>
                 <div id="questionnaire-monitor"></div>
             </div>
@@ -194,6 +194,7 @@
                             <option value="">All</option>
                             <option value="completed">Completed</option>
                             <option value="in_progress">In progress</option>
+                            <option value="abandoned">Abandoned (&gt;3 h)</option>
                         </select>
                     </label>
                     <label>Search:
@@ -229,7 +230,7 @@
             <div class="section">
                 <div class="section-header">
                     <h2>Per-Participant Journey Reconstruction</h2>
-                    <p>Pick a participant from the dropdown (or click "Journey" in the participants table).</p>
+                    <p>Every step of one participant from the event log, in the order it happened (R1-R3 = the rounds, final = the final list). Pick a participant from the dropdown (or click "View" in the participants table).</p>
                 </div>
                 <div class="filter-bar">
                     <label>Participant:
@@ -275,6 +276,7 @@
         function statusBadge(s) {
             if (s === "completed") return '<span class="badge badge-success">completed</span>';
             if (s === "in_progress") return '<span class="badge badge-warning">in progress</span>';
+            if (s === "abandoned") return '<span class="badge badge-neutral">abandoned</span>';
             return `<span class="badge badge-neutral">${s || "-"}</span>`;
         }
         function approachLabel(name) {
@@ -282,9 +284,10 @@
             return String(name);
         }
         function formatApproachOrder(row) {
-            const effective = Array.isArray(row.effective_order) ? row.effective_order : null;
-            if (effective && effective.length) {
-                return effective.map((n, i) => `P${i + 1}: ${approachLabel(n)}`).join(" → ");
+            // the order the participant met the approaches, with the neutral letter they saw for each
+            const order = Array.isArray(row.approach_order) ? row.approach_order : null;
+            if (order && order.length) {
+                return order.map(o => `${o.position}. ${escapeHtml(o.name || o.approach_id)}${o.label ? ` (${escapeHtml(o.label)})` : ""}`).join(" → ");
             }
             return "-";
         }
@@ -327,26 +330,26 @@
             const s = data.sample || {};
             document.getElementById("stat-total").textContent = s.participants_total ?? "-";
             document.getElementById("stat-completed").textContent = s.participants_completed ?? "-";
-            document.getElementById("stat-inprogress").textContent = s.participants_in_progress ?? 0;
+            document.getElementById("stat-inprogress").textContent = s.participants_not_finished ?? s.participants_in_progress ?? 0;
             const withPid = (data.participants_table || []).filter(p => p.prolific && p.prolific.pid).length;
             document.getElementById("stat-with-prolific").textContent = withPid;
         }
         function renderApproachOverview(data) {
             const body = document.getElementById("approach-table");
-            const overview = data.approaches?.overview || {};
-            const rows = Object.values(overview);
+            const conditions = data.approaches?.conditions || {};
+            const rows = Object.entries(conditions);
             if (!rows.length) {
                 body.innerHTML = '<tr><td colspan="6">No approach data yet.</td></tr>';
                 return;
             }
-            body.innerHTML = rows.map(row => `
+            body.innerHTML = rows.map(([id, row]) => `
                 <tr>
-                    <td>${row.label || "-"}</td>
-                    <td>${row.participants ?? 0}</td>
-                    <td>${fmt(row.mean_iterations, 2)}</td>
-                    <td>${fmt(row.mean_abs_adjustment, 4)}</td>
-                    <td>${fmt(row.mean_nonzero_adjustments, 2)}</td>
-                    <td>${fmt(row.mean_total_slider_changes, 2)}</td>
+                    <td>${escapeHtml(row.label || id)} <span class="mono">(${escapeHtml(id)})</span></td>
+                    <td>${row.started ?? 0} / ${row.finished ?? 0}</td>
+                    <td>${row.lists_per_finished_block == null ? "-" : `${fmt(row.lists_per_finished_block, 2)} of ${row.expected_lists_per_block}`}</td>
+                    <td>${fmt(row.selected_per_list, 2)}</td>
+                    <td>${row.rounds ? `${row.rounds_without_change} of ${row.rounds}` : "-"}</td>
+                    <td>${fmt(row.minutes_per_finished_block, 1)}</td>
                 </tr>
             `).join("");
         }
@@ -403,7 +406,7 @@
                             <div class="insight-title">${approach.label}</div>
                             ${approach.steering_mode ? `<span class="modality-mode-pill">${approach.steering_mode}</span>` : ""}
                         </div>
-                        <div class="modality-card-meta">${approach.participations || 0} participant${approach.participations === 1 ? "" : "s"}</div>
+                        <div class="modality-card-meta">${approach.participations || 0} participant${approach.participations === 1 ? "" : "s"} started it</div>
                         ${modalityBlocks}
                     </div>
                 `;
@@ -452,11 +455,11 @@
 
             const breakdown = data.approaches?.modality_breakdown || {};
             const sliderData = data.approaches?.slider_movement || data.modalities?.slider_movement || {};
-            const textMappings = data.modalities?.text_prompt_mappings || [];
+            const concepts = data.approaches?.concepts || {};
             const entries = Object.entries(breakdown);
 
             const hasAnySteerable = entries.some(([, approach]) =>
-                (approach.modalities_enabled || []).some(m => ["sliders", "toggles", "text"].includes(m))
+                (approach.modalities_enabled || []).some(m => ["sliders", "toggles", "text", "examples"].includes(m))
             );
             emptyEl.style.display = hasAnySteerable ? "none" : "";
             if (!hasAnySteerable) {
@@ -464,12 +467,6 @@
                 return;
             }
 
-            // Group text mappings per approach for the per-approach table.
-            const textByApproach = {};
-            textMappings.forEach(row => {
-                const id = row.approach_id || "unknown";
-                (textByApproach[id] = textByApproach[id] || []).push(row);
-            });
 
             const sectionsHtml = entries.map(([approachId, approach], idx) => {
                 const enabled = approach.modalities_enabled || [];
@@ -482,45 +479,42 @@
                     const canvasId = `modSliderChart_${approachId}`;
                     slotHtml.push(`
                         <div class="chart-card">
-                            <div class="chart-title">Feature movement by cluster</div>
-                            <div class="chart-sub">Mean absolute Δ on the top 15 named clusters.</div>
+                            <div class="chart-title">Concepts the sliders moved</div>
+                            <div class="chart-sub">Mean size of a slider change sent with Get Recommendations, for the 15 concepts moved most often (n = changes).</div>
                             <div class="chart-wrap">
                                 ${clusterCount
                                     ? `<canvas id="${canvasId}"></canvas>`
-                                    : '<div class="empty-state">No named-cluster adjustments yet.</div>'
+                                    : '<div class="empty-state">No slider moved yet.</div>'
                                 }
                             </div>
                         </div>
                     `);
                 }
-                if (enabled.includes("text")) {
-                    const rows = textByApproach[approachId] || [];
+                if (enabled.includes("text") || enabled.includes("examples")) {
+                    const rows = (concepts[approachId] && concepts[approachId].kind === "codes") ? concepts[approachId].rows : [];
+                    const what = enabled.includes("text") ? "text requests" : "marks (each Get Recommendations)";
                     slotHtml.push(`
                         <div class="chart-card">
-                            <div class="chart-title">Text prompt → cluster mappings</div>
-                            <div class="chart-sub">Top prompt-cluster pairs ranked by occurrence. Mean weight is signed (positive boosts the cluster).</div>
+                            <div class="chart-title">Concepts the ${what} moved</div>
+                            <div class="chart-sub">The concepts in the SAE codes of the steps, summed per request (n = requests with the concept; weight signed: positive = more of it).</div>
                             <div class="table-wrap">
                                 <table class="data-table">
                                     <thead>
                                         <tr>
-                                            <th>Prompt</th>
-                                            <th>Cluster</th>
-                                            <th>Cluster ID</th>
-                                            <th>Mean weight</th>
+                                            <th>Concept</th>
                                             <th>n</th>
+                                            <th>Mean weight</th>
                                         </tr>
                                     </thead>
                                     <tbody>${rows.length
                                         ? rows.map(r => `
                                             <tr>
-                                                <td>${escapeHtml(r.query_text)}</td>
-                                                <td>${escapeHtml(r.cluster_label)}</td>
-                                                <td class="mono">${escapeHtml(r.cluster_id)}</td>
-                                                <td>${fmt(r.mean_weight, 3)}</td>
+                                                <td>${escapeHtml(r.label)}</td>
                                                 <td>${r.n ?? 0}</td>
+                                                <td>${fmt(r.mean_weight, 3)}</td>
                                             </tr>
                                         `).join("")
-                                        : '<tr><td colspan="5" class="empty-state">No text-steering events yet.</td></tr>'
+                                        : '<tr><td colspan="3" class="empty-state">No step with a code yet.</td></tr>'
                                     }</tbody>
                                 </table>
                             </div>
@@ -588,8 +582,9 @@
                 return;
             }
             container.innerHTML = entries.map(([fileKey, group]) => {
-                const approachLabel = group.approach_index != null
-                    ? `Approach #${Number(group.approach_index) + 1}${group.approach_name ? ` — ${group.approach_name}` : ""}`
+                const approachLabel = group.approach_id != null
+                    ? `${group.approach_name || group.approach_id} (${group.approach_id})`
+                      + (group.attention_total ? ` · attention check passed ${group.attention_passed} of ${group.attention_total}` : "")
                     : (group.response_type === "final" ? "Final questionnaire" : "");
                 const responseTypeBadge = group.response_type
                     ? `<span class="badge badge-kind">${group.response_type}</span>`
@@ -632,6 +627,9 @@
         }
         function renderFieldSummary(summary) {
             if (!summary) return "-";
+            if (summary.kind === "rank") {
+                return `mean rank ${fmt(summary.mean, 2)} (1 = best) · ranked first by ${summary.ranked_first} of ${summary.n}`;
+            }
             if (summary.kind === "likert" || summary.kind === "numeric") {
                 const counts = summary.counts || {};
                 const dist = Object.keys(counts).sort((a, b) => Number(a) - Number(b))
@@ -695,11 +693,12 @@
                 }
                 return true;
             }).map(r => {
-                const completionUrl = r.prolific?.completion_url || "";
+                // the completion URL pays a Prolific participant who finished; nobody else has one
+                const completionUrl = (r.prolific?.pid && r.status === "completed") ? (r.prolific?.completion_url || "") : "";
                 const completionCell = completionUrl
                     ? `<button class="copy-btn" onclick="copyToClipboard('${completionUrl}', this)">copy</button>
                        <a class="btn-link mono" href="${completionUrl}" target="_blank" rel="noopener">open</a>`
-                    : '<span class="text-muted mono">no code</span>';
+                    : `<span class="text-muted mono">${r.prolific?.pid ? (r.status === "completed" ? "no code set" : "not finished") : "-"}</span>`;
                 const pidValue = r.prolific?.pid || `(${r.uuid?.slice(0, 8) || "?"})`;
                 const pidCell = r.prolific?.pid
                     ? `<span class="pid-cell">${pidValue}<button class="copy-btn" onclick="copyToClipboard('${r.prolific.pid}', this)">copy</button></span>`
@@ -731,8 +730,8 @@
             const rows = data.participants_table || [];
             sel.innerHTML = '<option value="">— select —</option>' + rows.map(r => {
                 const label = r.prolific?.pid
-                    ? `${r.prolific.pid}${r.status === "completed" ? "" : " (in progress)"}`
-                    : `${r.uuid?.slice(0, 10) || "?"} (no PID)`;
+                    ? `${r.prolific.pid}${r.status === "completed" ? "" : ` (${r.status === "abandoned" ? "abandoned" : "not finished"})`}`
+                    : `${r.uuid?.slice(0, 10) || "?"} (direct${r.status === "completed" ? "" : ", not finished"})`;
                 return `<option value="${r.participation_id}">${label}</option>`;
             }).join("");
         }
@@ -761,19 +760,24 @@
             const approaches = summary.approaches || [];
             const prolific = j.participant?.prolific || {};
             const effective = Array.isArray(j.participant?.effective_order) ? j.participant.effective_order : [];
-            const approachLabelOf = (p) => {
-                const idx = typeof p.approach_index === "number" ? p.approach_index : parseInt(p.approach_index, 10);
-                return effective[idx] || p.approach_name || "?";
+            const order = Array.isArray(j.participant?.order) ? j.participant.order : [];
+            const controlText = (p) => {
+                if (p.steering_mode === "sliders") return `${p.sliders_moved} slider changes, ${p.searches} searches`;
+                if (p.steering_mode === "text") return `${p.text_applied} requests applied, ${p.text_found_nothing} found nothing, ${p.requests_removed} removed`;
+                if (p.steering_mode === "examples") return `${p.c_more} "more" and ${p.c_less} "less" marks sent in ${p.c_requests} requests`;
+                return "";
             };
             const approachesText = approaches.map(p =>
-                `Approach ${Number(p.approach_index) + 1} (${approachLabelOf(p)}): ${p.likes} likes, ${p.slider_adjustments} adjustments, ${p.iterations.length} iterations`
+                `block ${Number(p.approach_index) + 1}, ${escapeHtml(p.approach_name || p.approach_id || "?")}${p.label ? ` (shown as Approach ${escapeHtml(p.label)})` : ""}${p.finished ? "" : " (not finished)"}: `
+                + `${p.lists} lists, ${p.selected} movies selected, ${controlText(p)}, ${p.rounds_without_change} of ${p.rounds} rounds without change`
+                + (p.resets ? `, ${p.resets} resets` : "")
             ).join("; ");
-            const orderLine = effective.length
-                ? `Approach order: ${effective.map((n, i) => `A${i + 1}: ${approachLabel(n)}`).join(" → ")}.`
+            const orderLine = order.length
+                ? `Order: ${order.map((o, i) => `${i + 1}. ${escapeHtml(o.name || o.approach_id)}${o.label ? ` (${escapeHtml(o.label)})` : ""}`).join(" → ")}.`
                 : "";
             const conclusion = approaches.length
-                ? `Participant completed ${approaches.length} approach(es) over ${fmtDuration(summary.duration_sec)}. ${orderLine} ${approachesText}.`
-                : `Participant performed ${summary.total_interactions} interaction(s).`;
+                ? `${summary.finished ? "Finished" : "Not finished"} after ${fmtDuration(summary.duration_sec)}. ${orderLine} ${approachesText}.`
+                : `${summary.finished ? "Finished" : "Not finished"}; no block started. ${orderLine}`;
 
             const sections = [];
             let current = null;
@@ -788,7 +792,7 @@
             const qResponses = (j.questionnaire_responses || []).map(r => {
                 const answerCount = Object.keys(r.answers || {}).length;
                 const file = r.questionnaire_file || r.response_type || "(unnamed)";
-                const approachInfo = r.approach_index != null ? ` (approach #${r.approach_index + 1})` : "";
+                const approachInfo = r.approach_index != null ? ` (block ${r.approach_index + 1}: ${escapeHtml(r.approach_name || "?")})` : "";
                 let attnBadge = "";
                 if (r.attention_check_passed === true) {
                     attnBadge = ' <span class="badge badge-pass" title="Attention check passed">PASS</span>';
@@ -805,14 +809,14 @@
 
             container.innerHTML = `
                 <div class="card" style="margin-bottom:18px;">
-                    <div class="insight-title">Participant ${prolific.pid || j.participant?.uuid || "?"}</div>
+                    <div class="insight-title">Participant ${escapeHtml(prolific.pid || j.participant?.uuid || "?")} (${escapeHtml(j.participant?.channel || "?")})</div>
                     <div class="mono" style="margin-bottom:10px;">
                         ${prolific.pid ? `PID: ${prolific.pid} · STUDY: ${prolific.study_id || "-"} · SESSION: ${prolific.session_id || "-"}<br>` : ""}
                         Joined: ${fmtDate(j.participant?.time_joined)} · Finished: ${fmtDate(j.participant?.time_finished)}
                     </div>
                     <div class="journey-summary-grid">
                         <div class="journey-stat"><div class="v">${fmtDuration(summary.duration_sec)}</div><div class="l">Duration</div></div>
-                        <div class="journey-stat"><div class="v">${summary.total_interactions ?? "-"}</div><div class="l">Interactions</div></div>
+                        <div class="journey-stat"><div class="v">${summary.total_interactions ?? "-"}</div><div class="l">Steps</div></div>
                         <div class="journey-stat"><div class="v">${(j.questionnaire_responses || []).length}</div><div class="l">Questionnaires</div></div>
                     </div>
                     <p>${conclusion}</p>
@@ -822,8 +826,8 @@
                 <div class="timeline">
                     ${sections.map(s => `
                         <div class="timeline-section">
-                            <div class="timeline-section-label">${s.section}</div>
-                            ${s.rows.map(r => `<div class="timeline-row"><span class="ts">${r.ts_short}</span><span>${r.summary}</span></div>`).join("")}
+                            <div class="timeline-section-label">${escapeHtml(s.section)}</div>
+                            ${s.rows.map(r => `<div class="timeline-row"><span class="ts">${r.ts_short}</span><span>${escapeHtml(r.summary)}</span></div>`).join("")}
                         </div>
                     `).join("")}
                 </div>` : '<div class="empty-state">No timeline events.</div>'}
@@ -871,7 +875,7 @@
                 document.getElementById("completeness-tbody").innerHTML = rows.map(r => `<tr>
                     <td>${escapeHtml(String(r.participation_id))}</td>
                     <td>${r.finished ? "yes" : "no"}</td>
-                    <td>${r.complete ? "yes" : "<b style='color:#c23c3c'>NO</b>"}</td>
+                    <td>${r.complete ? "yes" : (r.finished ? "<b style='color:#c23c3c'>NO</b>" : "not finished")}</td>
                     <td>${escapeHtml(String(r.events))}</td>
                     <td>${escapeHtml((r.missing || []).join("; "))}</td></tr>`).join("");
             } catch (err) {
