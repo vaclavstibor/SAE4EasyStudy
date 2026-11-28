@@ -31,40 +31,13 @@
     <!-- <script src="https://unpkg.com/bootstrap-vue@2.22.0/dist/bootstrap-vue.js"></script> -->
     <script src="{{ url_for('static', filename='bootstrap-vue.js') }}"></script>
     <script src="https://unpkg.com/bootstrap-vue@2.22.0/dist/bootstrap-vue-icons.js"></script> <!-- Needed just for the Icons -->
-    <style>
-      img.selected {
-          outline: 5px solid greenyellow;
-          outline-offset: -5px;
-      }
-
-      .footerDiv {
-        width: 100%;
-        height: 100%;
-        background-color: #e9ecef;
-        text-align: center;
-      }
-
-      .btn {
-        min-width: 150px;
-      }
-
-      .btnFit {
-        min-width: unset;
-      }
-
-      .smallJumbotron {
-        padding-top: 5px; padding-bottom: 5px;
-        margin: 1px;
-      }
-      .smallJumbotron p {
-          margin-bottom: 0;
-      }
-      .smallJumbotron h1 {
-          font-size: 24pt;
-      }
-    </style>
     {# browser event queue: clicks, requests, lifecycle (no-op outside a participation) #}
     {% if eventlog_snippet is defined %}{{ eventlog_snippet("participant-flow") }}{% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
   </head>
-  <body>
+  <body class="p-page">
+  {# the participant top bar (study.css section 6): the study at the left, where the participant is at the right; a page
+     sets bar_where before it includes this header #}
+  {% if bar_where is defined and bar_where %}
+  <header class="pbar"><b>{{ bar_title|default('Movie recommendation study') }}</b><span id="bar-where">{{ bar_where }}</span></header>
+  {% endif %}

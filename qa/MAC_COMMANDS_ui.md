@@ -62,27 +62,40 @@ grep -E "Slider pool|refused" qa/server_ui.log
 Expected: each walk ends with `[qa] done: {'issues': 0, ...}` and the log says `event export check: OK`; the server
 log has `Slider pool not_mixed: 224 concepts ...` and no `refused`.
 
-## 4. Five minutes by hand (what only a person with the real models can judge)
+## 4. By hand, after the rebuild of 2026-11-28 (the pages now follow the approved mockups)
 
-Open the study's join link from `/administration` in a normal browser window, and once more in a small window
-(about 1366 x 650). In every condition the button "Get Recommendations" must stay on screen.
+Restart the server of step 3 first (stop it, start it with the same command): page templates are read once at start.
 
-- **Sliders.** Move two sliders, press Get Recommendations. The line above the new list names both; the two sliders
-  sit at the top of the panel under "Concepts you moved (they act now)", above 16 new ones. Double-click one of them:
-  it goes back to 0. Search `heist`: "3 concepts found". Search `war`: "8 concepts found", none of them a
-  "heartwarming" one.
-- **Text.** Under the box there is a hint and "Press Enter to apply.", and no example requests. Type "less
-  violence, more feel-good comedy", press Enter: the bars appear, the footer says one change waits. After Get
-  Recommendations the line above the list quotes the request and the bars stay in the panel.
-- **Clicks.** Mark two movies "More like this" and one "Less like this": the buttons turn teal and amber, a selected
-  poster stays green. After Get Recommendations the line above the list counts the marks.
-- **A round without any change** (press Get Recommendations at once): the list is there, full width, under the note
-  "Nothing was changed in this round ...".
-- **Last page.** Each approach shows "You steered by ..."; the ranking buttons are large; giving "1st" twice in one
-  question clears the earlier one.
-- Does anything feel slow or jump while the list loads? The container has no model latency, so only you can see this.
+**Create the study yourself.** Open `http://localhost:5055/administration`, press "Create study" on the SAE steering
+row. "Three-way interface study: sliders, text, clicks" is already chosen; type a study name, press "Create Study".
+Back on the administration page the study appears under its name; when it says Active, open its participant link.
+(The administration and the form work but still have the old look; they are rebuilt next.)
 
-Screenshots of anything odd to `qa/screenshots/manual_ui_<what>.png`.
+**Walk through it** in a normal window, and once more in a small one (about 1366 x 650). What to look for:
+- Every page has the slim top bar; no page has the old coloured header.
+- Steering page: all 20 posters fit a normal window (seven per row); "I'm done with the selection" is at the top of
+  the list; the right panel holds the control and "Get Recommendations", which stays on screen at every size.
+- Sliders: move two, press Get Recommendations. Under the Step 1 heading it says "This list follows" with both
+  names; the two sliders head the panel under "Concepts you moved (they act now)". Search `heist`: 3 concepts found;
+  `war`: 8, none of them a "heartwarming" one.
+- Text: a hint and "Press Enter to apply." under the box, no example requests. Type "less violence, more feel-good
+  comedy", press Enter: the bars appear; after Get Recommendations the request is quoted under the Step 1 heading.
+- Clicks: mark two movies "More like this" and one "Less like this" (teal and amber; a selected poster has a green
+  ring and a tick).
+- A round without any change: the list is there, with the note "Nothing was changed in this round ..." above it.
+- Last page: each approach says "You steered by ..."; giving "1st" twice in one question clears the earlier one.
+- Anything slow, jumping or unclear while a list loads: only you can see this, the container has no model latency.
+
+Screenshots of anything odd to `qa/screenshots/manual_ui_<what>.png`, or just tell me the page and what is wrong.
+
+**One test to re-run** (it needs torch, so it cannot run in the container):
+
+```bash
+cd SAE4EasyStudy
+./server/.venv39/bin/python -m pytest tests/plugins/steering/test_blending.py -q 2>&1 | tee qa/pytest_blending.log
+```
+
+Expected: all pass (the four failures of the earlier run came from a stale test stub, now fixed).
 
 ## 5. When all is green
 

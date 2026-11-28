@@ -1,11 +1,12 @@
+{% set bar_where = ' ' %}
 {% include 'header.html' %}
 <div id="app">
-<b-container fluid>
-    <b-jumbotron lead="{{hint_lead}}" class="smallJumbotron" header="{{header}}">
-      {{hint}}
-    </b-jumbotron>
-    <b-alert show variant="danger">{{alert_text}}</b-alert>
-</b-container>
+<main class="p-col narrow error-page">
+    <h1>{{header}}</h1>
+    {% if hint_lead %}<p class="lead">{{hint_lead}}</p>{% endif %}
+    {% if hint %}<p class="lead">{{hint}}</p>{% endif %}
+    <div class="alert alert-danger error-alert" role="alert">{{alert_text}}</div>
+</main>
 </div>
 
 <script type='text/javascript'>

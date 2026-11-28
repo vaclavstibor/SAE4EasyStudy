@@ -223,7 +223,7 @@ def test_the_final_page_shows_the_recall_aid_for_three_blocks_and_the_rankings(e
         assert goal in page
     rows = re.findall(r'<th scope="row">Approach ([A-Z])</th>', page)
     assert rows == ["A", "B", "C"] * 4 and sorted(letters) == ["A", "B", "C"]
-    recall = re.findall(r'<h5 class="card-title mb-1">Approach ([A-Z])</h5>', page)
+    recall = re.findall(r'<h5 class="card-title">Approach ([A-Z])</h5>', page)
     assert recall == letters  # the recall aid stays in block order
     assert page.index('id="recall-aid"') < page.index('id="ranking"')
     assert 'name="f1_preference"' not in page
@@ -242,7 +242,7 @@ def test_the_recall_aid_says_how_each_block_was_steered(env):
     app, pid, order, labels, client = env
     assert CONFIG["recall_steering_line"] is True
     page = _final_page_with_blocks(client, [2, 0, 1], ["B", "C", "A"])
-    got = re.findall(r'<h5 class="card-title mb-1">Approach ([A-Z])</h5>.*?<p class="mb-2 recall-steered">([^<]*)</p>',
+    got = re.findall(r'<h5 class="card-title">Approach ([A-Z])</h5>.*?<p class="recall-steered">([^<]*)</p>',
                      page, re.S)
     assert got == [("A", "You steered by marking movies as more or less like this."),
                    ("B", "You steered by moving sliders."), ("C", "You steered by typing a request.")]

@@ -61,7 +61,9 @@ def test_the_final_list_hides_step_two_and_says_it_is_the_last_selection():
     page = _markup(_render("sliders", ["sliders", "reset"], iteration=4, iteration_locked_final=True))
     assert "Final list" in page and "This is the last selection in this part." in page
     assert 'class="control-column is-final"' in page
-    assert "Final list: select movies you would consider watching" in _function_source("showFinalListCopy")
+    # rebuild 2026-11-28: "Final list:" is the heading's step label, as "Step 1" is in rounds 1 to 3
+    assert 'Final list:</span>select movies you would consider watching' in _function_source("showFinalListCopy")
+    assert 'id="final-note"' in page  # step 2 gives way to the note that this is the last selection
 
 
 def test_the_history_panel_is_a_study_option_and_off_keeps_moved_sliders_on_screen():
@@ -147,10 +149,11 @@ def test_mark_buttons_keep_their_text_and_draw_the_arrows_in_css():
     bar = _function_source("markBarHtml")
     assert "'More like this'" in bar and "'Less like this'" in bar and "▲" not in bar and "▼" not in bar
     css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
-    assert 'html .mark-btn::before { content: "\\25B2"' in css and "html .mark-btn.mark-less::before" in css
+    # rebuild 2026-11-28: the triangles are drawn with CSS borders (as in the approved mockup), not text glyphs
+    assert '.mark-btn::before { content: "";' in css and ".mark-btn.mark-less::before" in css
     # green means "selected" only: the "more" state of a mark is not the selection green
-    assert "html .mark-btn.mark-more.active { background: var(--more-soft)" in css
-    assert ".text-bridge-bar.pos { background: var(--more-bar)" in css
+    assert ".mark-btn.mark-more.active { background: var(--more-tint)" in css
+    assert ".text-bridge-bar.pos { background: var(--more); }" in css
 
 
 # ---- pass 2 (coordinator 2026-11-28): one-line step 1 and strip, no confirm toast, quieter Reset, small items -------
@@ -186,7 +189,7 @@ def test_reset_starts_disabled_and_follows_what_can_be_reset():
 
 def test_the_plot_overlay_ends_with_an_ellipsis():
     css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
-    assert "-webkit-line-clamp: var(--plot-lines, 9); text-overflow: ellipsis;" in css
+    assert re.search(r"-webkit-line-clamp: var\(--plot-lines, \d+\);\s+text-overflow: ellipsis;", css)
     assert "card.style.setProperty('--plot-lines'" in _function_source("clampPlots")
     elic = (ROOT / "server/platform/participant_flow/templates/preference_elicitation.html").read_text(encoding="utf-8")
     assert "card.style.setProperty('--plot-lines'" in elic
@@ -196,9 +199,11 @@ def test_elicitation_has_one_heading_and_an_opaque_footer():
     elic = (ROOT / "server/platform/participant_flow/templates/preference_elicitation.html").read_text(encoding="utf-8")
     assert "Choose films you would enjoy" not in elic and "{{ header }}" in elic
     css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
-    block = css[css.index("html .actions-card {"):]
+    # rebuild 2026-11-28: the bar at the bottom of the page (class sticky-foot, still also actions-card)
+    assert 'class="sticky-foot actions-card"' in elic
+    block = css[css.index(".sticky-foot {"):]
     block = block[: block.index("}")]
-    assert "background: var(--g-main);" in block and "backdrop-filter" not in block
+    assert "background: var(--surface);" in block and "backdrop-filter" not in block
 
 
 def test_questionnaire_marks_missing_answers_without_changing_validation():
@@ -218,8 +223,9 @@ def test_the_text_examples_follow_the_study_option():
     examples = "Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. "
     on = _markup(_render("text", ["text", "reset"], text_bridge_mode=True))
     off = _markup(_render("text", ["text", "reset"], text_bridge_mode=True, text_examples=False))
-    assert 'id="text-steering-example">' + examples + "Press Enter to apply.</div>" in on  # default: as before
-    assert 'id="text-steering-example">Press Enter to apply.</div>' in off and "Examples:" not in off
+    # rebuild 2026-11-28: the example line is part of the hint (a span), as in the approved mockup
+    assert 'id="text-steering-example">' + examples + "Press Enter to apply.</span>" in on  # default: as before
+    assert 'id="text-steering-example">Press Enter to apply.</span>' in off and "Examples:" not in off
     assert "Not sure what to write? Start from your goal" in off and 'id="text-input-counter"' in off
     src = (ROOT / "server/plugins/steering/service/session_controller.py").read_text(encoding="utf-8")
     assert '"text_examples": conf.get("text_examples", True) is not False' in src

@@ -22,12 +22,14 @@ Writes NN_<step>_<width>.png and NN_<step>.html (the DOM at that moment) into --
 (geometry, tab order, contrast, console errors). --rerender DIR re-renders saved HTML files with the current
 CSS (JavaScript off), for fast CSS loops in a later phase.
 
---check (UI fix, 2026-11-28) adds regression checks and exits non-zero when one fails: whenever the "nothing was
-changed" note shows, the list is at least 600 px wide and its first card takes a click; Get Recommendations is
-inside the viewport at 1440x900, 1280x800 and 1366x768 in S, T and C (at the top of the page and scrolled to its
-end), the control area shows at least 100 px; no element of the right column (or a toast) overlaps the list; the
-locked step 2's text has a contrast of at least 4.5:1; every ranking cell is at least 40 px in both directions; no
-console errors. The results go to metrics.json ("checks") and checks.txt. The steering pages are also shot at 1366x768
+--check (UI fix, 2026-11-28; updated for the rebuild to the approved mockups, the same day) adds regression checks and
+exits non-zero when one fails: in S and T all 20 posters of a list are inside a 1440x900 window without scrolling (the
+bottom of the 20th card above the window's bottom); whenever the "nothing was changed" note shows, the list spans its
+whole column and its first card takes a click; Get Recommendations is inside the viewport at 1440x900, 1280x800,
+1366x768 and the two low windows in S, T and C (at the top of the page and scrolled to its end), the control area
+shows at least 100 px; complete slider rows in view after step 1 (MIN_SLIDER_CARDS); no element of the right column
+(or a toast) overlaps the list; the locked step 2's text has a contrast of at least 4.5:1; every ranking button is at
+least 38 px high; no console errors. The results go to metrics.json ("checks") and checks.txt. The steering pages are also shot at 1366x768
 (_1366, the window only) and at two low windows (_1366x650, _1280x600); --order fixes the block order (default s,c,t,
 the order of the phase-1 shots, so the file names match).
 
@@ -71,7 +73,8 @@ NARROW = 768
 # a 1366x768 laptop leaves about 650 px of window height inside the browser; the lowest window the gate admits
 LOW_WINDOWS = ((1366, 650), (1280, 600))
 WINDOWS = ((1440, 900),) + LOW_WINDOWS   # window-only shots of the steering states in rounds 1 and 2
-# S after step 1: complete slider cards in view at the top of the control area, at least (UI fix pass 2)
+# S after step 1: complete slider rows in view at the top of the control area, at least (rebuild 2026-11-28: 6 at
+# 1440x900, 3 at the low windows, 4 at 1366x650 where it fits without text under 12 px)
 MIN_SLIDER_CARDS = {(1440, 900): 6, (1366, 650): 4, (1280, 600): 3}
 CHECK = {"on": False}
 CARD_COUNTS = {}   # "WxH" -> [(state, complete slider cards in view)]
@@ -83,7 +86,7 @@ T_IN_VIEW = """() => { const area = document.getElementById('steering-lock-targe
   area.scrollTop = 0; if (target && target.children.length + (target === warn ? 1 : 0)) target.scrollIntoView({block: 'nearest'}); }"""
 CHECKS = []   # one dict per check: {"what", "where", "ok", "detail"}
 GOAL = "Something light and funny for a Friday evening, but not childish"
-TEXT_REQUEST = "less violence, more feel-good comedy"
+TEXT_REQUEST = "a bit more drama, no horror at all"   # the approved mockup's request (steer_t)
 TEXT_NOTHING = "please"
 
 METRICS_JS = r"""() => {
@@ -131,13 +134,14 @@ CONTRAST_JS = r"""(selectors) => {
   return out; }"""
 
 CONTRAST_SELECTORS = [
-    "body", ".page-header h1", ".iteration-badge", ".goal-reminder", ".model-header", ".approval-title",
-    ".approval-copy", "#approve-preferences-btn", ".steering-header h3", ".steering-instructions", ".slider-label",
+    "body", ".page-header h1", ".part-label", ".iteration-badge", ".goal-reminder", ".approval-title",
+    ".approval-copy", ".approval-count", "#approve-preferences-btn", ".list-basis-line", ".basis-chip",
+    ".steering-header h3", ".steering-instructions", ".slider-label",
     ".slider-description-snippet", ".slider-value", ".slider-local-impact", ".text-steering-label",
     ".text-steering-hint", ".text-steering-example", "#text-input-counter", "#parse-text-btn", ".text-bridge-label",
-    "#example-marks-count", ".mark-btn", ".mark-btn.active", "#undo-btn", "#reset-all-btn", "#apply-btn",
-    ".activity-label", ".rec-card .rec-title", ".rec-card .movie-title", ".genre-pill", "#feature-search-status",
-    ".no-change-note", ".text-requests-note", "#feature-search-btn", ".lock-msg-btn",
+    ".text-bridge-legend", "#example-marks-count", ".mark-btn", ".mark-btn.active", "#undo-btn", "#reset-all-btn",
+    "#apply-btn", ".rec-card .rec-title", ".movie-title", "#feature-search-status",
+    ".no-change-note", ".text-requests-note", "#feature-search-btn", ".lock-msg-btn", "#control-state",
 ]
 
 # the steering page's frame, measured in the real viewport (scrolled to the top and to the end of the page)
@@ -154,6 +158,14 @@ FRAME_JS = r"""() => {
   out.final_locked = !!document.querySelector('.recommendations-section.final-locked');
   const list = document.querySelector('.model-recommendations');
   out.list = list ? box(list) : null;
+  const column = document.querySelector('.recommendations-section');
+  out.column = column ? box(column) : null;
+  out.condition = document.getElementById('example-bars') ? 'C' : (document.getElementById('text-input') ? 'T' : 'S');
+  // the 20th poster's card at the top of the page (rebuild 2026-11-28: a list of 20 in view in S and T at 1440x900)
+  window.scrollTo({top: 0, behavior: 'instant'});
+  const all = Array.from(document.querySelectorAll('.recommendations-scroll .rec-card'));
+  out.n_cards = all.length;
+  if (all.length) { const r = all[all.length - 1].getBoundingClientRect(); out.last_card_bottom = Math.round(r.bottom); }
   const card = document.querySelector('.recommendations-scroll .rec-card');
   if (card) {
     card.scrollIntoView({block: 'center', behavior: 'instant'});
@@ -200,10 +212,13 @@ FRAME_JS = r"""() => {
     out.strip_chips = chips;
     out.strip_unreachable = chips.filter(l => !cards.some(c => c.label === l && c.value !== '0.00'));
   }
-  // S after step 1: complete slider cards in view with the control area at its top (search results empty)
+  // S after step 1: complete slider cards in view with the control area at its top (no search results and no search
+  // message: a search outcome takes the top of the control area by design)
   const sliders = document.getElementById('sliders-container');
   const results = document.getElementById('feature-search-results');
-  if (sliders && area && panel0 && !panel0.classList.contains('locked') && !(results && results.children.length)) {
+  const searchStatus = document.getElementById('feature-search-status');
+  if (sliders && area && panel0 && !panel0.classList.contains('locked') && !(results && results.children.length)
+      && !(searchStatus && searchStatus.textContent.trim())) {
     const keep = area.scrollTop; area.scrollTop = 0;
     const ar = area.getBoundingClientRect();
     const top = Math.max(ar.top, 0), bottom = Math.min(ar.bottom, innerHeight);
@@ -238,6 +253,14 @@ FRAME_JS = r"""() => {
   }
   return out;
 }"""
+
+# filled-blue (primary) buttons visible in the window: one per screen at any moment (rebuild 2026-11-28); a disabled
+# Get Recommendations is drawn as a plain button and does not count
+PRIMARY_JS = r"""() => Array.from(document.querySelectorAll('button, a, [role=button], input[type=submit]')).filter(e => {
+  const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+  const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.top > innerHeight) return false;
+  if (e.closest('[aria-hidden="true"], .resolution-overlay:not(.show), .loading-overlay.hidden')) return false;
+  return cs.backgroundColor.replace(/\s/g, '') === 'rgb(29,78,216)'; }).map(e => (e.id || e.textContent || '').trim().slice(0, 40))"""
 
 RANK_JS = r"""() => Array.from(document.querySelectorAll('label.ranking-cell')).map(l => {
   const r = l.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })"""
@@ -280,8 +303,9 @@ def check_frame(page, where, size):
     m = page.evaluate(FRAME_JS)
     w, h = size
     if m.get("note") and not m.get("final_locked"):  # after the last selection the cards are locked on purpose
-        lw = (m.get("list") or {}).get("w", 0)
-        record("list >= 600 px wide with the no-change note", where, lw >= 600, "list %s px" % lw)
+        lw, cw = (m.get("list") or {}).get("w", 0), (m.get("column") or {}).get("w", 0)
+        record("the list spans its column with the no-change note", where, lw >= 600 and lw >= cw - 2,
+               "list %s px of %s" % (lw, cw))
         record("first card takes a click with the no-change note", where, (m.get("card") or {}).get("hit"),
                str(m.get("card")))
     if w >= 1280:
@@ -293,6 +317,9 @@ def check_frame(page, where, size):
                        "%s px" % a.get("control_px"))
             record("nothing of the right column overlaps the list (%s)" % at, where, not a.get("overlaps"),
                    ", ".join(a.get("overlaps") or []))
+    if (w, h) == (1440, 900) and m.get("condition") in ("S", "T") and m.get("n_cards") == 20:
+        record("all 20 posters in the 1440x900 window without scrolling (S, T)", where,
+               m.get("last_card_bottom", 10 ** 6) <= h, "20th card bottom %s px, window %d" % (m.get("last_card_bottom"), h))
     if m.get("locked"):
         record("locked step 2 text >= 4.5:1", where, not m.get("locked_low_contrast"), str(m.get("locked_low_contrast")))
     if "cards_visible" in m and (w, h) in MIN_SLIDER_CARDS:
@@ -654,6 +681,10 @@ class Walk:
             page.screenshot(path=str(path), full_page=not window_only, animations="disabled")
             m = page.evaluate(METRICS_JS)
             m["gate_shown"] = shown
+            if CHECK["on"] and not gate and not shown:
+                primaries = page.evaluate(PRIMARY_JS)
+                record("at most one primary (filled blue) button on screen", "%s_%s" % (stem, suffix),
+                       len(primaries) <= 1, str(primaries))
             if CHECK["on"] and steering and not gate:
                 m["frame"] = check_frame(page, "%s_%s" % (stem, suffix), (w, h))
             rec["widths"][suffix] = m
@@ -747,15 +778,28 @@ def block(w: Walk, pos: int):
     page.wait_for_timeout(400)
     w.shoot("%s_it1_hover" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
 
+    if pos == 0:  # keyboard focus on a movie card (the confirm button, then Tab): the ring and the plot
+        page.mouse.move(0, 0)
+        page.focus("#approve-preferences-btn")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(500)
+        w.shoot("%s_it1_keyboard_focus_on_card" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
+        page.evaluate("() => document.activeElement && document.activeElement.blur()")
+
     select_cards(page, 2)
     w.shoot("%s_it1_two_selected" % tag, widths=(1440,))
     approve(page)
     w.shoot("%s_it1_approved" % tag, widths=STEER + WINDOWS)
+    if pos == 0:  # the loading state: the page's own overlay, shown as Get Recommendations shows it
+        page.evaluate("() => document.getElementById('loading-overlay').classList.remove('hidden')")
+        w.shoot("%s_it1_loading" % tag, widths=(1440,), viewport_only=True)
+        page.evaluate("() => document.getElementById('loading-overlay').classList.add('hidden')")
     w.tab_order(c + "_unlocked")
 
     if c == "S":
         sliders = page.locator("#sliders-container input.slider-control")
-        for idx, key, presses in ((0, "ArrowRight", 12), (3, "ArrowLeft", 8)):
+        for idx, key, presses in ((0, "ArrowRight", 12), (1, "ArrowLeft", 8)):   # as the mockup (steer_s)
             s = sliders.nth(idx)
             s.scroll_into_view_if_needed()
             s.focus()
@@ -763,6 +807,7 @@ def block(w: Walk, pos: int):
                 s.press(key)
             page.wait_for_timeout(150)
         w.shoot("%s_it1_keyboard_focus_on_slider" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
+        page.evaluate("() => document.activeElement && document.activeElement.blur()")   # as the mockup: nothing focused
         w.shoot("%s_it1_two_sliders_moved" % tag, widths=STEER + (NARROW,) + WINDOWS)
         page.fill("#feature-search-input", "war")
         page.click("#feature-search-btn")
@@ -881,6 +926,16 @@ def block_questionnaire(w: Walk, tag: str, first: bool):
             record("questionnaire sent empty: the first missing question is in view", tag + "_questionnaire",
                    q["first_in_view"], str(q))
         w.shoot("%s_questionnaire_submit_empty" % tag, widths=(1440,), viewport_only=True)
+    elif not w.metrics.get("two_answered"):
+        # two answers as in the mockup (p_questionnaire): 6 and 4 for the first two statements (the second block, so
+        # no statement carries the marks of an empty submit)
+        for name, value in (("p1a_accuracy", 6), ("p1b_novelty", 4)):
+            if page.locator('input[name="%s"]' % name).count():
+                page.click('label:has(input[name="%s"][value="%d"])' % (name, value))
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.wait_for_timeout(200)
+        w.shoot("%s_questionnaire_two_answered" % tag, widths=(1440,))
+        w.metrics["two_answered"] = tag
     page.evaluate(FILL_JS)
     with page.expect_navigation(wait_until="commit"):
         page.click("#questionnaireSubmit")
@@ -904,9 +959,9 @@ def final_page(w: Walk):
                 page.set_viewport_size({"width": size[0], "height": size[1]})
                 page.wait_for_timeout(200)
                 cells = page.evaluate(RANK_JS)
-                small = [c for c in cells if min(c) < 40]
-                record("ranking cells >= 40 px both ways", "final_%dx%d" % size, cells and not small,
-                       "%d cells, smallest %s" % (len(cells), min(cells, key=min) if cells else None))
+                small = [c for c in cells if c[1] < 38 or c[0] < 38]
+                record("ranking buttons >= 38 px high (and wide)", "final_%dx%d" % size, cells and not small,
+                       "%d cells, smallest %s" % (len(cells), min(cells, key=lambda c: c[1]) if cells else None))
             page.set_viewport_size({"width": 1440, "height": 900})
         for f, order in {"r1_preference": "ABC", "r2_better_recs": "BCA", "r3_more_control": "CAB",
                          "r4_easier": "ACB"}.items():
@@ -1034,7 +1089,11 @@ def participant(w, page, guid, conf):
     if CHECK["on"]:
         check_elicitation_footer(w, "elicitation_empty")
     cards = page.locator(".movie-card")
-    for i in (0, 2, 5, 7, 9):
+    for i in (0, 3):   # as the mockup (p_elicitation): the first and the fourth poster
+        cards.nth(i).click()
+        page.wait_for_timeout(150)
+    w.shoot("elicitation_two_picked", widths=(1440,), viewport_only=True)
+    for i in (5, 7, 9):
         cards.nth(i).click()
         page.wait_for_timeout(150)
     w.shoot("elicitation_five_picked")

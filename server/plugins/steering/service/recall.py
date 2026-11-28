@@ -73,28 +73,25 @@ def render_recall_html(blocks: List[Dict]) -> str:
     for block in blocks:
         goal = html.escape(block.get("goal") or "(no goal was stated)")
         steered = block.get("steered") or ""
+        # the look is study.css section 13 (no inline styles): the name and how it was steered on one line, the goal,
+        # then the last list's posters with their titles
         parts.append(
             '<div class="card mb-3 recall-block"><div class="card-body">'
-            '<h5 class="card-title mb-1">%s</h5>'
-            '<p class="mb-2"><strong>Your goal:</strong> <em>%s</em></p>%s'
-            '<div class="recall-thumbs" style="display:flex;flex-wrap:wrap;gap:8px;">'
-            % (html.escape(block.get("name") or ""), goal,
-               '<p class="mb-2 recall-steered">%s</p>' % html.escape(steered) if steered else "")
+            '<h5 class="card-title">%s</h5>%s'
+            '<p class="recall-goal"><strong>Your goal:</strong> <em>%s</em></p>'
+            '<div class="recall-thumbs">'
+            % (html.escape(block.get("name") or ""),
+               '<p class="recall-steered">%s</p>' % html.escape(steered) if steered else "", goal)
         )
         for item in block.get("items") or []:
             title = html.escape(natural_title(item.get("title") or ""))
             url = item.get("url") or ""
             img = (
-                '<img src="%s" alt="%s" loading="lazy" '
-                'style="width:60px;height:90px;object-fit:cover;border-radius:4px;background:#e9ecef;">'
-                % (html.escape(url, quote=True), title)
+                '<img src="%s" alt="%s" loading="lazy">' % (html.escape(url, quote=True), title)
                 if url.startswith(("http://", "https://", "/"))
                 else ""
             )
-            parts.append(
-                '<div class="recall-thumb" title="%s" style="width:70px;font-size:.7em;'
-                'line-height:1.15;text-align:center;">%s<div>%s</div></div>' % (title, img, title)
-            )
+            parts.append('<div class="recall-thumb" title="%s">%s<div>%s</div></div>' % (title, img, title))
         if not block.get("items"):
             parts.append('<span class="text-muted small">(no list was shown)</span>')
         parts.append("</div></div></div>")

@@ -52,19 +52,54 @@ def _token(name):
 
 
 def test_text_and_accent_colours_have_accessible_contrast():
+    """The approved design's tokens (rebuild 2026-11-28): text and the accents on white and on the page background."""
     white = "#ffffff"
     assert _contrast(_token("ink"), white) >= 7
-    for name in ("muted", "action", "action-hover", "pos", "neg"):
+    for name in ("muted", "accent", "accent-hover", "ok", "more", "less", "danger"):
         assert _contrast(_token(name), white) >= 4.5, name
-        assert _contrast(_token(name), _token("g-alt")) >= 4.5, name
-    assert _contrast(white, _token("action")) >= 4.5  # the primary button's label
+        assert _contrast(_token(name), _token("bg")) >= 4.5, name
+    assert _contrast(white, _token("accent")) >= 4.5  # the primary button's label
+    # the faint grey is for secondary labels only (group labels, the 0.00 of an unmoved slider, the counter): 3:1
+    assert _contrast(_token("faint"), white) >= 3
 
 
 def test_one_scale_one_button_one_focus_ring_and_no_violet():
-    for token in ("--s-1", "--s-8", "--t-h1", "--t-body", "--t-label", "--btn-h", "--r-sm", "--r-md", "--r-lg"):
+    for token in ("--bg", "--surface", "--line", "--line-strong", "--ink", "--muted", "--faint", "--accent", "--ok",
+                  "--more", "--less", "--r-s", "--r-m"):
         assert token + ":" in CSS
-    assert ":focus-visible" in CSS and "outline: 2px solid var(--action)" in CSS
+    assert ":focus-visible" in CSS and "outline: 2px solid var(--accent)" in CSS
+    # one button system: default, primary, quiet (the approved mockup)
+    for rule in ("html .btn {", "html .btn.primary {", "html .btn.quiet {"):
+        assert rule in CSS
     assert "prefers-reduced-motion" in CSS
     for colour in re.findall(r"#[0-9a-fA-F]{6}\b", CSS):  # OKLCH-ish check: no hue between violet and magenta
         r, g, b = (int(colour[i:i + 2], 16) for i in (1, 3, 5))
         assert not (b > g + 30 and r > g + 30), colour
+
+
+PARTICIPANT_PAGES = [
+    "platform/participant_flow/templates/header.html",
+    "platform/participant_flow/templates/join.html",
+    "platform/participant_flow/templates/preference_elicitation.html",
+    "platform/participant_flow/templates/final_questionnaire.html",
+    "platform/participant_flow/templates/finish.html",
+    "platform/participant_flow/templates/error.html",
+    "plugins/steering/templates/study_intro.html",
+    "plugins/steering/templates/goal_entry.html",
+    "plugins/steering/templates/participation_refused.html",
+    "plugins/steering/templates/steering_interface.html",
+]
+
+
+@pytest.mark.parametrize("page", PARTICIPANT_PAGES)
+def test_participant_pages_have_no_style_block_of_their_own_and_one_top_bar(page):
+    """Rebuild to the approved mockups (2026-11-28): the look lives in study.css only (no second system in the pages),
+    and every participant page has the top bar (the shared header's, or its own on the consent and steering pages)."""
+    src = (ROOT / page).read_text(encoding="utf-8")
+    assert "<style" not in src, page
+    if page.endswith("header.html"):
+        assert '<header class="pbar">' in src
+    elif page.endswith(("study_intro.html", "steering_interface.html")):
+        assert '<header class="pbar">' in src or 'class="page-header steer-bar"' in src
+    else:
+        assert "{% set bar_where" in src.split("{% include 'header.html' %}")[0], page

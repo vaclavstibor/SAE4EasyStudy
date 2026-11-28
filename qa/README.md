@@ -108,6 +108,17 @@ python qa/ui_inprocess.py --check --out qa/screenshots/2026-11-28-after
 python qa/compare_event_exports.py OLD/event_export.zip NEW/event_export.zip
 ```
 
+Since the rebuild to the approved mockups (2026-11-28; `docs/plan-2026-11-26/ui_mockups/`), `--check` also requires all
+20 posters of a list inside a 1440x900 window in S and T, the list spanning its column with the no-change note, at most
+one primary (filled blue) button on screen on every page, 6 complete slider rows at 1440x900 (4 at 1366x650, 3 at
+1280x600) and ranking buttons at least 38 px high. The mockup and the real page in the same state, side by side
+(`--order s,t,c` makes S part 1, T part 2, C part 3, as in the mockups):
+
+```bash
+python qa/ui_inprocess.py --check --order s,t,c --out /tmp/shots
+python qa/compare_mockups.py --shots /tmp/shots --out qa/screenshots/2026-11-28-rebuild
+```
+
 The researcher pages the same way: `--admin-form` signs up, makes a study from each preset THROUGH the create form
 (clicks the choice, fills the completion code and, for one, a study name, presses Create Study) and checks that the
 stored settings equal the config file plus those fields; then it sets a custom design with three approaches (sliders,

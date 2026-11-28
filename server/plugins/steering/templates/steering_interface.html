@@ -6,1028 +6,52 @@
     <title>{{ title }} - SAE Steering</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
     {% if eventlog_snippet is defined %}{{ eventlog_snippet("steering") }}{% endif %}
-    <style>
-        :root {
-            --model-a-color: #007bff;
-            --model-b-color: #28a745;
-            --card-shadow: 0 2px 8px rgba(0,0,0,0.08);
-            --border-radius: 12px;
-        }
-        
-        body {
-            background: #f5f7fa;
-            min-height: 100vh;
-        }
-        
-        .main-container {
-            max-width: 1560px;
-            margin: 0 auto;
-            padding: 20px;
-            --visible-recs: {{ num_recommendations|default(20) }};
-            zoom: 0.92;
-        }
-        
-        /* Header */
-        .page-header {
-            text-align: center;
-            margin-bottom: 24px;
-        }
-        .page-header h1 {
-            font-size: 1.8em;
-            font-weight: 600;
-            color: #333;
-            margin-bottom: 8px;
-        }
-        .page-guidance {
-            max-width: 880px;
-            margin: 8px auto 14px;
-            color: #6c757d;
-            font-size: 0.93em;
-            line-height: 1.5;
-        }
-        .steering-instructions {
-            margin: 8px 0 8px;
-            color: #6c757d;
-            font-size: 0.9em;
-            line-height: 1.45;
-        }
-        .iteration-badge {
-            display: inline-block;
-            background: rgba(108, 117, 125, 0.55);
-            color: white;
-            padding: 6px 16px;
-            border-radius: 20px;
-            font-size: 0.85em;
-            font-weight: 500;
-            margin-top: 4px;
-        }
-        
-        /* Recommendations Section */
-        .recommendations-section {
-            margin-bottom: 24px;
-        }
-        
-        .recommendations-row {
-            display: flex;
-            gap: 20px;
-        }
-        
-        .model-recommendations {
-            flex: 1;
-            background: white;
-            border-radius: var(--border-radius);
-            box-shadow: var(--card-shadow);
-            overflow: hidden;
-        }
-        
-        .model-header {
-            padding: 12px 16px;
-            font-weight: 600;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-        .model-header.model-a {
-            background: linear-gradient(135deg, #e7f1ff 0%, #f8f9fa 100%);
-            border-bottom: 2px solid var(--model-a-color);
-            border-radius: var(--border-radius) var(--border-radius) 0 0;
-        }
-        .model-header.model-b {
-            background: linear-gradient(135deg, #d4edda 0%, #f8f9fa 100%);
-            border-bottom: 2px solid var(--model-b-color);
-            border-radius: var(--border-radius) var(--border-radius) 0 0;
-        }
-        .model-header .badge {
-            font-size: 0.75em;
-        }
-        
-        .recommendations-scroll {
-            display: grid;
-            grid-template-columns: repeat(5, minmax(0, 1fr));
-            gap: 12px;
-            padding: 16px;
-            min-height: 280px;
-        }
-
-        .rec-card {
-            position: relative;
-            width: 100%;
-            overflow: hidden;
-            border: 1px solid #d6dde8;
-            border-radius: 8px;
-            background: #ffffff;
-            text-align: left;
-            cursor: pointer;
-            transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-        }
-        .rec-card:hover {
-            transform: translateY(-2px);
-            border-color: #cbd5e1;
-            box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
-        }
-        .rec-card:focus {
-            outline: 2px solid #2563eb;
-            outline-offset: 2px;
-        }
-        .rec-card.selected {
-            border-width: 2px;
-            border-color: #198754;
-            background: #eaf8ef;
-            box-shadow: 0 0 0 4px rgba(25, 135, 84, 0.28);
-        }
-        .rec-card.selected .rec-poster {
-            box-shadow: 0 0 0 3px #198754;
-        }
-        .rec-selected-badge {
-            position: absolute;
-            top: 12px;
-            right: 12px;
-            z-index: 2;
-            padding: 4px 8px;
-            border-radius: 999px;
-            background: #198754;
-            color: #ffffff;
-            font-size: 0.68rem;
-            font-weight: 700;
-            letter-spacing: 0.03em;
-            text-transform: uppercase;
-            box-shadow: 0 4px 12px rgba(25, 135, 84, 0.25);
-        }
-        .rec-poster {
-            width: 100%;
-            aspect-ratio: 2 / 3;
-            object-fit: cover;
-            display: block;
-            background: #eef2f7;
-            color: white;
-            font-size: 2.5em;
-            overflow: hidden;
-        }
-        .rec-hover-info {
-            position: absolute;
-            inset: auto 0 0 0;
-            padding: 10px 10px 12px;
-            background: linear-gradient(180deg, rgba(9, 15, 28, 0) 0%, rgba(9, 15, 28, 0.82) 45%, rgba(9, 15, 28, 0.96) 100%);
-            color: #ffffff;
-            opacity: 0;
-            transform: translateY(8px);
-            transition: opacity 0.18s ease, transform 0.18s ease;
-            pointer-events: none;
-        }
-        .rec-card:hover .rec-hover-info,
-        .rec-card:focus .rec-hover-info,
-        .rec-card.selected .rec-hover-info {
-            opacity: 1;
-            transform: translateY(0);
-        }
-        .rec-title {
-            font-size: 0.78rem;
-            font-weight: 700;
-            color: #ffffff;
-            line-height: 1.35;
-            min-height: 0;
-        }
-        .rec-genres {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            margin-top: 6px;
-        }
-        .rec-genre-pill {
-            display: inline-flex;
-            align-items: center;
-            padding: 2px 7px;
-            border-radius: 999px;
-            background: rgba(255,255,255,0.16);
-            color: #ffffff;
-            font-size: 0.68rem;
-            font-weight: 600;
-        }
-        
-        .empty-recs {
-            text-align: center;
-            padding: 40px;
-            color: #888;
-        }
-        
-        /* Steering Panel */
-        .steering-panel {
-            background: white;
-            border-radius: var(--border-radius);
-            box-shadow: var(--card-shadow);
-            padding: 24px;
-            position: relative;
-        }
-        .steering-panel.locked {
-            opacity: 0.72;
-        }
-        .steering-panel.locked .steering-lock-target {
-            pointer-events: none;
-            filter: grayscale(0.2);
-        }
-        .steering-lock-overlay {
-            display: none;
-            position: absolute;
-            inset: 0;
-            background: rgba(255, 255, 255, 0.62);
-            border-radius: var(--border-radius);
-            z-index: 5;
-        }
-        .steering-panel.locked .steering-lock-overlay {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .steering-lock-message {
-            display: none;
-            position: relative;
-            z-index: 6;
-            width: min(720px, calc(100% - 48px));
-            text-align: center;
-            padding: 24px 28px;
-            background: #f3fbf6;
-            border: 1px solid #198754;
-            border-radius: var(--border-radius);
-            box-shadow: var(--card-shadow);
-        }
-        .steering-lock-message.visible {
-            display: block;
-        }
-        .steering-lock-message h4 {
-            font-size: 1.1em;
-            font-weight: 700;
-            color: #333;
-            margin-bottom: 8px;
-        }
-        .steering-lock-message p {
-            color: #555;
-            font-size: 0.92em;
-            margin-bottom: 14px;
-        }
-        .lock-msg-btn {
-            background: #198754;
-            color: white;
-            border: 1px solid #198754;
-            padding: 10px 28px;
-            font-size: 1em;
-            font-weight: 600;
-            border-radius: 8px;
-        }
-        .lock-msg-btn:hover {
-            background: #157347;
-            border-color: #157347;
-            color: white;
-        }
-        .approval-card.fully-locked {
-            opacity: 0.45;
-            pointer-events: none;
-            filter: grayscale(0.3);
-        }
-        
-        .steering-header {
-            display: flex;
-            justify-content: flex-start;
-            align-items: center;
-            margin-bottom: 20px;
-        }
-        .steering-header h3 {
-            margin: 0;
-            font-size: 1.2em;
-            font-weight: 600;
-        }
-        
-        /* Text Steering */
-        .text-steering {
-            margin-bottom: 20px;
-            padding: 16px;
-            background: linear-gradient(135deg, #e7f1ff 0%, #f8f9fa 100%);
-            border-radius: 10px;
-            border: 1px solid #cce5ff;
-        }
-        .text-steering-label {
-            font-weight: 600;
-            margin-bottom: 8px;
-            font-size: 0.9em;
-        }
-        .text-steering textarea {
-            width: 100%;
-            border: 1px solid #ced4da;
-            border-radius: 8px;
-            padding: 10px;
-            font-size: 0.9em;
-            resize: none;
-            background-color: rgba(241, 242, 244, 1);
-            background-image: none;
-            color: #333;
-        }
-        .text-steering textarea::placeholder {
-            color: #888;
-        }
-        .text-steering textarea:focus {
-            outline: none;
-            border-color: var(--model-a-color);
-            box-shadow: 0 0 0 3px rgba(0,123,255,0.1);
-            background-color: rgba(241, 242, 244, 1);
-            background-image: none;
-            color: #333;
-        }
-        .text-steering-hint {
-            font-size: 0.75em;
-            color: #666;
-            margin-top: 6px;
-        }
-        .text-evidence {
-            font-size: 0.78em;
-            color: #555;
-            margin-top: 4px;
-        }
-        .text-bridge-row { display: flex; align-items: center; gap: 8px; font-size: 0.78em; margin-top: 2px; }
-        .text-bridge-label { flex: 0 0 45%; color: #333; }
-        .text-bridge-track { position: relative; flex: 1; height: 8px; background: #eee; border-radius: 4px; }
-        .text-bridge-bar { position: absolute; top: 0; height: 8px; border-radius: 4px; }
-        .text-bridge-bar.pos { background: #198754; }
-        .text-bridge-bar.neg { background: #dc3545; }
-        .text-evidence-phrase {
-            font-weight: 600;
-            color: #333;
-        }
-        .text-suggestions {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 6px;
-            margin: 8px 0 4px;
-        }
-        .text-suggestions-label {
-            font-size: 0.75em;
-            color: #666;
-            width: 100%;
-        }
-        .suggestion-chip {
-            border: 1px solid #cbd5e1;
-            background: #f8fafc;
-            color: #1e293b;
-            border-radius: 16px;
-            padding: 3px 10px;
-            font-size: 0.78em;
-            cursor: pointer;
-        }
-        .suggestion-chip.explore { border-color: #86efac; }
-        .suggestion-chip.trim { border-color: #fca5a5; }
-        .suggestion-chip.used { opacity: 0.5; }
-        .detected-tags {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            margin-top: 10px;
-        }
-        .detected-tag {
-            padding: 4px 10px;
-            border-radius: 20px;
-            font-size: 0.75em;
-            font-weight: 500;
-        }
-        .detected-tag.boost {
-            background: #d4edda;
-            color: #155724;
-        }
-        .detected-tag.suppress {
-            background: #f8d7da;
-            color: #721c24;
-        }
-
-        /* Dynamically injected text-steering slider */
-        .slider-card.text-injected {
-            border-color: var(--model-a-color);
-            background: linear-gradient(135deg, #e7f1ff 0%, #f8f9fa 100%);
-        }
-        /* Text-only mode: the sliders show what the text set and cannot be moved (A-8). */
-        .slider-readonly-note {
-            font-size: 0.85em;
-            color: #475569;
-            background: #f1f5f9;
-            border-left: 3px solid #94a3b8;
-            border-radius: 4px;
-            padding: 6px 10px;
-            margin-bottom: 10px;
-        }
-        .slider-card.slider-readonly {
-            cursor: default;
-            background-image: none;
-            border-style: dashed;
-        }
-        .slider-card.slider-readonly .slider-control {
-            opacity: 0.75;
-            cursor: not-allowed;
-        }
-        .slider-card.slider-readonly .slider-control::-webkit-slider-thumb { cursor: not-allowed; background: #6c757d; }
-        .slider-card.slider-readonly .slider-control::-moz-range-thumb { cursor: not-allowed; background: #6c757d; }
-        .slider-card.slider-readonly.active-boost { background: #d4edda; }
-        .slider-card.slider-readonly.active-suppress { background: #f8d7da; }
-        /* Feature Sliders */
-        .sliders-section {
-            margin-bottom: 20px;
-        }
-        .sliders-label {
-            font-weight: 600;
-            margin-bottom: 12px;
-            font-size: 0.9em;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-        
-        .sliders-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-            gap: 10px;
-        }
-        
-        .slider-card {
-            background: #f8f9fa;
-            border: 1px solid #e0e0e0;
-            border-radius: 10px;
-            padding: 12px;
-            transition: all 0.2s;
-            display: flex;
-            flex-direction: column;
-        }
-        .slider-card:hover {
-            border-color: #aaa;
-        }
-        .slider-card.active-boost {
-            border-color: var(--model-b-color);
-            background: linear-gradient(135deg, #d4edda 0%, #f8f9fa 100%);
-        }
-        .slider-card.active-suppress {
-            border-color: #dc3545;
-            background: linear-gradient(135deg, #f8d7da 0%, #f8f9fa 100%);
-        }
-        .slider-card.slider-new {
-            animation: slider-pulse 1.8s ease-in-out;
-        }
-        @keyframes slider-pulse {
-            0%   { box-shadow: 0 0 0 0 rgba(67,97,238,0.45); }
-            40%  { box-shadow: 0 0 0 6px rgba(67,97,238,0.15); }
-            100% { box-shadow: none; }
-        }
-
-        /* Section headers for user-activated vs static groups */
-        .slider-section-header {
-            grid-column: 1 / -1;
-            font-size: 0.8em;
-            font-weight: 700;
-            color: #495057;
-            padding: 6px 2px 2px;
-            margin-top: 4px;
-            letter-spacing: 0.03em;
-            border-bottom: 2px solid #4361ee;
-        }
-        .slider-section-header.static-header {
-            border-bottom-color: #6c757d;
-            margin-top: 10px;
-        }
-        .section-count {
-            font-weight: 400;
-            color: #868e96;
-            font-size: 0.9em;
-        }
-        .role-badge {
-            display: inline-block;
-            font-size: 0.65em;
-            font-weight: 600;
-            padding: 1px 5px;
-            border-radius: 3px;
-            vertical-align: middle;
-            margin-left: 4px;
-        }
-        .role-badge.static {
-            background: #e9ecef;
-            color: #6c757d;
-        }
-        .slider-card.role-static {
-            opacity: 0.85;
-        }
-        
-        .slider-label {
-            font-weight: 600;
-            font-size: 0.85em;
-            color: #333;
-            margin-bottom: 8px;
-            line-height: 1.3;
-            /* Fixed two-line height so sliders align even with short labels */
-            height: 2.6em;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-        
-        .slider-control {
-            width: 100%;
-            height: 6px;
-            -webkit-appearance: none;
-            appearance: none;
-            background: #e0e0e0;
-            border-radius: 3px;
-            outline: none;
-            flex-shrink: 0;
-        }
-        .slider-control::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            width: 18px;
-            height: 18px;
-            background: var(--model-a-color);
-            border-radius: 50%;
-            cursor: pointer;
-            border: 2px solid white;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
-        }
-        .slider-control::-moz-range-thumb {
-            width: 18px;
-            height: 18px;
-            background: var(--model-a-color);
-            border-radius: 50%;
-            cursor: pointer;
-            border: 2px solid white;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
-        }
-        .toggle-control-stack {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            margin-top: auto;
-        }
-        .toggle-control-stack .toggle-control {
-            width: 100%;
-        }
-        
-        .slider-value {
-            display: block;
-            text-align: center;
-            font-size: 0.75em;
-            color: #666;
-            margin-top: 6px;
-            font-weight: 600;
-            flex-shrink: 0;
-            align-self: stretch;
-        }
-        .slider-local-impact {
-            margin-top: 4px;
-            font-size: 0.68em;
-            color: #6b7280;
-            text-align: center;
-            letter-spacing: 0.01em;
-            text-transform: uppercase;
-        }
-        
-        
-        /* Cluster Profile */
-        .cluster-profile-section {
-            margin-top: 14px;
-            padding-top: 4px;
-        }
-        /* Goal reminder, request in force, control bar (both conditions; app session 2026-11-19) */
-        .goal-reminder { margin: 6px 0 0; font-size: 0.95em; color: #475569; }
-        .text-requests { margin: 4px 0 8px; font-size: 0.9em; color: #334155; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-        .text-requests-label { font-weight: 600; }
-        .text-requests-note { color: #64748b; font-size: 0.9em; }
-        .text-request-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc; }
-        .text-request-remove { border: 0; background: transparent; font-size: 1.1em; line-height: 1; padding: 0 6px; cursor: pointer; color: #475569; }
-        .text-request-remove:hover, .text-request-remove:focus-visible { color: #b91c1c; }
-        .text-steering-example { font-size: 0.85em; color: #64748b; margin-top: 4px; }
-        .control-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
-        body.is-busy .action-buttons .btn, body.is-busy .control-bar .btn, body.is-busy #parse-text-btn { pointer-events: none; opacity: 0.6; }
-        /* Action Buttons */
-        .action-buttons {
-            display: flex;
-            gap: 12px;
-            justify-content: center;
-            margin-top: 20px;
-            margin-bottom: 18px;
-        }
-        .action-buttons .btn {
-            padding: 12px 32px;
-            font-weight: 600;
-            border-radius: 8px;
-        }
-        .readonly-state {
-            pointer-events: none;
-        }
-        .btn-success.readonly-state {
-            opacity: 1;
-        }
-        
-        /* Loading */
-        .loading-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(255,255,255,0.8);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 1000;
-        }
-        .loading-overlay.hidden {
-            display: none;
-        }
-        .approval-card {
-            background: #fff;
-            border: 1px solid #dfe6ee;
-            border-radius: var(--border-radius);
-            box-shadow: var(--card-shadow);
-            padding: 18px 20px;
-            margin-bottom: 20px;
-        }
-        .approval-card.approved {
-            border-color: #198754;
-            background: #f3fbf6;
-        }
-        .approval-card.completed {
-            border-color: #198754;
-            background: #eef8f0;
-        }
-        .approval-title {
-            font-weight: 700;
-            margin-bottom: 6px;
-        }
-        .approval-copy {
-            color: #555;
-            margin-bottom: 12px;
-            font-size: 0.92em;
-        }
-        .mode-hint-box {
-            margin-bottom: 18px;
-            padding: 14px 16px;
-            border-radius: 10px;
-            border: 1px solid #dee2e6;
-            background: #f8f9fa;
-            color: #555;
-            font-size: 0.92em;
-        }
-        
-        /* Finish Section */
-        .finish-section {
-            text-align: center;
-            padding: 24px;
-            background: linear-gradient(135deg, #d4edda 0%, #f8f9fa 100%);
-            border-radius: var(--border-radius);
-            margin-top: 24px;
-        }
-        .finish-section.hidden {
-            display: none;
-        }
-        
-        /* Single-model layout: 2 rows x 10 cards on desktop */
-        .single-model .model-recommendations {
-            max-width: 100%;
-        }
-        .single-model .recommendations-row {
-            justify-content: flex-start;
-        }
-        .single-model .recommendations-scroll {
-            grid-template-columns: repeat(10, minmax(0, 1fr));
-            min-height: auto;
-            padding-bottom: 16px;
-        }
-        .recommendations-section.final-locked .rec-card {
-            opacity: 0.68;
-            filter: grayscale(0.35);
-            pointer-events: none;
-        }
-
-        /* Toast notification */
-        .toast-container {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            z-index: 9999;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-        .toast-msg {
-            background: #333;
-            color: #fff;
-            padding: 10px 20px;
-            border-radius: 8px;
-            font-size: 0.85em;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-            opacity: 0;
-            transform: translateX(40px);
-            animation: toastIn 0.3s ease forwards;
-        }
-        .toast-msg.fade-out {
-            animation: toastOut 0.3s ease forwards;
-        }
-        @keyframes toastIn {
-            to { opacity: 1; transform: translateX(0); }
-        }
-        @keyframes toastOut {
-            to { opacity: 0; transform: translateX(40px); }
-        }
-        /* Movie plot tooltip -- uses fixed positioning so it never clips */
-        .rec-tooltip {
-            display: none;
-            position: fixed;
-            width: 240px;
-            max-height: 200px;
-            overflow-y: auto;
-            background: #222;
-            color: #eee;
-            padding: 10px 12px;
-            border-radius: 8px;
-            font-size: 0.72em;
-            line-height: 1.4;
-            pointer-events: none;
-            z-index: 9999;
-            box-shadow: 0 4px 16px rgba(0,0,0,0.35);
-        }
-        .resolution-overlay {
-            position: fixed;
-            inset: 0;
-            background: rgba(33, 37, 41, 0.72);
-            backdrop-filter: blur(1px);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            z-index: 10000;
-            padding: 20px;
-        }
-        .resolution-overlay.show {
-            display: flex;
-        }
-        .resolution-dialog {
-            background: #fff;
-            border-radius: 12px;
-            border: 1px solid #dee2e6;
-            max-width: 720px;
-            width: 100%;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-            padding: 20px 22px;
-        }
-        .resolution-dialog h3 {
-            margin: 0 0 8px;
-            font-size: 1.1rem;
-            font-weight: 700;
-            color: #343a40;
-        }
-        .resolution-dialog p {
-            margin: 0;
-            color: #4f5965;
-            line-height: 1.55;
-        }
-
-        @media (max-width: 1280px) {
-            .single-model .recommendations-scroll {
-                grid-template-columns: repeat(8, minmax(0, 1fr));
-            }
-        }
-
-        @media (max-width: 1120px) {
-            .single-model .recommendations-scroll {
-                grid-template-columns: repeat(7, minmax(0, 1fr));
-            }
-        }
-
-        @media (max-width: 920px) {
-            .recommendations-scroll,
-            .single-model .recommendations-scroll {
-                grid-template-columns: repeat(5, minmax(0, 1fr));
-            }
-        }
-
-        /* Mobile responsive */
-        @media (max-width: 768px) {
-            .recommendations-row {
-                flex-direction: column;
-            }
-            .recommendations-scroll,
-            .single-model .recommendations-scroll {
-                grid-template-columns: repeat(4, minmax(0, 1fr));
-            }
-            .sliders-grid {
-                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-            }
-            .main-container {
-                zoom: 1;
-            }
-        }
-
-        @media (max-width: 560px) {
-            .recommendations-scroll,
-            .single-model .recommendations-scroll {
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-            }
-        }
-
-        /* Activity History Panel */
-        .activity-history-panel {
-            background: #fff;
-            border: 1px solid #e0e0e0;
-            border-radius: 10px;
-            margin-top: 20px;
-            overflow: hidden;
-        }
-        .activity-header {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 10px 16px;
-            cursor: pointer;
-            user-select: none;
-            background: #f8f9fa;
-            transition: background 0.15s;
-        }
-        .activity-header:hover {
-            background: #e9ecef;
-        }
-        .activity-toggle-icon {
-            font-size: 0.7em;
-            transition: transform 0.2s;
-        }
-        .activity-toggle-icon.open {
-            transform: rotate(90deg);
-        }
-        .activity-label {
-            font-weight: 600;
-            font-size: 0.9em;
-            color: #333;
-        }
-        .activity-body {
-            padding: 12px 16px;
-            border-top: 1px solid #e0e0e0;
-        }
-        .activity-items {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-        .activity-tag {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            padding: 4px 10px;
-            border-radius: 16px;
-            font-size: 0.75em;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.15s;
-            border: 1px solid transparent;
-        }
-        .activity-tag:hover {
-            filter: brightness(0.95);
-            border-color: #999;
-        }
-        .activity-tag.boost {
-            background: #d4edda;
-            color: #155724;
-        }
-        .activity-tag.suppress {
-            background: #f8d7da;
-            color: #721c24;
-        }
-        .activity-tag.liked {
-            background: #e8f5e9;
-            color: #2e7d32;
-        }
-        .activity-tag .activity-tag-close {
-            margin-left: 4px;
-            opacity: 0.6;
-            font-size: 1.1em;
-            line-height: 1;
-        }
-        .activity-tag .activity-tag-close:hover {
-            opacity: 1;
-        }
-
-        /* Iteration-based history timeline */
-        .history-iteration {
-            margin-bottom: 10px;
-        }
-        .history-iteration-header {
-            font-weight: 600;
-            font-size: 0.8em;
-            color: #495057;
-            padding: 4px 8px;
-            background: #e9ecef;
-            border-radius: 6px;
-            margin-bottom: 6px;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            cursor: pointer;
-            user-select: none;
-        }
-        .history-iteration-header:hover {
-            background: #dee2e6;
-        }
-        .history-iteration-body {
-            padding-left: 12px;
-            border-left: 2px solid #dee2e6;
-            margin-left: 6px;
-        }
-        .history-subsection {
-            margin-bottom: 6px;
-        }
-        .history-subsection-label {
-            font-size: 0.7em;
-            font-weight: 600;
-            color: #6c757d;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 3px;
-        }
-        .history-movie-list {
-            display: flex;
-            flex-direction: row;
-            flex-wrap: wrap;
-            gap: 4px;
-        }
-        /* Liked movies in history */
-        .history-movie-tag {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            padding: 4px 10px;
-            border-radius: 16px;
-            font-size: 0.75em;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.15s;
-            border: 1px solid transparent;
-            background: #e8f5e9;
-            color: #2e7d32;
-            margin: 2px;
-        }
-        .history-movie-tag:hover {
-            filter: brightness(0.95);
-            border-color: #999;
-        }
-        .history-movie-tag .history-movie-remove {
-            margin-left: 2px;
-            opacity: 0.6;
-            font-size: 1.1em;
-            cursor: pointer;
-            color: #2e7d32;
-        }
-        .history-movie-tag .history-movie-remove:hover {
-            opacity: 1;
-        }
-
-        /* Slider description snippet */
-        .slider-description-snippet {
-            font-size: 0.65em;
-            color: #888;
-            line-height: 1.3;
-            margin-top: 2px;
-            margin-bottom: 6px;
-            height: 2.6em;
-            overflow: hidden;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-        }
-    </style>
 <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
 </head>
-<body>
+<body class="steer-page">
     <div class="toast-container" id="toast-container"></div>
-    <div class="main-container">
-        <!-- Header -->
-        <div class="page-header">
+    {% set final_list = iteration > max_iterations %}
+    {# the slim top bar (study.css section 11): the approach and its part, the goal, the round and its four marks
+       (three rounds, then the final list). Display only. #}
+    <header class="page-header steer-bar">
+        <div class="who">
+            <h1>{{ title }}</h1>
             {% if is_sequential and (total_phases|default(1)) > 1 %}
             <span class="part-label" id="part-label">Part {{ (current_phase|default(0)) + 1 }} of {{ total_phases }}</span>
             {% endif %}
-            <h1>{{ title }}</h1>
-            <span class="iteration-badge" id="iteration-badge">
-                {% if iteration > max_iterations %}
-                    Final list
-                {% else %}
-                    Round <span id="current-iteration">{{ iteration }}</span> of {{ max_iterations }}
-                {% endif %}
-            </span>
-            {% if block_goal %}
-            <p class="goal-reminder" id="goal-reminder">Your goal: <em>{{ block_goal }}</em></p>
-            {% endif %}
         </div>
-        
-        {# two columns on wide screens: the list left, the two steps right and always in view (study.css section 9) #}
-        <div class="steering-layout{% if not enable_comparison %} is-split{% endif %}">
-        <!-- Recommendations Section -->
-        <div class="recommendations-section">
-            {# What the list on screen follows (display only, filled from the page's own state after each new list; not
-               a control, nothing in it is logged). The no-change note is its own full-width line here, never next to
-               the list (it squeezed the list to nothing when it sat in the list's flex row). #}
-            <div class="list-basis" id="list-basis" style="display:none">
-                <div class="list-basis-body" id="list-basis-body"></div>
+        {% if block_goal %}
+        <p class="goal-reminder" id="goal-reminder">Your goal: <em>{{ block_goal }}</em></p>
+        {% endif %}
+        <div class="rounds">
+            <span class="iteration-badge" id="iteration-badge">{% if final_list %}Final list{% else %}Round <span id="current-iteration">{{ iteration }}</span> of {{ max_iterations }}{% endif %}</span>
+            <span class="round-marks" id="round-marks" aria-hidden="true">{% for k in range(max_iterations + 1) %}<i{% if k < iteration %} class="on"{% endif %}></i>{% endfor %}</span>
+            <span id="round-then"{% if final_list %} style="display:none"{% endif %}>then the final list</span>
+        </div>
+    </header>
+
+    {# one frame in S, T and C: the list left (its step 1 heading stays in view), one panel right that stays in view #}
+    <main class="steer-frame steering-layout{% if not enable_comparison %} is-split{% endif %}">
+        <section class="recommendations-section">
+            {# step 1: the heading, a line under it (how to select in round 1; from round 2 what the list follows, or the
+               no-change note), the count and the confirm button at its right #}
+            <div class="list-head approval-card{% if preferences_approved %} approved{% endif %}{% if not preferences_approved and not final_list %} has-sub{% endif %}" id="approval-card">
+                <div class="list-head-text">
+                    <h2 class="approval-title" id="approval-title">{% if final_list %}<span class="step">Final list:</span>select movies you would consider watching in the near future{% else %}<span class="step">Step 1</span>Select movies you would consider watching in the near future{% endif %}</h2>
+                    <div class="approval-copy" id="approval-copy"{% if preferences_approved or final_list %} style="display:none"{% endif %}>Click a poster to select it, click it again to undo. Then confirm with the button on the right.</div>
+                    {# what the list on screen follows (display only, filled from the page's own state after each new list) #}
+                    <div class="list-basis" id="list-basis" style="display:none">
+                        <div class="list-basis-body" id="list-basis-body"></div>
+                    </div>
+                    {% if not enable_comparison %}
+                    <div class="no-change-note" id="no-change-note" role="status" aria-live="polite" style="display:none"></div>
+                    {% endif %}
+                </div>
+                <div class="confirm approval-row">
+                    <span class="approval-count" id="approval-count"></span>
+                    <button class="btn primary" id="approve-preferences-btn">I'm done with the selection</button>
+                </div>
             </div>
-            {% if not enable_comparison %}
-            <div class="no-change-note" id="no-change-note" role="status" aria-live="polite" style="display:none"></div>
-            {% endif %}
             <div class="recommendations-row {% if not enable_comparison %}single-model{% endif %}">
                 {% if enable_comparison %}
                 {# Side-by-side compares two sides of the same study, not two
@@ -1035,41 +59,22 @@
                    "side B" labels; the approach identity is a researcher-
                    facing concern and is captured by the audit pipeline
                    (SaeApproachRun.approach_name). See design-decisions §22. #}
-                <!-- Side A (Left) -->
                 <div class="model-recommendations" id="model-a-container">
-                    <div class="model-header model-a">
-                        <span class="badge bg-primary">A</span>
-                        Recommendations side A
-                    </div>
+                    <div class="model-header model-a">Recommendations side A</div>
                     <div class="recommendations-scroll" id="recs-model-a">
-                        <div class="empty-recs">
-                            <p>Adjust the features below and click <strong>"Get Recommendations"</strong></p>
-                        </div>
+                        <div class="empty-recs"><p>Adjust the features and click <strong>"Get Recommendations"</strong></p></div>
                     </div>
                 </div>
-                
-                <!-- Side B (Right) -->
                 <div class="model-recommendations" id="model-b-container">
-                    <div class="model-header model-b">
-                        <span class="badge bg-success">B</span>
-                        Recommendations side B
-                    </div>
+                    <div class="model-header model-b">Recommendations side B</div>
                     <div class="recommendations-scroll" id="recs-model-b">
-                        <div class="empty-recs">
-                            <p>Adjust the features below and click <strong>"Get Recommendations"</strong></p>
-                        </div>
+                        <div class="empty-recs"><p>Adjust the features and click <strong>"Get Recommendations"</strong></p></div>
                     </div>
                 </div>
                 {% else %}
-                <!-- Single Model -->
                 <div class="model-recommendations">
-                    <div class="model-header model-a">
-                        Recommendations
-                    </div>
                     <div class="recommendations-scroll" id="recs-single">
-                        <div class="empty-recs">
-                            <p>Adjust the features below and click <strong>"Get Recommendations"</strong></p>
-                        </div>
+                        <div class="empty-recs"><p>Adjust the features and click <strong>"Get Recommendations"</strong></p></div>
                     </div>
                 </div>
                 {% endif %}
@@ -1089,64 +94,14 @@
                 </div>
             </div>
             {% endif %}
-        </div>
+        </section>
 
-        {% set final_list = iteration > max_iterations %}
         <aside class="control-column{% if final_list %} is-final{% endif %}" aria-label="Your steps in this round">
-        <div class="approval-card {% if preferences_approved %}approved{% endif %}" id="approval-card">
-            {# the same words in every condition; the final list says it is the last selection (JS showFinalListCopy) #}
-            <div class="approval-title" id="approval-title">{% if final_list %}Final list: select movies you would consider watching in the near future.{% else %}Step 1: Select movies you would consider watching in the near future.{% endif %}</div>
-            <div class="approval-copy" id="approval-copy">{% if final_list %}This is the last selection in this part. Click a poster to select it, then confirm below.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button below.{% endif %}</div>
-            <div class="d-flex gap-2 align-items-center flex-wrap approval-row">
-                <button class="btn btn-outline-primary" id="approve-preferences-btn">I'm done with the selection</button>
-                {# once confirmed, step 1 is one line: the button's own "Selection confirmed" and this count #}
-                <span class="approval-count" id="approval-count"></span>
-            </div>
-        </div>
-        
-        <!-- Steering Panel -->
-        <div class="steering-panel {% if not preferences_approved or iteration_locked_final %}locked{% endif %}" id="steering-panel">
-            <div class="steering-lock-overlay">
-                <div class="steering-lock-message" id="steering-lock-message">
-                    {% if is_sequential %}
-                    <div id="phase-complete-content">
-                        <h4>Approach complete</h4>
-                        {% if has_phase_questionnaire_for_current_phase %}
-                        <p>You have completed all rounds of this approach. A short questionnaire follows.</p>
-                        {% else %}
-                        <p>You have completed all rounds of this approach. Ready for the next one?</p>
-                        {% endif %}
-                        <a href="{{ url_for('sae_steering.next_phase') }}" class="btn lock-msg-btn">
-                            {% if has_phase_questionnaire_for_current_phase %}
-                            Continue to the questionnaire &rarr;
-                            {% elif next_phase_name %}
-                            Continue to {{ next_phase_name }} &rarr;
-                            {% else %}
-                            Continue to Next Approach &rarr;
-                            {% endif %}
-                        </a>
-                    </div>
-                    <div id="study-complete-content" style="display:none;">
-                        <h4>All Approaches Complete!</h4>
-                        <p>You have completed all approaches. A short questionnaire follows before we finish.</p>
-                        <a href="{{ url_for('sae_steering.next_phase') }}" class="btn lock-msg-btn">
-                            Continue &rarr;
-                        </a>
-                    </div>
-                    {% else %}
-                    <div id="study-complete-content">
-                        <h4>Study Complete!</h4>
-                        <p>You have completed all rounds. A short questionnaire follows.</p>
-                        <a href="{{ url_for('sae_steering.next_phase') }}" class="btn lock-msg-btn">
-                            Continue &rarr;
-                        </a>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
-            <div class="steering-header">
-                <h3>Step 2: Steer Your Recommendations</h3>
-            </div>
+        <!-- Step 2: the same panel in every condition; only the control in its body differs -->
+        <div class="control steering-panel {% if not preferences_approved or iteration_locked_final %}locked{% endif %}" id="steering-panel">
+            <div class="steering-lock-overlay"></div>
+            <div class="control-head steering-header">
+                <h3><span class="step">Step 2</span>Steer your recommendations</h3>
             {% if steering_mode == 'none' %}
             <p class="steering-instructions">
                 This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.
@@ -1171,42 +126,41 @@
                 Move a concept to the right for more of it, to the left for less. Double-click it to reset.
             </p>
             {% endif %}
+            </div>
             <div class="steering-lock-target" id="steering-lock-target">
             <!-- Text Steering -->
             {% if 'text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both' %}
             <div class="text-steering">
-                <div class="text-steering-label">Describe what you want</div>
                 <div class="text-requests" id="text-requests" aria-live="polite"
                      {% if not previous_text_query %}style="display:none"{% endif %}>
                     <span class="text-requests-label">Your request in force:</span>
                     <span id="text-requests-list">{% if previous_text_query %}<span class="text-request-chip">“{{ previous_text_query }}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>{% endif %}</span>
                     <span class="text-requests-note">A new request replaces it.</span>
                 </div>
+                <label class="text-steering-label" for="text-input">Describe what you want</label>
                 <textarea id="text-input" rows="2"
                           maxlength="{{ text_steering_max_chars|default(200) }}"
                           placeholder="Type what you want more or less of"></textarea>
                 <div class="text-steering-hint">
                     Not sure what to write? Start from your goal, or say what you want more or less of.
+                    {# study option text_examples (default on; the three-way study turns the examples off: author 2026-11-28, Q2) #}
+                    <span class="text-steering-example" id="text-steering-example">{% if text_examples is not defined or text_examples %}Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. {% endif %}Press Enter to apply.</span>
                     <span id="text-input-counter" class="text-muted">(0 / {{ text_steering_max_chars|default(200) }})</span>
                 </div>
-                {# study option text_examples (default on; the three-way study turns the examples off: author 2026-11-28, Q2) #}
-                <div class="text-steering-example" id="text-steering-example">{% if text_examples is not defined or text_examples %}Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. {% endif %}Press Enter to apply.</div>
                 {% if text_suggestions_enabled %}
                 <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
                 {% endif %}
-                <button class="btn btn-outline-primary mt-2" id="parse-text-btn">
-                    Apply Text Preferences
-                </button>
+                <button class="btn" id="parse-text-btn">Apply Text Preferences</button>
+                <div id="text-steering-no-match" class="alert alert-warning" style="display:none"></div>
                 <div id="detected-tags-container" class="detected-tags"></div>
-                <div id="text-steering-no-match" class="alert alert-warning mt-2" style="display:none; padding:6px 10px; font-size:0.85em;"></div>
             </div>
             {% endif %}
 
             <!-- Condition C: the marks on the movie cards are the control; the bars show what they change (read-only) -->
             {% if steering_mode == 'examples' %}
             <div class="example-steering" id="example-steering">
-                <div class="text-steering-label">What your marks change</div>
                 <div class="text-steering-hint" id="example-marks-count">No marks in this round yet.</div>
+                <div class="text-steering-label">What your marks change</div>
                 <div id="example-bars" class="detected-tags" aria-live="polite"></div>
             </div>
             {% endif %}
@@ -1222,10 +176,10 @@
                 {% if not read_only_sliders %}
                 <div class="feature-search-container">
                     <div class="feature-search-row">
-                        <input type="text" id="feature-search-input" class="form-control form-control-sm"
+                        <input type="text" id="feature-search-input" class="form-control"
                                placeholder="Search concepts, e.g. war"
                                onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('feature-search-btn').click();}">
-                        <button type="button" id="feature-search-btn" class="btn btn-sm btn-outline-primary">Search</button>
+                        <button type="button" id="feature-search-btn" class="btn small">Search</button>
                     </div>
                     <div class="feature-search-status" id="feature-search-status" aria-live="polite"></div>
                     <div id="feature-search-results" class="sliders-grid"></div>
@@ -1238,13 +192,13 @@
                         <div class="slider-description-snippet">{{ feature.description }}</div>
                         {% if steering_mode == 'toggles' %}
                         <div class="toggle-control-stack">
-                            <button type="button" class="btn btn-sm btn-outline-success toggle-control"
+                            <button type="button" class="btn small toggle-control"
                                 id="toggle-boost-{{ feature.id }}"
                                 data-feature-id="{{ feature.id }}"
                                 data-toggle-direction="boost">
                                 Boost
                             </button>
-                            <button type="button" class="btn btn-sm btn-outline-danger toggle-control"
+                            <button type="button" class="btn small toggle-control"
                                 id="toggle-suppress-{{ feature.id }}"
                                 data-feature-id="{{ feature.id }}"
                                 data-toggle-direction="suppress">
@@ -1266,7 +220,7 @@
                         >
                         {% endif %}
                         {% if steering_mode != 'toggles' %}
-                        <div class="slider-value" id="slider-value-{{ feature.id }}">0</div>
+                        <div class="slider-value" id="slider-value-{{ feature.id }}">0.00</div>
                         {% endif %}
                         <div class="slider-local-impact" id="slider-impact-{{ feature.id }}"></div>
                     </div>
@@ -1276,37 +230,76 @@
             {% endif %}
             </div>
 
-            {# the footer: pinned under the control in every condition (inside the panel, so the lock covers it) #}
+            {# the footer: under the control in every condition (inside the panel, so the lock covers it) #}
             <div class="control-footer" id="control-footer">
                 <div class="control-state" id="control-state" role="status" aria-live="polite"></div>
                 <!-- Undo and reset: the same bar in every condition; only the control above differs -->
                 {% if steering_mode != 'none' %}
                 <div class="control-bar" id="control-bar">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" id="undo-btn" disabled>Undo last change</button>
+                    <button type="button" class="btn quiet small" id="undo-btn" disabled>Undo last change</button>
                     {% if 'reset' in enabled_modalities %}
-                    <button type="button" class="btn btn-sm btn-outline-secondary" id="reset-all-btn" disabled>Reset all controls</button>
+                    <button type="button" class="btn quiet small" id="reset-all-btn" disabled>Reset all controls</button>
                     {% endif %}
                 </div>
                 {% endif %}
 
-                <!-- Action Buttons -->
                 <div class="action-buttons">
-                    <button class="btn btn-primary btn-lg" id="apply-btn">
-                        Get Recommendations
-                    </button>
+                    <button class="btn primary big" id="apply-btn">Get Recommendations</button>
                 </div>
             </div>
         </div>
-        </aside>
+
+        {# the final list: step 2 gives way to this note (the same words in every condition) #}
+        <div class="control final-note" id="final-note">
+            <div class="control-head">
+                <h3>This is the last selection in this part.</h3>
+                <p>Click a poster to select it, then confirm with the button above the list.</p>
+            </div>
         </div>
-    </div>
-    
+
+        {# after the last selection: the one way on #}
+        <div class="control steering-lock-message" id="steering-lock-message">
+            {% if is_sequential %}
+            <div class="control-head" id="phase-complete-content">
+                <h3>Approach complete</h3>
+                {% if has_phase_questionnaire_for_current_phase %}
+                <p>You have completed all rounds of this approach. A short questionnaire follows.</p>
+                {% else %}
+                <p>You have completed all rounds of this approach. Ready for the next one?</p>
+                {% endif %}
+                <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
+                    {% if has_phase_questionnaire_for_current_phase %}
+                    Continue to the questionnaire &rarr;
+                    {% elif next_phase_name %}
+                    Continue to {{ next_phase_name }} &rarr;
+                    {% else %}
+                    Continue to Next Approach &rarr;
+                    {% endif %}
+                </a>
+            </div>
+            <div class="control-head" id="study-complete-content" style="display:none;">
+                <h3>All Approaches Complete!</h3>
+                <p>You have completed all approaches. A short questionnaire follows before we finish.</p>
+                <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
+                    Continue &rarr;
+                </a>
+            </div>
+            {% else %}
+            <div class="control-head" id="study-complete-content">
+                <h3>Study Complete!</h3>
+                <p>You have completed all rounds. A short questionnaire follows.</p>
+                <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
+                    Continue &rarr;
+                </a>
+            </div>
+            {% endif %}
+        </div>
+        </aside>
+    </main>
+
     <!-- Loading Overlay -->
     <div class="loading-overlay hidden" id="loading-overlay">
-        <div class="text-center">
-            <div class="spinner-border text-primary mb-3" role="status" style="width: 3rem; height: 3rem;"></div>
-            <div>Generating recommendations...</div>
-        </div>
+        <div class="loading-box" role="status"><span class="spinner" aria-hidden="true"></span>Generating recommendations...</div>
     </div>
 
     <div id="resolutionOverlay" class="resolution-overlay" aria-hidden="true">
@@ -1455,13 +448,32 @@
             recSection.classList.toggle('final-locked', isStudyLocked);
         }
 
-        // The fourth list: only the selection is left (step 2 is hidden; the same words in every condition).
+        // The fourth list: only the selection is left (step 2 gives way to the final note; the same words in every
+        // condition).
         function showFinalListCopy() {
             const title = document.getElementById('approval-title');
-            const copy = document.getElementById('approval-copy');
-            if (title) title.textContent = 'Final list: select movies you would consider watching in the near future.';
-            if (copy) copy.textContent = 'This is the last selection in this part. Click a poster to select it, then confirm below.';
+            if (title) title.innerHTML = '<span class="step">Final list:</span>select movies you would consider watching in the near future';
             document.querySelector('.control-column')?.classList.add('is-final');
+        }
+
+        // The line under step 1's heading: how to select (round 1, before confirming), or what the list follows / the
+        // no-change note (from round 2), never two lines. Display only.
+        function refreshSubLine() {
+            const copy = document.getElementById('approval-copy');
+            if (!copy) return;
+            const shown = id => { const el = document.getElementById(id); return !!el && el.style.display !== 'none'; };
+            const final = !!document.querySelector('.control-column.is-final');
+            copy.style.display = (preferencesApproved || isStudyLocked || final || shown('list-basis') || shown('no-change-note'))
+                ? 'none' : '';
+            document.getElementById('approval-card')?.classList.toggle('has-sub',
+                shown('approval-copy') || shown('list-basis') || shown('no-change-note'));
+        }
+
+        // The top bar's four marks: one per round, the fourth for the final list (display only).
+        function renderRoundMarks(iteration, maxIter) {
+            document.querySelectorAll('#round-marks i').forEach((mark, k) => mark.classList.toggle('on', k < iteration));
+            const then = document.getElementById('round-then');
+            if (then) then.style.display = iteration > maxIter ? 'none' : '';
         }
 
         // ---- the footer's state line (display only; the same words in every condition) ----
@@ -1519,20 +531,20 @@
         // One line in every condition, no bars (the bars live in the panel): S the moved concepts, T the request in
         // force, C the marks of this part. ``data`` is the server's answer (unused: the line comes from page state).
         function listBasisHtml(data) {
-            const glyph = v => (v > 0 ? '▲' : '▼');
+            const tri = v => `<i class="tri ${v > 0 ? 'up' : 'down'}"></i>`;
             let what = '';
             if (CONFIG.exampleMode) {
                 const total = blockMarks.more + blockMarks.less;
                 what = total
-                    ? `your marks in this part: <span class="basis-chip more">▲ ${blockMarks.more} more like this</span>`
-                      + `<span class="basis-chip less">▼ ${blockMarks.less} less like this</span>`
+                    ? `your marks in this part: <span class="basis-chip more">${tri(1)}${blockMarks.more} more like this</span>`
+                      + `<span class="basis-chip less">${tri(-1)}${blockMarks.less} less like this</span>`
                     : 'no marks (all were reset)';
             } else if (document.getElementById('text-input')) {
                 what = requestInForce ? `your request <q class="basis-request">${escapeText(requestInForce)}</q>` : 'no request';
             } else {
                 const moved = Object.entries(sentAdjustments).filter(([, v]) => Math.abs(Number(v)) > 0.001);
                 what = moved.length
-                    ? moved.map(([fid, v]) => `<span class="basis-chip ${v > 0 ? 'more' : 'less'}">${glyph(v)} `
+                    ? moved.map(([fid, v]) => `<span class="basis-chip ${v > 0 ? 'more' : 'less'}">${tri(v)}`
                         + `${escapeText(featureLabelMap[fid] || fid)}</span>`).join('')
                     : 'no concept moved (all at 0)';
             }
@@ -1558,16 +570,21 @@
             const applyBtn = document.getElementById('apply-btn');
             if (isStudyLocked || isFinalIterationPending) showFinalListCopy();
             renderApprovalCount();
+            refreshSubLine();
+            // the confirm button is the primary action until the selection is confirmed; then it reads
+            // "Selection confirmed" (its text, which the event log records, is as before)
+            const confirmed = (done, text) => {
+                if (!approvalBtn) return;
+                approvalBtn.classList.toggle('primary', !done);
+                approvalBtn.classList.toggle('readonly-state', done);
+                approvalBtn.textContent = text;
+            };
 
             if (isStudyLocked) {
                 if (approvalCard) {
                     approvalCard.classList.add('approved', 'completed', 'fully-locked');
                 }
-                if (approvalBtn) {
-                    approvalBtn.classList.remove('btn-outline-primary');
-                    approvalBtn.classList.add('btn-success', 'readonly-state');
-                    approvalBtn.textContent = 'Selection confirmed';
-                }
+                confirmed(true, 'Selection confirmed');
                 if (applyBtn) applyBtn.disabled = true;
                 setSteeringLocked(true);
                 updateFinalLockMessage();
@@ -1579,16 +596,7 @@
                     approvalCard.classList.remove('approved', 'completed', 'fully-locked');
                     approvalCard.classList.toggle('approved', preferencesApproved);
                 }
-                if (approvalBtn) {
-                    approvalBtn.classList.remove('btn-outline-primary', 'btn-success', 'readonly-state');
-                    if (preferencesApproved) {
-                        approvalBtn.classList.add('btn-success', 'readonly-state');
-                        approvalBtn.textContent = 'Selection confirmed';
-                    } else {
-                        approvalBtn.classList.add('btn-outline-primary');
-                        approvalBtn.textContent = 'Confirm final selection';
-                    }
-                }
+                confirmed(preferencesApproved, preferencesApproved ? 'Selection confirmed' : 'Confirm final selection');
                 if (applyBtn) applyBtn.disabled = true;
                 setSteeringLocked(true);
                 updateFinalLockMessage();
@@ -1601,12 +609,7 @@
                 approvalCard.classList.toggle('approved', preferencesApproved);
                 approvalCard.classList.toggle('completed', false);
             }
-            if (approvalBtn) {
-                approvalBtn.classList.remove('btn-outline-primary', 'btn-success');
-                approvalBtn.classList.add(preferencesApproved ? 'btn-success' : 'btn-outline-primary');
-                approvalBtn.classList.toggle('readonly-state', preferencesApproved);
-                approvalBtn.textContent = preferencesApproved ? 'Selection confirmed' : "I'm done with the selection";
-            }
+            confirmed(preferencesApproved, preferencesApproved ? 'Selection confirmed' : "I'm done with the selection");
             if (applyBtn) applyBtn.disabled = !preferencesApproved;
             setSteeringLocked(locked);
             updateFinalLockMessage();
@@ -1759,11 +762,11 @@
             return (snapAdjustmentValue(value) * SLIDER_SCALE) + SLIDER_CENTER;
         }
 
-        // The direction of a moved slider (nothing at 0; the value beside the slider says how far).
+        // The direction of a moved slider (nothing at 0; the value beside it says how far; study.css draws the triangle).
         function localImpactLabel(value) {
             const numeric = Number(value) || 0;
             if (Math.abs(numeric) < 1e-6) return '';
-            return numeric > 0 ? '▲ More' : '▼ Less';
+            return numeric > 0 ? 'more' : 'less';
         }
 
         function setLocalImpactLabel(featureId, value) {
@@ -1928,11 +931,11 @@
                             ${atoms.map(a => {
                                 const pct = Math.round(50 * Math.abs(Number(a.coef)) / maxCoef);
                                 const neg = Number(a.coef) < 0;
-                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}">${neg ? '▼' : '▲'}<span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${escapeText(a.label)}</span>
+                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}"><i class="tri ${neg ? 'down' : 'up'}"></i><span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${escapeText(a.label)}</span>
                                     <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
                                         style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
                             }).join('')}
-                            <div class="text-bridge-legend">▲ more of it · ▼ less of it · a longer bar acts more</div>
+                            <div class="text-bridge-legend"><span><i class="tri up"></i>more of it</span><span><i class="tri down"></i>less of it</span><span>a longer bar acts more</span></div>
                         </div>`;
         }
 
@@ -2449,6 +1452,7 @@
                         } else {
                             badge.innerHTML = 'Round <span id="current-iteration">' + currentIteration + '</span> of ' + maxIter;
                         }
+                        renderRoundMarks(currentIteration, maxIter);
                     }
 
                     if (data.is_final_iteration) {
@@ -2580,9 +1584,9 @@
 
                 let posterContent;
                 if (rec.url && rec.url !== 'None' && rec.url !== null && rec.url !== '') {
-                    posterContent = `<img src="${rec.url}" alt="${escapeText(naturalTitle(rec.title || ''))}" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.parentElement.innerHTML='<span style=\\'font-size:3em\\'>&#127916;</span>';" />`;
+                    posterContent = `<img src="${rec.url}" alt="${escapeText(naturalTitle(rec.title || ''))}" onerror="this.style.display='none';" />`;
                 } else {
-                    posterContent = `<span style="font-size:3em;">&#127916;</span>`;
+                    posterContent = '';
                 }
 
                 const safeOverview = (rec.overview || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -2607,7 +1611,7 @@
                         onclick="toggleLikeFromCard(this)"
                         onkeydown="onRecommendationKeydown(event, this)">
                         ${isSelected ? '<div class="rec-selected-badge">Selected</div>' : ''}
-                        <div class="rec-poster">${posterContent}</div>
+                        <div class="rec-poster" data-overview="${safeOverview}">${posterContent}</div>
                         <div class="rec-hover-info">
                             <div class="rec-title" title="${shownTitle}">${shownTitle}</div>
                             <div class="rec-genres">${renderGenrePills(rec.metadata || '')}</div>
@@ -2621,13 +1625,13 @@
             clampPlots(container);
         }
 
-        // The plot shown over a poster on hover ends with "…" where it is cut: as many lines as the poster holds
-        // (study.css clamps the overlay to --plot-lines). Display only.
+        // The plot shown over a poster on hover and on keyboard focus ends with "…" where it is cut: as many lines as
+        // the poster holds under the genres line (study.css clamps the overlay to --plot-lines). Display only.
         function clampPlots(root) {
             (root || document).querySelectorAll('.rec-card[data-overview]').forEach(card => {
                 const poster = card.querySelector('.rec-poster');
                 if (poster && poster.clientHeight) {
-                    card.style.setProperty('--plot-lines', String(Math.max(2, Math.floor((poster.clientHeight - 30) / 18))));
+                    card.style.setProperty('--plot-lines', String(Math.max(2, Math.floor((poster.clientHeight - 36) / 17.4))));
                 }
             });
         }
@@ -2764,6 +1768,8 @@
             const clamped = snapAdjustmentValue(value);
             const display = document.getElementById(`slider-value-${neuronId}`);
             if (slider) slider.value = sliderRawFromAdjustment(clamped);
+            // the track's fill runs from 0 to the thumb (study.css reads --v; display only)
+            if (slider) slider.style.setProperty('--v', String(clamped));
             if (display) display.textContent = formatAdjustmentValue(clamped);
             setLocalImpactLabel(neuronId, clamped);
             applyToggleState(neuronId, clamped);
@@ -2776,7 +1782,10 @@
             const searchSlider = document.getElementById(`search-slider-${neuronId}`);
             const searchValue = document.getElementById(`search-slider-value-${neuronId}`);
             const searchCard = document.getElementById(`search-slider-card-${neuronId}`);
-            if (searchSlider) searchSlider.value = sliderRawFromAdjustment(clamped);
+            if (searchSlider) {
+                searchSlider.value = sliderRawFromAdjustment(clamped);
+                searchSlider.style.setProperty('--v', String(clamped));
+            }
             if (searchValue) searchValue.textContent = formatAdjustmentValue(clamped);
             applyToggleState(`search-${neuronId}`, clamped);
             if (searchCard) {
@@ -3239,8 +2248,8 @@
             if (searchResultsData.length > 8) {
                 const buttonLabel = searchShowAll ? 'Show less' : `Show more (${searchResultsData.length - 8} more)`;
                 resultsContainer.insertAdjacentHTML('beforeend', `
-                    <div style="grid-column:1 / -1; text-align:center; margin-top:4px;">
-                        <button class="btn btn-sm btn-link text-muted" id="search-show-more-btn">${buttonLabel}</button>
+                    <div class="search-show-more">
+                        <button class="btn quiet small" id="search-show-more-btn">${buttonLabel}</button>
                     </div>
                 `);
                 document.getElementById('search-show-more-btn')?.addEventListener('click', () => {
