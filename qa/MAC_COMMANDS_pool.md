@@ -1,5 +1,8 @@
 # Slider pool "not_mixed" (S offers only the 224 clear sliders): commands for the author's Mac (2026-11-28)
 
+> Superseded on 2026-11-28 by `qa/MAC_COMMANDS_ui.md`, which includes these checks on the branch with the UI fix.
+> The search counts in section 4 keep their numbers under the new word-start rule (heist 3, noir 2, horror 11); the status now reads "N concepts found".
+
 Branch `study-2026`, run from `SAE4EasyStudy/`. Logs go to `qa/*.log` (gitignored, readable from the container),
 the simulations to `qa/sim/` and `qa/sim3/` (gitignored), screenshots to `qa/screenshots/`. Nothing here touches a
 study database. Send me the logs and the screenshot folder.
