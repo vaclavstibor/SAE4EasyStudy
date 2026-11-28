@@ -28,14 +28,15 @@
         {# every download in one row; the anonymised export is the one the analysis reads, so it is the primary #}
         <div class="downloads" id="downloads">
             <span class="lbl">Downloads</span>
-            <a href="{{ url_for('eventlog.admin_export', guid=guid) }}" class="btn small primary" title="Versioned ZIP: event log + derived tables, participant ids replaced by random codes, free text withheld.">Export anonymised (ZIP)</a>
+            <a href="{{ url_for('eventlog.admin_export', guid=guid) }}" class="btn small primary" title="What the analysis reads: a versioned ZIP of the event log, the participants and the derived tables; participant ids replaced by random codes, free text withheld.">Export anonymised (ZIP)</a>
             <div class="group">
-                <a href="{{ export_csv_url }}" class="btn" title="ZIP of one CSV per typed audit table.">Download CSV bundle (ZIP)</a>
-                <button id="export-btn" class="btn" title="Aggregated analytics payload exactly as the page consumes it.">Download analytics (JSON)</button>
-                <a href="{{ export_raw_url }}" class="btn" title="Per-participant typed event log.">Download raw events (JSON)</a>
-                <a href="{{ url_for('eventlog.admin_export', guid=guid, raw=1) }}" class="btn" title="Administrators only. Contains participant identifiers: keep outside git.">Export raw (admin)</a>
+                <a href="{{ export_csv_url }}" class="btn" title="ZIP of one CSV per typed audit table, with the participation ids of this database (not anonymised).">Download CSV bundle (ZIP)</a>
+                <button id="export-btn" class="btn" title="The figures this page shows, as JSON (the page's own data).">Download analytics (JSON)</button>
+                <a href="{{ export_raw_url }}" class="btn" title="Every typed audit row per participant, with identifiers (uuid, e-mail, Prolific IDs) and free text: keep outside git.">Download raw events (JSON)</a>
+                <a href="{{ url_for('eventlog.admin_export', guid=guid, raw=1) }}" class="btn" title="Administrators only: the files of the anonymised export with the identifiers (participation id, uuid, e-mail, Prolific IDs, extra data) and the free text kept: keep outside git.">Export raw with identifiers (admin)</a>
             </div>
         </div>
+        <p class="subtitle" id="downloads-note">Every download leaves out the test and withdrawn participations (the anonymised and the admin export count them in manifest.json under left_out); their rows stay in the database and come back if the mark is cleared.</p>
 
         <div class="stats-row">
             <div class="stat-item"><div class="stat-value" id="stat-total">-</div><div class="stat-label">Joined</div></div>
@@ -79,7 +80,7 @@
                 <thead><tr><th>Participation</th><th>Channel</th><th>Order</th><th>Joined (UTC)</th><th>Minutes</th><th>Status</th><th>Last event</th><th></th></tr></thead>
                 <tbody id="incomplete-tbody"></tbody>
             </table>
-            <p class="subtitle" style="margin-top:8px;">Test and withdrawn participations are left out of every count and export.</p>
+            <p class="subtitle" style="margin-top:8px;">Test and withdrawn participations are left out of every count on this page and of every download above.</p>
             <div class="flag-row">
                 <label class="lbl" for="flag-pid">Participation id</label>
                 <input id="flag-pid" class="input" type="number" min="1">

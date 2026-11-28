@@ -54,8 +54,10 @@ register(
     [
         F("approach_name", "str", required=False),
         F("iterations_used", "int", required=False),
-        F("final_liked_count", "int", required=False),
-        F("final_liked_movie_ids", "list", required=False),
+        F("final_liked_count", "int", required=False,
+          doc="Movies selected in the block as confirmed at its last confirmation, the final list's included (the "
+          "set of the block's last preferences-approved; before 2026-11-28 the final list's selections were missing)."),
+        F("final_liked_movie_ids", "list", required=False, doc="Those movies (ids, sorted)."),
         F("total_slider_changes", "int", required=False),
     ],
     description="The participant finished an approach (summary of the run).",

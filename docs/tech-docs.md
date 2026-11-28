@@ -746,7 +746,7 @@ Column headers in each CSV are emitted directly from the typed ORM models (Secti
 
 ### 8.5 Raw event export
 
-`GET /sae_steering/export-raw/<guid>` (login required) returns per-participant JSON event logs. Mouse-movement noise is filtered. Use this for payment reconciliation and manual journey reconstruction. The CSV bundle is preferable for statistics.
+`GET /sae_steering/export-raw/<guid>` (login required) returns per-participant JSON event logs. Mouse-movement noise is filtered. Use this for payment reconciliation and manual journey reconstruction. The CSV bundle is preferable for statistics. It holds participant identifiers (uuid, e-mail, Prolific IDs): keep it outside git. Like every export, it and the CSV bundle leave out test and withdrawn participations (since 2026-11-28; before, both held them).
 
 ---
 

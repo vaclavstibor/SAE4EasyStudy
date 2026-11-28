@@ -469,6 +469,21 @@ def approve_preferences():
     conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
     active_model = get_active_model_config(conf)
     is_final_confirmation = bool(session.get("iteration_locked_final", False))
+    # The block's selection as confirmed now (the page sends every movie selected in the block): the block's summary
+    # (approach-complete: final_liked_count, final_liked_movie_ids) reports the LAST confirmation, the final list's
+    # included. Before 2026-11-28 only Get Recommendations stored it, so the final list's selections were missing.
+    from ...service.participation import get_effective_models
+
+    confirmed = set()
+    for movie in data.get("liked_movies", []) or []:
+        try:
+            confirmed.add(int(movie))
+        except (TypeError, ValueError):
+            continue
+    sequential = conf.get("comparison_mode") == "sequential" and len(get_effective_models(conf)) >= 2
+    set_approach_movie_set(
+        "persistent_liked_by_phase", int(session.get("current_phase", 0) or 0) if sequential else 0, confirmed
+    )
     participation_id = session.get("participation_id")
     if participation_id:
         audit.record_event(

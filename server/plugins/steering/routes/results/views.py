@@ -34,6 +34,7 @@ from ...constants import PLUGIN_NAME
 from ...paths import get_cache_path
 from ...plugin import bp
 from ...results.analytics import build_prolific_block, build_results_payload, safe_parse_json
+from ...service.study_monitor import excluded_ids
 
 
 @bp.route("/results")
@@ -66,11 +67,14 @@ def export_raw_data(guid):
     if not user_study:
         return jsonify({"error": "Study not found"}), 404
     study_config = safe_parse_json(user_study.settings)
-    all_participations = (
-        Participation.query.filter(Participation.user_study_id == user_study.id)
+    # test and withdrawn participations are left out, as in every export (service/study_monitor.py excluded_ids)
+    flagged = set(excluded_ids(user_study.id))
+    all_participations = [
+        p for p in Participation.query.filter(Participation.user_study_id == user_study.id)
         .order_by(Participation.time_joined.asc())
         .all()
-    )
+        if p.id not in flagged
+    ]
 
     participants_data = []
     for participant in all_participations:
@@ -421,11 +425,14 @@ def export_raw_data(guid):
 
 
 def _participation_ids_for_study(user_study_id: int) -> list[int]:
+    """The study's participations without the test and withdrawn ones (left out of every export)."""
+    flagged = set(excluded_ids(user_study_id))
     return [
         pid
         for (pid,) in Participation.query.with_entities(Participation.id)
         .filter(Participation.user_study_id == user_study_id)
         .all()
+        if pid not in flagged
     ]
 
 
@@ -958,11 +965,13 @@ def export_csv_data(guid):
     if not user_study:
         return jsonify({"error": "Study not found"}), 404
     participation_ids = _participation_ids_for_study(user_study.id)
+    kept = set(participation_ids)
     study_run_ids = [
         sid
-        for (sid,) in SaeStudyRun.query.with_entities(SaeStudyRun.id)
+        for (sid, pid) in SaeStudyRun.query.with_entities(SaeStudyRun.id, SaeStudyRun.participation_id)
         .filter(SaeStudyRun.user_study_id == user_study.id)
         .all()
+        if pid in kept
     ]
     files = _csv_response(study_run_ids, participation_ids)
     zip_buffer = io.BytesIO()

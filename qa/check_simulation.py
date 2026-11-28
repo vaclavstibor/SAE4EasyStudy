@@ -14,7 +14,9 @@ Criteria:
     for F1-F4 the exact number choosing S among the completers (two approaches; three approaches: the three-way
     loader, study/analysis/threeway.py, and the exact pairwise counts on every criterion);
  7. every Prolific finisher was redirected with the study's completion code; every direct finisher saw their code;
- 8. (three approaches) every completer's rankings are in the export, mapped back to s, t, c exactly as generated.
+ 8. (three approaches) every completer's rankings are in the export, mapped back to s, t, c exactly as generated;
+ 9. every block's summary reports the selection confirmed last (the final list's included; every fourth participant
+    selects only on the final lists), and the order stored at the start is the participant's order (2026-11-28).
 Criterion 5 also checks the no-steering rule (a round without change: the list says so), the R11 field
 (replaced_share against list_without_step), condition C's events and the slider pool (5h: every slider shown and
 every slider moved is in the study's pool when the config sets slider_pool = "not_mixed"; every session records
@@ -79,6 +81,62 @@ def check_ranks_in_export(people, files, id_map, model_ids):
     check("8 every completer's rankings are in the export, mapped back to the conditions (ranks and pairwise)",
           not bad and len(finals) == len(finishers), "%d payloads for %d completers; wrong: %s" % (
               len(finals), len(finishers), bad[:5]))
+
+
+def check_block_summaries_and_order(people, files, id_map, model_ids, iterations):
+    """9a: every finished block's summary (approach-complete: final_liked_count, final_liked_movie_ids) is the selection
+    confirmed last in the block, the final list's included, and what the participant selected (every-list: one per list,
+    rounds + 1; final-only: 1). 9b: the order stored at the start (study-started, sae_study_run) is the participant's
+    order: the order assigned (approach-order-assigned, the generator) and the order of the blocks run (2026-11-28)."""
+    events = rows(files["events.csv"])
+    by_code = {}
+    for e in events:
+        by_code.setdefault(e["participant_code"], []).append(e)
+    runs = {r["participation_id"]: r for r in rows(files["sae_study_run.csv"])}
+    by_pid = {r["prolific_pid"]: r["participant_code"] for r in id_map if r["prolific_pid"]}
+    by_direct = {r["direct_code"]: r["participant_code"] for r in id_map if r["direct_code"]}
+    bad_sel, bad_order, n_blocks, n_final_only, n_checked = [], [], 0, 0, 0
+    for p in people:
+        r = p.get("result") or {}
+        code = by_pid.get(p["pid"]) if p["channel"] == "prolific" else by_direct.get(r.get("participant_code"))
+        if code is None:
+            continue
+        evs = sorted(by_code.get(code, []), key=lambda e: int(e["seq"]))
+        last = {}
+        for e in evs:
+            pay = json.loads(e["payload"] or "{}")
+            if e["type"] == "preferences-approved":
+                last[e["approach_index"]] = sorted({int(m) for m in pay.get("liked_movies") or []})
+            elif e["type"] == "approach-complete":
+                n_blocks += 1
+                n_final_only += p.get("select") == "final-only"
+                confirmed = last.get(e["approach_index"], [])
+                want_n = 1 if p.get("select") == "final-only" else iterations + 1
+                if (pay.get("final_liked_count") != len(confirmed) or sorted(pay.get("final_liked_movie_ids") or [])
+                        != confirmed or pay.get("final_liked_count") != want_n):
+                    bad_sel.append("%s block %s: %s vs confirmed %d, planned %d" % (
+                        p["key"], e["approach_index"], pay.get("final_liked_count"), len(confirmed), want_n))
+        order = r.get("approach_order") or []
+        started = [json.loads(e["payload"]) for e in evs if e["type"] == "study-started"]
+        assigned = [json.loads(e["payload"]) for e in evs if e["type"] == "approach-order-assigned"]
+        blocks = [e["approach_id"] for e in sorted((e for e in evs if e["type"] == "approach-started"),
+                                                   key=lambda e: int(e["approach_index"]))]
+        run = runs.get(code) or {}
+        if started and order:
+            n_checked += 1
+            if (started[0].get("approach_order") != order or not assigned or assigned[0].get("approach_order") != order
+                    or started[0].get("effective_order") != assigned[0].get("effective_order")
+                    or blocks != [model_ids[i] for i in order][:len(blocks)]
+                    or json.loads(run.get("approach_order") or "null") != order):
+                bad_order.append("%s: started %s, assigned %s, blocks %s, run %s, generator %s" % (
+                    p["key"], started[0].get("approach_order"), assigned[0].get("approach_order") if assigned else None,
+                    blocks, run.get("approach_order"), order))
+    check("9a every block's summary (final_liked_count, final_liked_movie_ids) is the selection confirmed last, the final "
+          "list's included", not bad_sel and n_blocks > 0 and n_final_only > 0,
+          "%d finished blocks (%d of participants who select only on the final list); wrong %s" % (
+              n_blocks, n_final_only, bad_sel[:3]))
+    check("9b the order stored at the start (study-started, sae_study_run) is the order assigned and the order of the "
+          "blocks run", not bad_order and n_checked > 0, "%d participants; wrong %s" % (n_checked, bad_order[:3]))
 
 
 def check_threeway_analysis(g, people, files, started, load):
@@ -335,6 +393,9 @@ def main(argv=None):
     # 8
     if len(model_ids) > 2:
         check_ranks_in_export(people, files, id_map, model_ids)
+
+    # 9
+    check_block_summaries_and_order(people, files, id_map, model_ids, int(g.get("num_iterations") or 3))
 
     n_fail = results.count(False)
     print("SIMULATION CHECK: %s (%d of %d criteria passed)" % ("PASS" if not n_fail else "FAIL", len(results) - n_fail, len(results)))

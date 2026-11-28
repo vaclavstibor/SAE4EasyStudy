@@ -29,7 +29,9 @@ STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B ./server/.venv39/bin/python qa/s
 grep -c "refused" qa/sim3_run_ui.log   # must print 0
 ```
 
-Expected last line: `SIMULATION CHECK: PASS (22 of 22 criteria passed)`. Criterion 5h must read
+Expected last line: `SIMULATION CHECK: PASS (24 of 24 criteria passed)` (since the export fixes of 2026-11-28: criterion 9a,
+every block's `final_liked_count` is the selection confirmed last, the final list's included, and 9b, the order stored
+at the start is the participant's order; the two-way check passes 23 of 23). Criterion 5h must read
 `outside the not_mixed pool of 224: shown 0, moved 0`, with far more than 16 distinct sliders shown.
 
 ## 3. The app, and the walkthrough on both entry channels (about 15 min)

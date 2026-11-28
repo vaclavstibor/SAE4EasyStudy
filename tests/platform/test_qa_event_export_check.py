@@ -170,3 +170,35 @@ def test_check_export_flags_a_replaced_share_that_disagrees_with_its_list(app):
     _, problems = check_event_export.check_export(
         export.zip_bytes(export.build_export("g1")), approaches=1, iterations=1, no_change_lists=1)
     assert any(p.startswith("replaced_share list 7") for p in problems)
+
+
+def _block_summary_and_order(pid, summary_ids, stored_order, assigned_order):
+    """One block confirmed with movies 5 and 7 (final list), its summary, and the order stored at the start (the
+    settings run the blocks in the configured order)."""
+    from flask import session
+
+    names = [m["name"] for m in SETTINGS["models"]]
+    session.update({"participation_id": pid, "approach_order": list(assigned_order), "approach_order_logged": True})
+    audit.ensure_study_run(pid, approach_order=stored_order)
+    audit.record_event("approach-order-assigned", participation_id=pid, allow_no_approach=True,
+                       raw_payload={"approach_order": list(assigned_order), "model_names": names,
+                                    "effective_order": [names[i] for i in assigned_order]})
+    audit.record_event("preferences-approved", participation_id=pid, approach_index=0, iteration=4,
+                       raw_payload={"liked_movies": [7, 5], "is_final_confirmation": True})
+    audit.complete_approach_run(0, participation_id=pid, summary={
+        "final_liked_count": len(summary_ids), "final_liked_movie_ids": summary_ids})
+
+
+def test_check_export_flags_a_stale_block_summary_and_a_wrong_stored_order(app):
+    """2026-11-28: the summary must be the selection confirmed last (final list included); the order stored at the
+    start must be the order assigned and the order of the blocks run."""
+    _block_summary_and_order(add_participation("u-bad"), [5], [0, 1], [1, 0])
+    _, problems = check_event_export.check_export(export.zip_bytes(export.build_export("g1")), approaches=1, iterations=1)
+    assert any(p.startswith("final_liked_count") for p in problems), problems
+    assert any(p.startswith("stored order") for p in problems), problems
+
+
+def test_check_export_accepts_a_right_block_summary_and_stored_order(app):
+    _block_summary_and_order(add_participation("u-good"), [5, 7], [0, 1], [0, 1])
+    _, problems = check_event_export.check_export(export.zip_bytes(export.build_export("g1")), approaches=1, iterations=1)
+    assert not any(p.startswith(("final_liked_count", "stored order")) for p in problems), problems

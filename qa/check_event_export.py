@@ -39,6 +39,9 @@ def check_export(
     ``example-mark`` per mark, one ``example-steering-applied`` per request). ``no_change_lists``: lists that followed
     a round without change (exactly that many ``recommendations-shown`` with ``no_steering`` true); then every list
     with ``replaced_share`` must agree with its ``list_without_step`` (R11) and be 0.0 after a round without change.
+    Always (2026-11-28): every block's summary (``approach-complete``: final_liked_count, final_liked_movie_ids) is the
+    selection confirmed last in the block, the final list's included; the order stored at the start (``study-started``)
+    is the order of ``approach-order-assigned`` and of the blocks run.
     """
     zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
     manifest = json.loads(zf.read("manifest.json"))
@@ -131,6 +134,29 @@ def check_export(
         expect("seq gap-free", seqs == list(range(1, len(seqs) + 1)), "participant %s" % code)
         ids = [e["event_id"] for e in evs]
         expect("event_id unique", len(ids) == len(set(ids)), "participant %s" % code)
+        # 2026-11-28: a block's summary is the selection confirmed last in it (the final list's included) ...
+        last = {}
+        for e in sorted(evs, key=lambda x: x["seq"]):
+            pay = e.get("payload") or {}
+            if e["type"] == "preferences-approved":
+                last[e.get("approach_index")] = sorted({int(m) for m in pay.get("liked_movies") or []})
+            elif e["type"] == "approach-complete" and e.get("approach_index") in last:
+                confirmed = last[e.get("approach_index")]
+                expect("final_liked_count", pay.get("final_liked_count") == len(confirmed)
+                       and sorted(pay.get("final_liked_movie_ids") or []) == confirmed,
+                       "block %s: summary %s %s, last confirmed %s" % (e.get("approach_index"), pay.get("final_liked_count"),
+                                                                     pay.get("final_liked_movie_ids"), confirmed))
+        # ... and the order stored at the start is the order assigned and the order of the blocks run
+        started = [e["payload"] for e in evs if e["type"] == "study-started"]
+        assigned = [e["payload"] for e in evs if e["type"] == "approach-order-assigned"]
+        if started and assigned:
+            run_names = [e["payload"].get("approach_name") for e in sorted(
+                (x for x in evs if x["type"] == "approach-started"), key=lambda x: x.get("approach_index") or 0)]
+            want = assigned[0].get("effective_order") or []
+            expect("stored order", started[0].get("approach_order") == assigned[0].get("approach_order")
+                   and started[0].get("effective_order") == want and run_names == want[:len(run_names)],
+                   "study-started %s, approach-order-assigned %s, blocks run %s" % (
+                       started[0].get("effective_order"), want, run_names))
     expect("outbox", not any(e["replayed"] for e in events), "some events came through the outbox")
     rows = list(csv.DictReader(io.StringIO(zf.read("participants.csv").decode())))
     expect("participants", len(rows) >= 1)

@@ -118,6 +118,9 @@ def log_approach_order_once(raw_order, models):
     record_event(
         "approach-order-assigned",
         participation_id=participation_id,
+        # this is the participation's first server event: it creates the study run (and its study-started event),
+        # which must store THIS order, not the configured one (fixed 2026-11-28; before, every run said 0, 1, 2)
+        approach_order=list(raw_order),
         raw_payload={
             "approach_order": list(raw_order),
             "model_names": model_names,

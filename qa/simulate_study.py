@@ -222,6 +222,9 @@ def plan_participants(per_channel, seed, model_ids=("s", "t")):
         for p in finishers:  # a ranking of the conditions (best first) per criterion
             p["ranks"] = {f: rng.sample(list(model_ids), len(model_ids)) for f in RANK_FIELDS}
     for p in people:
+        # how the participant selects (every fourth selects only on the final lists): the block's summary must report
+        # the selection confirmed last, final list included (final_liked_count; check_simulation criterion 9)
+        p["select"] = "final-only" if p["number"] % 4 == 1 else "every-list"
         p["likert"] = [{f: rng.randint(1, 7) for f in LIKERT} for _ in model_ids]
         p["attention"] = [rng.randint(1, 3) for _ in model_ids]  # everyone passes (1-3)
         p["elicitation"] = sorted(rng.sample(range(5000), 6))
@@ -281,8 +284,19 @@ class Sim:
         shown = self.slider_screen(client) if sliders else []
         iterations = int(conf.get("num_iterations", 3))
         in_force = ""  # T: the request in force (the no-steering rule compares it round to round)
+        selected = []  # the movies selected in the block so far (the page sends all of them with every request)
+
+        def list_on_screen():
+            with client.session_transaction() as s:
+                return list((s.get("last_shown_movies_per_phase") or {}).get(str(pos)) or [])
+
+        final_only = p.get("select") == "final-only"
         for it in range(1, iterations + 1):
-            liked = [100000 + p["elicitation"][it % 6]]
+            # selections (2026-11-28): "every-list" selects the first movie of each list, "final-only" selects nothing
+            # until the final list (the block's summary must still report that selection)
+            if not final_only:
+                selected.append(list_on_screen()[0])
+            liked = list(selected)
             self.post_json(client, "/sae_steering/approve-preferences", {"liked_movies": liked})
             self.count("approve")
             adjustments, marks = {}, []
@@ -354,7 +368,8 @@ class Sim:
                 shown = self.slider_screen(client)  # the grid after the new list
             if p["dropout"] == "block1-iteration" and pos == 0 and it == 2:
                 return False
-        self.post_json(client, "/sae_steering/approve-preferences", {"liked_movies": [], "final": True})
+        selected.append(list_on_screen()[1 if final_only else 0])  # the final list: one more movie
+        self.post_json(client, "/sae_steering/approve-preferences", {"liked_movies": list(selected), "final": True})
         self.count("approve")
         return True
 

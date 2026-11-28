@@ -91,8 +91,8 @@ The participant finished an approach (summary of the run).
 |---|---|---|---|---|
 | `approach_name` | str | no |  |  |
 | `iterations_used` | int | no |  |  |
-| `final_liked_count` | int | no |  |  |
-| `final_liked_movie_ids` | list | no |  |  |
+| `final_liked_count` | int | no |  | Movies selected in the block as confirmed at its last confirmation, the final list's included (the set of the block's last preferences-approved; before 2026-11-28 the final list's selections were missing). |
+| `final_liked_movie_ids` | list | no |  | Those movies (ids, sorted). |
 | `total_slider_changes` | int | no |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
