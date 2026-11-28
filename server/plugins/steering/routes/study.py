@@ -27,6 +27,7 @@ from ..study_config import (
     approach_label,
     get_active_model_config,
     get_phase_questionnaire_filename,
+    model_page_control,
     normalize_study_config,
 )
 
@@ -372,13 +373,18 @@ def _set_final_questionnaire_context(conf):
     """The recall aid for the final page (each block's label, goal and last list, in block order) and, for a final
     page that ranks the approaches, the ranking questions (rows in the fixed order A, B, C)."""
     participation_id = session.get("participation_id")
+    models = get_effective_models(conf)
+    # study option recall_steering_line (author 2026-11-28, Q3; default off): one neutral line per block saying how it
+    # was steered, from the block's own control (display only)
+    steered = bool(conf.get("recall_steering_line"))
     blocks = []
-    for phase in range(len(get_effective_models(conf))):
+    for phase in range(len(models)):
         blocks.append(
             {
                 "name": phase_display_name(conf, phase, fallback=approach_label(phase)) or "",
                 "goal": goals.get_goal(phase),
                 "items": recall.last_list(participation_id, phase) if participation_id else [],
+                "steered": recall.steering_line(model_page_control(conf, models[phase])[0]) if steered else "",
             }
         )
     session["questionnaire_context"] = {

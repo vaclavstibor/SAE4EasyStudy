@@ -1189,7 +1189,8 @@
                     Not sure what to write? Start from your goal, or say what you want more or less of.
                     <span id="text-input-counter" class="text-muted">(0 / {{ text_steering_max_chars|default(200) }})</span>
                 </div>
-                <div class="text-steering-example" id="text-steering-example">Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. Press Enter to apply.</div>
+                {# study option text_examples (default on; the three-way study turns the examples off: author 2026-11-28, Q2) #}
+                <div class="text-steering-example" id="text-steering-example">{% if text_examples is not defined or text_examples %}Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. {% endif %}Press Enter to apply.</div>
                 {% if text_suggestions_enabled %}
                 <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
                 {% endif %}

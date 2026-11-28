@@ -15,6 +15,19 @@ from ..persistence.models import SaeRecommendationItem, SaeRecommendationSet
 
 THUMBNAILS_PER_BLOCK = 10
 
+#: How each block was steered, one neutral line per control (study option ``recall_steering_line``; the same kind of
+#: fact for every condition, naming none as new).
+STEERING_LINES = {
+    "sliders": "You steered by moving sliders.",
+    "text": "You steered by typing a request.",
+    "examples": "You steered by marking movies as more or less like this.",
+}
+
+
+def steering_line(control: str) -> str:
+    """The recall aid's line for a block whose page control is ``control`` ("" for any other control)."""
+    return STEERING_LINES.get(str(control or ""), "")
+
 
 def last_list(participation_id: int, approach_index: int, limit: int = THUMBNAILS_PER_BLOCK) -> List[dict]:
     """Title and image url of the first ``limit`` movies of the block's last shown list."""
@@ -54,16 +67,19 @@ def natural_title(title: str) -> str:
 
 
 def render_recall_html(blocks: List[Dict]) -> str:
-    """Markup for the recall aid. ``blocks``: dicts with name, goal and items (title, url)."""
+    """Markup for the recall aid. ``blocks``: dicts with name, goal, items (title, url) and, optionally, steered (the
+    line saying how the block was steered)."""
     parts = ['<div class="recall-aid" id="recall-aid">']
     for block in blocks:
         goal = html.escape(block.get("goal") or "(no goal was stated)")
+        steered = block.get("steered") or ""
         parts.append(
             '<div class="card mb-3 recall-block"><div class="card-body">'
             '<h5 class="card-title mb-1">%s</h5>'
-            '<p class="mb-2"><strong>Your goal:</strong> <em>%s</em></p>'
+            '<p class="mb-2"><strong>Your goal:</strong> <em>%s</em></p>%s'
             '<div class="recall-thumbs" style="display:flex;flex-wrap:wrap;gap:8px;">'
-            % (html.escape(block.get("name") or ""), goal)
+            % (html.escape(block.get("name") or ""), goal,
+               '<p class="mb-2 recall-steered">%s</p>' % html.escape(steered) if steered else "")
         )
         for item in block.get("items") or []:
             title = html.escape(natural_title(item.get("title") or ""))

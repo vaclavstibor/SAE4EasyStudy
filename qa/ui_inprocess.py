@@ -55,7 +55,7 @@ import tempfile
 import time
 import types
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 REPO = Path(__file__).resolve().parents[1]
 QA = REPO / "qa"
@@ -486,12 +486,35 @@ def create_study(app, config_path: Path):
 
 
 class InProcess:
-    """page.route handler: http://app.local/... -> the Flask app via one test client (its own cookie jar)."""
+    """page.route handler: http://app.local/... -> the Flask app via one test client (its own cookie jar).
 
-    def __init__(self, app, log):
+    ``redirects``: how a page navigation that the app answers with a redirect reaches its target (Chromium does not
+    route the target of a fulfilled 3xx). "page" (this script's walk): a one-line page replaces itself with the
+    target. "state" (qa/walkthrough.py --inprocess): the redirects are followed here and the target page is served
+    with a first script that sets the address to the target (history.replaceState), so page.url, wait_for_url and the
+    page's own location.pathname end on the target in one navigation, as with a real server. A fetch always gets the
+    target's answer."""
+
+    def __init__(self, app, log, redirects="page"):
         self.client = app.test_client()
         self.log = log
         self.count = 0
+        self.redirects = redirects
+
+    def follow(self, resp, url):
+        """Follow the app's redirects in-process (GET): (final response, final url)."""
+        hops = 0
+        while 300 <= resp.status_code < 400 and resp.headers.get("Location") and hops < 8:
+            target = urljoin(url, resp.headers["Location"].replace("http://localhost", ORIGIN))
+            if urlparse(target).netloc != urlparse(ORIGIN).netloc:
+                break  # a redirect out of the app is left to the browser
+            resp.close()
+            t = urlparse(target)
+            resp = self.client.open(t.path, method="GET", query_string=t.query, base_url=ORIGIN,
+                                    follow_redirects=False)
+            url = target
+            hops += 1
+        return resp, url
 
     def __call__(self, route):
         req = route.request
@@ -502,23 +525,21 @@ class InProcess:
         try:
             resp = self.client.open(url.path, method=req.method, query_string=url.query, headers=headers,
                                     data=body, base_url=ORIGIN, follow_redirects=False)
-            hops = 0
-            # Chromium does not route the target of a fulfilled 3xx: a fetch follows it here; a page navigation
-            # gets a one-line page that replaces itself with the target (the address bar ends on the target)
-            while 300 <= resp.status_code < 400 and resp.headers.get("Location") and hops < 8:
+            redirected = 300 <= resp.status_code < 400 and resp.headers.get("Location")
+            if redirected and req.resource_type == "document" and self.redirects == "page":
+                # a one-line page that replaces itself with the target (the address bar ends on the target)
                 target = resp.headers["Location"].replace("http://localhost", ORIGIN)
                 resp.close()
-                if req.resource_type == "document":
-                    self.count += 1
-                    route.fulfill(status=200, headers={"content-type": "text/html; charset=utf-8"},
-                                  body="<!doctype html><meta charset='utf-8'><script>location.replace(%s)</script>"
-                                  % json.dumps(target))
-                    return
-                t = urlparse(target)
-                resp = self.client.open(t.path, method="GET", query_string=t.query, base_url=ORIGIN,
-                                        follow_redirects=False)
-                hops += 1
+                self.count += 1
+                route.fulfill(status=200, headers={"content-type": "text/html; charset=utf-8"},
+                              body="<!doctype html><meta charset='utf-8'><script>location.replace(%s)</script>"
+                              % json.dumps(target))
+                return
+            resp, final = self.follow(resp, req.url)
             data = resp.get_data()
+            if (redirected and final != req.url and req.resource_type == "document"
+                    and "html" in (resp.headers.get("Content-Type") or "")):
+                data = with_address(data, final)
             out = {}
             for k, v in resp.headers.items():
                 if k.lower() in ("set-cookie", "content-length", "transfer-encoding"):
@@ -533,6 +554,55 @@ class InProcess:
         if status >= 400:
             self.log.append({"url": req.url, "method": req.method, "status": status})
         route.fulfill(status=status, headers=out, body=data)
+
+
+def with_address(html: bytes, url: str) -> bytes:
+    """The page's first script sets the address bar to ``url`` (same origin, no navigation)."""
+    script = ("<script>history.replaceState(history.state, '', %s)</script>" % json.dumps(url)).encode()
+    m = re.search(rb"<head[^>]*>", html, re.I)
+    at = m.end() if m else 0
+    return html[:at] + script + html[at:]
+
+
+class InProcessResponse:
+    """The part of Playwright's APIResponse that qa/walkthrough.py reads."""
+
+    def __init__(self, status, url, body, headers):
+        self.status, self.url, self._body, self.headers = status, url, body, headers
+        self.ok = 200 <= status < 300
+
+    def body(self):
+        return self._body
+
+    def text(self):
+        return self._body.decode("utf-8", "replace")
+
+    def json(self):
+        return json.loads(self._body.decode("utf-8"))
+
+
+class InProcessRequest:
+    """A stand-in for ``page.request`` (Playwright's APIRequestContext does not go through page routes): the same
+    get/post calls, answered by the in-process client of the page's browser context, so they share its cookies (the
+    admin session, the CSRF token of the page). Redirects are followed as Playwright does; ``url`` is the final one."""
+
+    def __init__(self, handler: InProcess):
+        self.handler = handler
+
+    def _call(self, method, url, form=None, data=None, headers=None):
+        u = urlparse(urljoin(ORIGIN + "/", url))
+        resp = self.handler.client.open(u.path, method=method, query_string=u.query, data=form if form is not None
+                                        else data, headers=headers or {}, base_url=ORIGIN, follow_redirects=False)
+        resp, final = self.handler.follow(resp, u.geturl())
+        out = InProcessResponse(resp.status_code, final, resp.get_data(), dict(resp.headers))
+        resp.close()
+        return out
+
+    def get(self, url, timeout=None, **_):
+        return self._call("GET", url)
+
+    def post(self, url, form=None, data=None, headers=None, timeout=None, **_):
+        return self._call("POST", url, form=form, data=data, headers=headers)
 
 
 # ---- the walk -----------------------------------------------------------------------------------------

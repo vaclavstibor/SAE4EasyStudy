@@ -87,6 +87,8 @@
   "selection_signal_weight": 0,
   "require_goal": true,
   "show_steering_history": false,
+  "recall_steering_line": true,
+  "text_examples": false,
   "min_resolution_width": 1280,
   "min_resolution_height": 600,
   "min_resolution_error": "This study needs a browser window of at least 1280 x 600 pixels. Please make the window larger, or zoom out (Ctrl and minus; on a Mac, Cmd and minus). On a phone or tablet, please switch to a laptop or desktop computer.",

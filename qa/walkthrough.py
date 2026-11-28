@@ -28,7 +28,13 @@ Usage:
         python qa/walkthrough.py --base-url http://localhost:5055 \\
         --config qa/configs/study_s_vs_t.json
 
-Output: qa/screenshots/<NN_step>_<width>.png and qa/screenshots/console.json.
+    # The same walk without a server (no torch, no port): the app answers in-process with the stubbed recommender
+    # of qa/ui_inprocess.py; see qa/README.md, "In-process, without a server"
+    QA_ADMIN_EMAIL=qa@example.com QA_ADMIN_PASSWORD=qa-walkthrough QA_SIGNUP=1 \\
+        python qa/walkthrough.py --inprocess --config qa/configs/study_s_t_c.json --check-events
+
+Output: qa/screenshots/<NN_step>_<width>.png and qa/screenshots/console.json (with --check-events also
+event_export.zip, the anonymised export it checked).
 """
 
 import argparse
@@ -65,6 +71,9 @@ FORCED_CHOICES = {"f1_preference": "A", "f2_better_recs": "B", "f3_more_control"
 # Rankings clicked on the three-way final page (criterion -> the labels best first).
 RANK_CHOICES = {"r1_preference": "ABC", "r2_better_recs": "BCA", "r3_more_control": "CAB", "r4_easier": "ACB"}
 NO_CHANGE_TEXT = "Nothing was changed in this round"
+# The recall aid's line per condition (study option recall_steering_line; server/plugins/steering/service/recall.py).
+RECALL_LINES = {"sliders": "You steered by moving sliders.", "text": "You steered by typing a request.",
+                "examples": "You steered by marking movies as more or less like this."}
 
 # Heights stay >= 720 so only the width can trip the study's minimum-resolution gate.
 HEIGHTS = {375: 812, 768: 1024, 1280: 800, 1920: 1080}
@@ -161,6 +170,7 @@ def short(exc):
 class Walkthrough:
     def __init__(self, args):
         self.args = args
+        self.inproc = None             # --inprocess: the Flask app answers in this process (qa/ui_inprocess.py)
         self.base = args.base_url.rstrip("/")
         self.out = Path(args.out)
         self.widths = parse_widths(args.widths)
@@ -180,6 +190,9 @@ class Walkthrough:
         self.neutral_expected = False
         self.require_goal = False
         self.goal_typed = {}
+        self.id_to_sig = {}            # config approach id -> sliders / text / examples / hybrid
+        self.recall_steering_line = False
+        self.text_examples = True
         self.seen_questionnaires = set()
         self.log = {
             "base_url": self.base,
@@ -337,12 +350,47 @@ class Walkthrough:
     def on_path(self, page, fragment):
         return fragment in urlparse(page.url).path
 
+    # ------------------------------------------------- live server or in-process
+
+    def new_context(self, browser):
+        """A browser context; with --inprocess its requests for the app are answered in this process."""
+        context = browser.new_context(viewport=DRIVE_VIEWPORT)
+        if self.inproc:
+            handler = self.inproc["InProcess"](self.inproc["app"], self.log.setdefault("inprocess_errors", []),
+                                               redirects="state")
+            context.route(self.base + "/**", handler)
+            # the Prolific completion link opens an external site after 15 s: never from the container
+            context.route("**/*prolific.com/**", lambda route: route.abort())
+            self.inproc["handlers"][id(context)] = handler
+        return context
+
+    def request(self, page):
+        """page.request, or (--inprocess) its stand-in on the context's in-process client (shared cookies)."""
+        if self.inproc:
+            return self.inproc["InProcessRequest"](self.inproc["handlers"][id(page.context)])
+        return page.request
+
+    def start_inprocess(self):
+        """--inprocess: build the app with the stubbed recommender of qa/ui_inprocess.py (no torch, no port)."""
+        import tempfile
+
+        import ui_inprocess
+
+        work = Path(self.args.work or tempfile.mkdtemp(prefix="walk_inprocess_")).resolve()
+        work.mkdir(parents=True, exist_ok=True)
+        app = ui_inprocess.build_app(work, Path(self.args.config).resolve())
+        self.inproc = {"app": app, "handlers": {}, "work": str(work), "InProcess": ui_inprocess.InProcess,
+                       "InProcessRequest": ui_inprocess.InProcessRequest}
+        self.base = ui_inprocess.ORIGIN
+        self.log["base_url"] = self.base + " (in-process, stubbed recommender: qa/ui_inprocess.py)"
+        print("[qa] in-process app (stubbed recommender), databases in %s" % work, flush=True)
+
     # ------------------------------------------------------------------- admin
 
     def login(self, page, email, password):
         page.goto(self.url("/login"))
         token = extract_csrf(page.content())
-        resp = page.request.post(
+        resp = self.request(page).post(
             self.url("/login"),
             form={"email": email, "password": password, "csrf_token": token},
         )
@@ -351,7 +399,7 @@ class Walkthrough:
     def signup(self, page, email, password):
         page.goto(self.url("/login"))
         token = extract_csrf(page.content())
-        resp = page.request.post(
+        resp = self.request(page).post(
             self.url("/signup"),
             form={"email": email, "password": password, "csrf_token": token},
         )
@@ -362,7 +410,7 @@ class Walkthrough:
         join URL. The create request also runs the plugin's initialization."""
         email = os.environ.get("QA_ADMIN_EMAIL", "")
         password = os.environ.get("QA_ADMIN_PASSWORD", "")
-        context = browser.new_context(viewport=DRIVE_VIEWPORT)
+        context = self.new_context(browser)
         page = context.new_page()
         page.set_default_timeout(self.args.action_timeout * 1000)
         self.watch(page)
@@ -390,9 +438,9 @@ class Walkthrough:
                 if self.args.prolific_code:
                     conf["prolific_code"] = self.args.prolific_code
                 before = {
-                    s["id"] for s in page.request.get(self.url("/existing-user-studies")).json()
+                    s["id"] for s in self.request(page).get(self.url("/existing-user-studies")).json()
                 }
-                resp = page.request.post(
+                resp = self.request(page).post(
                     self.url("/create-user-study"),
                     data=json.dumps({"parent_plugin": "sae_steering", "config": conf}),
                     headers={"Content-Type": "application/json", "X-CSRFToken": token},
@@ -402,7 +450,7 @@ class Walkthrough:
                     detail = f"HTTP {resp.status}: {resp.text()[:300]}"
                     self.issue("create-user-study failed", detail)
                     return None
-                studies = page.request.get(self.url("/existing-user-studies")).json()
+                studies = self.request(page).get(self.url("/existing-user-studies")).json()
                 new = [
                     s
                     for s in studies
@@ -416,7 +464,7 @@ class Walkthrough:
                     tail = study["error"].strip().splitlines()[-1]
                     self.issue("study initialization error", tail)
                 if study.get("initialized") and not study.get("active"):
-                    page.request.post(
+                    self.request(page).post(
                         self.url("/user-study-active"),
                         data=json.dumps({"user_study_id": study["id"], "active": True}),
                         headers={"Content-Type": "application/json", "X-CSRFToken": token},
@@ -432,7 +480,7 @@ class Walkthrough:
     def participate(self, browser, join_url):
         if self.args.prolific_pid:  # the Prolific entry path: the ids Prolific appends to the study URL
             join_url += "&PROLIFIC_PID=%s&STUDY_ID=walkstudy&SESSION_ID=walksession" % self.args.prolific_pid
-        context = browser.new_context(viewport=DRIVE_VIEWPORT)
+        context = self.new_context(browser)
         page = context.new_page()
         page.set_default_timeout(self.args.action_timeout * 1000)
         self.watch(page)
@@ -594,14 +642,12 @@ class Walkthrough:
             self.api("page", None, {"approach": label, "badge": badge})
             self.shoot(page, f"{label}_it1_initial")
 
+        clicks = page.locator("#example-bars").count() > 0
         with self.step(f"{label} select and approve"):
             self.like(page, 2)
-            self.approve(page)
-
-        clicks = page.locator("#example-bars").count() > 0
-        if clicks:
-            with self.step(f"{label} marks before the selection is confirmed"):
+            if clicks:  # before "I'm done with the selection": the marks are step 2, locked like the other controls
                 self.check_marks_locked(page, label)
+            self.approve(page)
         has_text = page.locator("#text-input").count() > 0
         # the text bridge (study T) has no slider grid at all (preregistration section 3)
         bridge = has_text and page.locator("#sliders-container").count() == 0
@@ -913,6 +959,12 @@ class Walkthrough:
                     self.issue("the text-bridge block shows the concept search")
                 if page.locator("#text-steering-example").count() != 1:
                     self.issue("the static example line is missing")
+                else:  # the three example requests follow the study option text_examples (Q2, default on)
+                    line = page.inner_text("#text-steering-example").strip()
+                    if self.text_examples and "Examples:" not in line:
+                        self.issue("the example requests are missing (text_examples is on)", line)
+                    if not self.text_examples and ("Examples:" in line or "Press Enter to apply." not in line):
+                        self.issue("the example line does not follow text_examples: false", line)
             elif read_only:
                 if "double-click" in text or "search" in text:
                     self.issue("text-only instructions mention double-click or search", text[:120])
@@ -1176,6 +1228,16 @@ class Walkthrough:
                 self.issue(f"recall aid does not name Approach {heading}")
         if self.require_goal and recall_text.count(GOAL_TEXT) != blocks:
             self.issue("recall aid does not show each block's goal")
+        if self.recall_steering_line:  # Q3: each block says how it was steered, from its own condition
+            found = page.evaluate("""() => Array.from(document.querySelectorAll('#recall-aid .recall-block')).map(b => [
+                (b.querySelector('.card-title')?.textContent || '').replace('Approach ', '').trim(),
+                (b.querySelector('.recall-steered')?.textContent || '').trim()])""")
+            for letter, line in found:
+                sig = self.id_to_sig.get(self.label_to_condition.get(letter, ""), "")
+                want = RECALL_LINES.get(sig, "")
+                if not want or line != want:
+                    self.issue(f"recall aid line of Approach {letter} is {line!r}, expected {want!r} ({sig})")
+            self.api("recall steering lines", None, {"found": found})
         if page.locator("#ranking").count():
             self.rank_approaches(page)
         else:
@@ -1224,7 +1286,7 @@ class Walkthrough:
         guid = (parse_qs(urlparse(join_url).query).get("guid") or [""])[0]
         email = os.environ.get("QA_ADMIN_EMAIL", "")
         password = os.environ.get("QA_ADMIN_PASSWORD", "")
-        context = browser.new_context(viewport=DRIVE_VIEWPORT)
+        context = self.new_context(browser)
         page = context.new_page()
         try:
             with self.step("event export check"):
@@ -1232,10 +1294,12 @@ class Walkthrough:
                     self.issue("admin login failed for the export check")
                     return
                 time.sleep(3)  # the last browser events are flushed on page hide
-                resp = page.request.get(self.url("/eventlog/admin/export/%s" % guid))
+                resp = self.request(page).get(self.url("/eventlog/admin/export/%s" % guid))
                 if not resp.ok:
                     self.issue("export download failed", str(resp.status))
                     return
+                # the anonymised export next to the shots (for qa/compare_event_exports.py; the folder is git-ignored)
+                (self.out / "event_export.zip").write_bytes(resp.body())
                 n_models = len(json.loads(Path(self.args.config).read_text(encoding="utf-8")).get("models") or [1])
                 conf = json.loads(Path(self.args.config).read_text(encoding="utf-8"))
                 full_walk = not self.args.approaches
@@ -1278,6 +1342,8 @@ class Walkthrough:
         self.neutral_expected = len(models) > 1 and bool(conf.get("randomize_approach_order", True))
         self.n_models = max(1, len(models))
         self.require_goal = bool(conf.get("require_goal"))
+        self.recall_steering_line = bool(conf.get("recall_steering_line"))
+        self.text_examples = conf.get("text_examples", True) is not False
         sigs = {}
         for idx, model in enumerate(models):
             name = model.get("name") or f"Approach {chr(65 + idx)}"
@@ -1286,10 +1352,13 @@ class Walkthrough:
             sig = ("hybrid" if {"sliders", "text"} <= mods else "text" if "text" in mods
                    else "examples" if "examples" in mods else "sliders")
             sigs.setdefault(sig, []).append(slug(model.get("id") or name))
+            self.id_to_sig[slug(model.get("id") or name)] = sig
         # a signature only identifies a condition when exactly one approach has it
         self.sig_to_id = {sig: ids[0] for sig, ids in sigs.items() if len(ids) == 1}
 
     def wait_for_server(self):
+        if self.inproc:
+            return True
         deadline = time.time() + 60
         while time.time() < deadline:
             try:
@@ -1306,6 +1375,8 @@ class Walkthrough:
             if old.exists():
                 old.unlink()
         self.load_names()
+        if self.args.inprocess:
+            self.start_inprocess()
 
         if not self.wait_for_server():
             self.issue("server not reachable", self.url("/healthz"))
@@ -1338,6 +1409,14 @@ class Walkthrough:
         except Exception as exc:
             self.issue("walkthrough aborted", short(exc))
         finally:
+            if self.inproc and self.log.get("join_url"):  # the throwaway study's questionnaire copy (server/cache)
+                import shutil
+
+                guid = (parse_qs(urlparse(self.log["join_url"]).query).get("guid") or [""])[0]
+                root = (QA_DIR.parent / "server" / "cache" / "sae_steering").resolve()
+                cache = (root / guid).resolve()
+                if guid and cache.parent == root and cache.is_dir():
+                    shutil.rmtree(cache)
             # Keep what was collected even on Ctrl-C.
             path = self.save_log()
         return path
@@ -1397,6 +1476,13 @@ def main():
         help="Open a second tab on the first steering page and click in both at once "
         "(the export check then proves the log is gap-free and duplicate-free)",
     )
+    parser.add_argument(
+        "--inprocess",
+        action="store_true",
+        help="No server: the app answers inside this process with the stubbed recommender of qa/ui_inprocess.py "
+        "(no torch, no port); --base-url is ignored. Checks that need the real models are skipped with a reason",
+    )
+    parser.add_argument("--work", help="--inprocess: folder for the test databases (default: a new temp folder)")
     args = parser.parse_args()
 
     walk = Walkthrough(args)

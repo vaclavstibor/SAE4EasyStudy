@@ -212,3 +212,15 @@ def test_the_end_page_says_the_tab_can_be_closed_on_direct_entry_only():
     note = page.index('id="finish-close-note">You can close this tab now.</p>')
     assert page.rindex("{% if not (prolific_pid is defined and prolific_pid is not none) %}", 0, note) > 0
 
+
+def test_the_text_examples_follow_the_study_option():
+    """Q2 (author 2026-11-28): the three-way study keeps the hint and "Press Enter to apply." and drops the examples."""
+    examples = "Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. "
+    on = _markup(_render("text", ["text", "reset"], text_bridge_mode=True))
+    off = _markup(_render("text", ["text", "reset"], text_bridge_mode=True, text_examples=False))
+    assert 'id="text-steering-example">' + examples + "Press Enter to apply.</div>" in on  # default: as before
+    assert 'id="text-steering-example">Press Enter to apply.</div>' in off and "Examples:" not in off
+    assert "Not sure what to write? Start from your goal" in off and 'id="text-input-counter"' in off
+    src = (ROOT / "server/plugins/steering/service/session_controller.py").read_text(encoding="utf-8")
+    assert '"text_examples": conf.get("text_examples", True) is not False' in src
+

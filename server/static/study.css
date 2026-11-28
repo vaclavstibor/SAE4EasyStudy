@@ -1041,6 +1041,7 @@ html .recall-block .card-body { padding: var(--s-5); }
 html .recall-block .card-title { font-size: 17px; color: var(--ink); font-weight: 700; }
 html .recall-block p { color: var(--ink-2); }
 html .recall-block p em { color: var(--ink); font-style: normal; font-weight: 600; }
+html .recall-block .recall-steered { font-size: var(--t-small); color: var(--ink-2); }
 html .recall-thumbs { display: grid !important; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--s-2) !important; }
 html .recall-thumb { width: auto !important; color: var(--ink-2); font-size: 10.5px !important; }
 html .recall-thumb img { width: 100% !important; height: auto !important; aspect-ratio: 2 / 3; border-radius: 6px !important; margin-bottom: 4px; box-shadow: var(--sh-1); }

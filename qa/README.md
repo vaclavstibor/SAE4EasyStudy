@@ -85,6 +85,33 @@ show up as issues in `console.json`. Use it on a full walk (not with `--approach
   --config qa/configs/study_s_vs_t.json --check-events --two-tabs
 ```
 
+## In-process, without a server (the container; any UI change)
+
+`--inprocess` runs the same walk with the app answering inside the walkthrough's process (Flask's test client behind
+Playwright's request routing; no server, no port, no torch) and the stubbed recommender of `qa/ui_inprocess.py`
+(real catalogue and posters; lists that do not follow the steering; stand-in text bars). It covers everything the
+live walk does: the admin sign-up and login, the study created from the config, both entry channels, every page, and
+`--check-events` on the event export, which it also saves as `event_export.zip` in `--out`. It removes the throwaway
+study's questionnaire copy from `server/cache/sae_steering/` at the end. Use the uv venv of `qa/ui_inprocess.py`
+(Playwright 1.65.2 and the light app dependencies, listed in its header), from a scratch folder (cinemagoer leaves a
+`cinemagoer.db` in the working directory):
+
+```bash
+export QA_ADMIN_EMAIL=qa@example.com QA_ADMIN_PASSWORD=qa-walkthrough QA_SIGNUP=1
+python qa/walkthrough.py --inprocess --config qa/configs/study_s_t_c.json --check-events \
+  --out qa/screenshots/walk_inprocess_direct
+python qa/walkthrough.py --inprocess --config qa/configs/study_s_t_c.json --check-events \
+  --out qa/screenshots/walk_inprocess_prolific --prolific-pid 5a9d64f5f6dfdd0001eaa73d --prolific-code WALKC0DE
+# the page geometry (frame, list width with the no-change note, buttons in view, ranking cells, ...)
+python qa/ui_inprocess.py --check --out qa/screenshots/2026-11-28-after
+# the logging before and after a change: walk the old commit the same way (a detached git worktree), then
+python qa/compare_event_exports.py OLD/event_export.zip NEW/event_export.zip
+```
+
+Each walk must end with `issues: 0` and `event export check: OK`. Every check of the walk also runs in-process; what
+the stub cannot prove (the lists follow the steering, the real text-bridge and click bars, sliders that change between
+rounds, model latency) still needs the Mac run of section 3.
+
 ## What it does
 
 1. Admin (only without `--join-url`): logs in, screenshots the create form, posts

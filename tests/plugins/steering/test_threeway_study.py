@@ -179,7 +179,11 @@ def test_the_rankings_page_script_parses(tmp_path):
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    app = make_app(tmp_path, settings=CONFIG)
+    yield from _env(tmp_path, monkeypatch, CONFIG)
+
+
+def _env(tmp_path, monkeypatch, settings):
+    app = make_app(tmp_path, settings=settings)
     from server.platform.participant_flow import routes as flow_routes
     from server.platform.shared import questionnaire_cache
     from server.plugins.steering.plugin import bp as steering_bp
@@ -223,6 +227,39 @@ def test_the_final_page_shows_the_recall_aid_for_three_blocks_and_the_rankings(e
     assert recall == letters  # the recall aid stays in block order
     assert page.index('id="recall-aid"') < page.index('id="ranking"')
     assert 'name="f1_preference"' not in page
+
+
+def _final_page_with_blocks(client, order, labels):
+    with client.session_transaction() as s:
+        s["approach_order"], s["approach_labels"] = order, labels
+    r = client.get("/sae_steering/finish-user-study")
+    return client.get(r.headers["Location"]).get_data(as_text=True)
+
+
+def test_the_recall_aid_says_how_each_block_was_steered(env):
+    """Q3 (author 2026-11-28): one neutral line per block from the block's own control; a block order and labels that
+    are not the identity (block 1 = approach c labelled A, block 2 = s labelled B, block 3 = t labelled C)."""
+    app, pid, order, labels, client = env
+    assert CONFIG["recall_steering_line"] is True
+    page = _final_page_with_blocks(client, [2, 0, 1], ["B", "C", "A"])
+    got = re.findall(r'<h5 class="card-title mb-1">Approach ([A-Z])</h5>.*?<p class="mb-2 recall-steered">([^<]*)</p>',
+                     page, re.S)
+    assert got == [("A", "You steered by marking movies as more or less like this."),
+                   ("B", "You steered by moving sliders."), ("C", "You steered by typing a request.")]
+    # display only: the ranking rows and their fields are unchanged
+    assert re.findall(r'<th scope="row">Approach ([A-Z])</th>', page) == ["A", "B", "C"] * 4
+
+
+def test_the_recall_line_is_absent_with_the_option_off(tmp_path, monkeypatch):
+    settings = {k: v for k, v in CONFIG.items() if k != "recall_steering_line"}
+    gen = _env(tmp_path, monkeypatch, settings)
+    app, pid, order, labels, client = next(gen)
+    try:
+        page = _final_page_with_blocks(client, [2, 0, 1], ["B", "C", "A"])
+        assert page.count('class="card mb-3 recall-block"') == 3 and "recall-steered" not in page
+        assert "You steered by" not in page
+    finally:
+        gen.close()
 
 
 def test_a_valid_ranking_is_stored_with_the_conditions_and_the_pairwise_choices(env):
