@@ -105,6 +105,7 @@ After configuring the form, click **Create study**. The server runs initializati
 - The join URL is shown in `/administration` for each study.
 - Forward it directly or paste it into your Prolific completion-code chain.
 - Participants land on `/sae_steering/join?guid=<study-guid>`.
+- One participation per Prolific ID: whoever enters first with an ID holds it, so someone who knows a participant's ID could start before them, and the real participant is then told "You have already taken part". If a participant reports this, mark that participation as a test on its participant page (it leaves every count and download and gives back its order slot, but the ID stays taken, so the participant still cannot start) and settle their Prolific submission by hand, e.g. ask them to return it or pay them through Prolific.
 
 ## 4. Monitor a running study
 

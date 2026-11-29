@@ -548,3 +548,163 @@ def test_csrf_still_guards_researcher_posts(world):
         assert status == 400 and b"CSRF" in body
     finally:
         app.config["WTF_CSRF_ENABLED"] = False
+
+
+# ---- the participant side: addresses from a link, messages (2026-11-29) -----------------------------------------
+
+CRAFTED = ["https://evil.example/x", "//evil.example/x", "/\\evil.example/x", "/\t/evil.example/x",
+           "javascript:alert(1)", "https:evil.example", "http://localhost/sae_steering/on-joined"]
+
+
+def _get(world, who, path, **query):
+    from urllib.parse import urlencode
+
+    return send(world, who, "GET", path + "?" + urlencode(query))
+
+
+def test_address_rule_for_links():
+    from server.platform.auth.access import is_local_address, safe_continuation
+
+    for good in ("/sae_steering/on-joined", "/sae_steering/_advance-phase", "/administration?x=1"):
+        assert is_local_address(good) and safe_continuation(good, None) == good
+    for bad in CRAFTED + ["", None, "sae_steering/on-joined", "/a b", "/a\nb"]:
+        assert not is_local_address(bad) and safe_continuation(bad, "/default") == "/default", repr(bad)
+
+
+def test_the_join_page_never_takes_another_sites_address_from_its_link(world):
+    """/utils/join put the link's continuation_url into its form (where the participant's details go); now only an
+    address inside the app, else the study plugin's own next page (on-joined)."""
+    guid = PLUGIN_GUIDS["sae_steering"]
+    for crafted in CRAFTED:
+        status, _, body = _get(world, PART, "/utils/join", guid=guid, continuation_url=crafted)
+        assert status == 200 and b"evil.example" not in body and b"javascript:" not in body, crafted
+        assert b'action="/sae_steering/on-joined"' in body, crafted
+    status, _, body = _get(world, PART, "/utils/join", guid=guid, continuation_url="/sae_steering/on-joined?lang=en")
+    assert status == 200 and b'action="/sae_steering/on-joined?lang=en"' in body  # the plugin's own link: as given
+
+
+def test_the_join_page_renders_no_other_value_of_its_link(world):
+    """Every query parameter of /utils/join reached the page; its error page renders footer_override as HTML."""
+    script = "<script>alert(1)</script>"
+    for guid in (PLUGIN_GUIDS["sae_steering"], MISSING):
+        status, _, body = _get(world, ANON, "/utils/join", guid=guid, continuation_url="/x", footer_override=script,
+                               about_override=script, bar_title=script)
+        assert status == 200 and b"alert(1)" not in body, guid
+
+
+def test_the_questionnaire_page_never_takes_another_sites_address_from_its_link(world):
+    """/utils/final-questionnaire put the link's continuation_url into its form (where the answers go); now only an
+    address inside the app, else the participant's next step (the steering plugin's rule)."""
+    name = "sae_interface_study_block_questionnaire.html"
+    for crafted in CRAFTED + [None]:
+        query = {"questionnaire_file": name}
+        if crafted is not None:
+            query["continuation_url"] = crafted
+        status, _, body = _get(world, PART, "/utils/final-questionnaire", **query)
+        assert status == 200 and b"evil.example" not in body and b"javascript:" not in body, crafted
+        assert b'action="/sae_steering/_complete-study"' in body, crafted  # no block change pending: the end
+    # while a block change is pending the default is the next block (as the plugin's own link says)
+    client = client_for(world, PART)
+    with client.session_transaction() as s:
+        s["pending_next_phase"] = 1
+    body = client.get("/utils/final-questionnaire?questionnaire_file=%s&continuation_url=https://evil.example/" % name)
+    assert body.status_code == 200 and b'action="/sae_steering/_advance-phase"' in body.data
+    # the plugin's own link is used as given
+    status, _, body = _get(world, PART, "/utils/final-questionnaire", questionnaire_file=name,
+                           continuation_url="/sae_steering/_advance-phase")
+    assert status == 200 and b'action="/sae_steering/_advance-phase"' in body
+
+
+def test_the_movie_picking_page_takes_only_addresses_of_this_app(world):
+    """/utils/preference-elicitation posts to continuation_url and fetches from initial_data_url and search_item_url,
+    all three from its link: another site's address is refused (the page has no default; the link is invalid)."""
+    own = {"continuation_url": "/sae_steering/show-features", "initial_data_url": "/sae_steering/get-initial-data",
+           "search_item_url": "/sae_steering/item-search"}
+    status, _, body = _get(world, PART, "/utils/preference-elicitation", **own)
+    assert status == 200 and b'action="/sae_steering/show-features"' in body
+    for key in own:
+        for crafted in CRAFTED:
+            status, _, body = _get(world, PART, "/utils/preference-elicitation", **dict(own, **{key: crafted}))
+            assert status == 400 and b"evil.example" not in body, (key, crafted)
+
+
+def test_the_questionnaire_page_shows_no_setting_through_questionnaire_key(world):
+    """?questionnaire_key=<any setting> put that setting's value (e.g. the Prolific completion code) into the
+    page's error message; now only the two questionnaire keys are read."""
+    from server.platform.persistence.base_models import UserStudy
+
+    with world["app"].app_context():
+        study = world["db"].session.get(UserStudy, world["id"])
+        saved = study.settings
+        study.settings = json.dumps(dict(json.loads(saved), prolific_code="SECRETC0DE"))
+        world["db"].session.commit()
+    try:
+        for key in ("prolific_code", "study_name", "dataset"):
+            _, _, body = _get(world, PART, "/utils/final-questionnaire", questionnaire_key=key, continuation_url="/x")
+            assert b"SECRETC0DE" not in body, key
+    finally:
+        with world["app"].app_context():
+            world["db"].session.get(UserStudy, world["id"]).settings = saved
+            world["db"].session.commit()
+
+
+def _join_page_message(world):
+    """The largest message a page of the app sends: the shared join page's screen-size error (message_reporting.js
+    reportError: the error text, the page's address, the join fields and the screen sizes)."""
+    sizes = {k: 1080 for k in ("window.screen.height", "document.body.scrollHeight", "window.innerHeight",
+                               "window.screen.availHeight", "document.body.clientHeight", "window.screen.width",
+                               "document.body.scrollWidth", "window.innerWidth", "window.screen.availWidth",
+                               "document.body.clientWidth")}
+    return {
+        "message": "Sorry but for this user study, you need a larger resolution (at least 1280x720 pixels or "
+                   "higher). In the case you are using a mobile or tablet, please try again from a laptop or "
+                   "desktop PC.",
+        "type": "error",
+        "source": "https://study.example.org/utils/join?guid=%s&continuation_url=%%2Fsae_steering%%2Fon-joined"
+                  "&PROLIFIC_PID=5a9d64f5f6dfdd0001eaa73d&STUDY_ID=5a9d64f5f6dfdd0001eaa73d"
+                  "&SESSION_ID=5a9d64f5f6dfdd0001eaa73d" % PLUGIN_GUIDS["sae_steering"],
+        "time": "2026-11-29T10:00:00.000Z",
+        "extra": {"email": "", "gender": 2, "age_group": 3, "education": 4, "ml_familiar": True,
+                  "user_study_guid": PLUGIN_GUIDS["sae_steering"], "lang": "en", "screen_sizes": sizes},
+    }
+
+
+def test_messages_are_stored_only_for_a_participation_and_only_up_to_the_limit(world):
+    from server.platform.persistence.base_models import Message
+    from server.plugins.utils.interaction_routes import MAX_MESSAGE_BYTES
+
+    def messages():
+        with world["app"].app_context():
+            rows = [(m.participation, json.loads(m.data)) for m in Message.query.order_by(Message.id).all()]
+            world["db"].session.remove()
+        return rows
+
+    real = _join_page_message(world)
+    assert len(json.dumps(real)) < 2048 < MAX_MESSAGE_BYTES  # the page's own messages stay far under the limit
+    before = messages()
+    for who in (ANON, OTHER, CREATOR, ADMIN):  # no participation: nothing is stored
+        assert send(world, who, "POST", "/utils/on-message", real)[0] == 204, who
+    assert messages() == before
+
+    assert send(world, PART, "POST", "/utils/on-message", real)[0] == 200
+    stored = messages()[len(before):]
+    assert stored == [(world["pid_part"], real)]
+
+    too_large = dict(real, extra={"blob": "x" * MAX_MESSAGE_BYTES})
+    assert send(world, PART, "POST", "/utils/on-message", too_large)[0] == 413
+    assert send(world, PART, "POST", "/utils/on-message", ["not", "an", "object"])[0] == 400
+    # the session's participation, whatever the message says (before: a 500)
+    assert send(world, PART, "POST", "/utils/on-message", {"participation_id": world["pid"], "message": "m"})[0] == 200
+    assert messages()[len(before) + 1:] == [(world["pid_part"], {"message": "m"})]
+
+
+def test_the_login_continues_only_to_an_address_of_this_app(world):
+    from urllib.parse import urlencode
+
+    for crafted in CRAFTED:
+        resp = world["app"].test_client().post("/login?" + urlencode({"next": crafted}),
+                                               data={"email": EMAIL[CREATOR], "password": "password-1"})
+        assert resp.status_code == 400, crafted
+    resp = world["app"].test_client().post("/login?next=/notify%3Fguid%3Dx",
+                                           data={"email": EMAIL[CREATOR], "password": "password-1"})
+    assert resp.status_code == 302 and resp.headers["Location"].endswith("/notify?guid=x")

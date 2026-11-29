@@ -238,8 +238,21 @@ def by_participation_arg(name: str = "participation_id", plugin: Optional[str] =
     return find
 
 
-def safe_continuation(url, default: str = "/administration") -> str:
-    """``url`` when it stays on this server (a path), else ``default`` (no open redirect)."""
-    if url and isinstance(url, str) and url.startswith("/") and not url.startswith("//") and is_safe_url(url, set()):
-        return url
-    return default
+def is_local_address(url) -> bool:
+    """True for an address inside this app: a path such as ``/sae_steering/on-joined?guid=x``. Never another host
+    (``https://…``, ``//host``, ``/\\host``), and nothing with a backslash, a space or a control character (a
+    browser drops tabs and newlines from an address, so ``/<tab>/host`` would become ``//host``)."""
+    return bool(
+        url
+        and isinstance(url, str)
+        and url.startswith("/")
+        and not url.startswith("//")
+        and "\\" not in url
+        and not any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url)
+        and is_safe_url(url, set())
+    )
+
+
+def safe_continuation(url, default: Optional[str] = "/administration") -> Optional[str]:
+    """``url`` when it is an address inside this app (is_local_address), else ``default`` (no open redirect)."""
+    return url if is_local_address(url) else default

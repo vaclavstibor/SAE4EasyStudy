@@ -109,14 +109,28 @@ def on_input():
     return body, status
 
 
+#: the largest message /on-message stores. The pages' own messages (static/message_reporting.js: the shared join
+#: page's screen-size error with the participant's join fields and screen sizes, layoutshuffling's "Attempt to
+#: navigate back") are a few hundred bytes, under 2 KB with a long address.
+MAX_MESSAGE_BYTES = 16 * 1024
+
+
 def on_message():
-    if "participation_id" in flask.session:
-        participation = Participation.query.filter(
-            Participation.id == flask.session["participation_id"]
-        ).first().id
-    else:
-        participation = None
-    log_message(participation, **request.get_json())
+    """A page's message (an error it met) for the participant's own participation (2026-11-29: only from a session
+    that has a participation, at most MAX_MESSAGE_BYTES; before, anyone could store messages of any size)."""
+    participation_id = flask.session.get("participation_id")
+    if participation_id is None:
+        return "no-participation", 204
+    if request.content_length is None or request.content_length > MAX_MESSAGE_BYTES:
+        return "message too large", 413
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return "expected a JSON object", 400
+    participation = Participation.query.filter(Participation.id == participation_id).first()
+    if participation is None:
+        return "no-participation", 204
+    payload.pop("participation_id", None)  # the message's participation is the session's
+    log_message(participation.id, **payload)
     return "OK"
 
 

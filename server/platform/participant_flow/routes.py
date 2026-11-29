@@ -16,7 +16,14 @@ from flask_login import current_user
 from markupsafe import Markup
 from werkzeug.utils import secure_filename
 
-from server.platform.auth.access import JSON, PAGE, by_guid_query, login_required_for, study_required
+from server.platform.auth.access import (
+    JSON,
+    PAGE,
+    by_guid_query,
+    login_required_for,
+    safe_continuation,
+    study_required,
+)
 from server.platform.persistence.base_models import UserStudy
 from server.platform.shared.common import (
     get_abs_project_root_path,
@@ -102,6 +109,39 @@ def emit_assets(plugin_name: str, filename: str) -> Markup:
     return Markup(asset_url)
 
 
+def local_address(value) -> Optional[str]:
+    """``value`` when it is an address inside this app (a path, auth/access.py is_local_address), else None.
+
+    The addresses a participant page posts to, fetches from or continues to come in its link (built by the plugin);
+    one that names another site is never followed and never rendered into the page (2026-11-29)."""
+    return safe_continuation(value, None)
+
+
+def plugin_address(plugin_name: str, endpoint: str) -> Optional[str]:
+    """The address of ``<plugin_name>.<endpoint>``, or None when the plugin has no such page."""
+    try:
+        return url_for(f"{plugin_name}.{endpoint}")
+    except Exception:  # werkzeug BuildError: no such endpoint
+        return None
+
+
+# plugin name -> fn() giving the address a questionnaire page posts to when its link names none, or one outside this
+# app (the steering plugin registers its next step from the participant's session; routes/study.py)
+_QUESTIONNAIRE_CONTINUATIONS = {}
+
+
+def register_questionnaire_continuation(plugin_name: str, fn) -> None:
+    _QUESTIONNAIRE_CONTINUATIONS[plugin_name] = fn
+
+
+def _bad_link(tr, **params):
+    """The error page for a link whose own addresses lead out of this app (400)."""
+    return render_template(
+        "error.html", **_error_params(tr, alert_text="This link is not valid. Please use the link you were given.",
+                                      **params)
+    ), 400
+
+
 @bp.context_processor
 def participant_flow_context():
     return {
@@ -157,7 +197,9 @@ def join():
     if "guid" not in request.args:
         flask.abort(400, "Guid must be provided")
 
-    params = dict(request.args)
+    # only what the page needs from its link: a value of the query string never reaches the page unchecked (before
+    # 2026-11-29 every parameter did, footer_override included, which the error page renders as HTML)
+    params = {"guid": request.args.get("guid")}
     params["email"] = current_user.email if current_user.is_authenticated else ""
     params["lang"] = get_lang()
 
@@ -248,15 +290,26 @@ def join():
     if "disable_demographics" in config:
         params["disable_demographics"] = config["disable_demographics"]
 
+    # the form's target: the link's address when it is inside this app, else the study plugin's own next page
+    params["continuation_url"] = local_address(request.args.get("continuation_url")) or plugin_address(
+        study.parent_plugin, "on_joined"
+    )
+    if params["continuation_url"] is None:
+        return _bad_link(tr)
+
     return render_template("join.html", **params)
 
 
 @bp.route("/preference-elicitation", methods=["GET", "POST"])
 @multi_lang
 def preference_elicitation():
+    # the page's form target and the two addresses its script fetches from: given by the consuming plugin's link, and
+    # only addresses inside this app (there is no default: a link without them, or with another site's, is refused)
+    addresses = {}
     for required_param in ("continuation_url", "initial_data_url", "search_item_url"):
-        if required_param not in request.args:
-            flask.abort(400, f"{required_param} must be provided by the consuming plugin")
+        addresses[required_param] = local_address(request.args.get(required_param))
+        if addresses[required_param] is None:
+            flask.abort(400, f"{required_param} must be provided by the consuming plugin (an address of this app)")
 
     config = load_user_study_config(flask.session["user_study_id"]) or {}
     impl = config.get("selected_preference_elicitation", "")
@@ -281,9 +334,7 @@ def preference_elicitation():
     params["hint_lead"] = tr("elicitation_hint_lead")
     params["hint"] = tr("elicitation_hint")
     params["title"] = tr("elicitation_title")
-    params["continuation_url"] = request.args.get("continuation_url")
-    params["initial_data_url"] = request.args.get("initial_data_url")
-    params["search_item_url"] = request.args.get("search_item_url")
+    params.update(addresses)
     params["not_enough_movies_detail"] = tr("elicitation_not_enough_movies_detail")
     params["not_enough_movies_header"] = tr("elicitation_not_enough_movies_header")
     params["elicitation_hint_override"] = None
@@ -446,7 +497,13 @@ def final_questionnaire():
     params["header"] = request.args.get("header_override") or tr("questionnaire_header")
     hint_override = request.args.get("hint_override")
     params["hint"] = tr("questionnaire_hint") if hint_override is None else hint_override
-    params["continuation_url"] = request.args.get("continuation_url")
+    # the form's target: the link's address when it is inside this app, else the study plugin's own next step
+    continuation = local_address(request.args.get("continuation_url"))
+    if continuation is None and user_study.parent_plugin in _QUESTIONNAIRE_CONTINUATIONS:
+        continuation = local_address(_QUESTIONNAIRE_CONTINUATIONS[user_study.parent_plugin]())
+    if continuation is None:
+        return _bad_link(tr, footer_override=conf.get("text_overrides", {}).get("footer"))
+    params["continuation_url"] = continuation
     params["finish"] = request.args.get("finish_override") or tr("questionnaire_finish")
     params["hide_embedded_questionnaire_heading"] = (
         request.args.get("hide_embedded_questionnaire_heading") or ""
@@ -454,7 +511,11 @@ def final_questionnaire():
     params.update(_resolve_min_resolution(conf, tr))
 
     explicit_file = request.args.get("questionnaire_file")
+    # only a key that names a questionnaire (any other key would show a setting such as the Prolific completion code
+    # in the error message below)
     questionnaire_key = request.args.get("questionnaire_key", "questionnaire_file")
+    if questionnaire_key not in ("questionnaire_file", "phase_questionnaire_file"):
+        questionnaire_key = "questionnaire_file"
     questionnaire_filename = explicit_file or conf.get(questionnaire_key)
     if not questionnaire_filename:
         tr = get_tr(languages, get_lang())

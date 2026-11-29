@@ -75,6 +75,13 @@ from .service.event_context import resolve_event_context  # noqa: E402
 register_context_resolver(PLUGIN_NAME, resolve_event_context)
 register_completeness_provider(PLUGIN_NAME, check_study)
 
+# a questionnaire page whose link names no address inside the app posts to the participant's next step (2026-11-29)
+from server.platform.participant_flow.routes import register_questionnaire_continuation  # noqa: E402
+
+from .routes.study import questionnaire_continuation  # noqa: E402
+
+register_questionnaire_continuation(PLUGIN_NAME, questionnaire_continuation)
+
 # every pick and un-pick of the movie-picking page into the event log (2026-11-28)
 from .service import elicitation_hooks  # noqa: E402
 

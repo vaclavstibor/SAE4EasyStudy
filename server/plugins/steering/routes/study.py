@@ -146,9 +146,19 @@ def join():
         url_for(
             "utils.join",
             continuation_url=url_for(f"{PLUGIN_NAME}.on_joined"),
-            **request.args,
+            # the shared join page continues to this plugin, whatever the link says
+            **{k: v for k, v in request.args.items() if k != "continuation_url"},
         )
     )
+
+
+def questionnaire_continuation():
+    """Where a questionnaire page posts when its link names no address inside this app (participant_flow/routes.py):
+    the participant's next step, as next_phase and finish_user_study set it (an approach's questionnaire while a
+    block change is pending, else the final questionnaire)."""
+    if "pending_next_phase" in session:
+        return url_for(f"{PLUGIN_NAME}._advance_phase")
+    return url_for(f"{PLUGIN_NAME}._complete_study")
 
 
 PREVIEW_FRESH_KEYS = (

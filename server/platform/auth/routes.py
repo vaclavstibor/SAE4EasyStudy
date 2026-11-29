@@ -11,13 +11,12 @@ import os
 
 import flask
 from flask_login import current_user, login_user, logout_user
-from is_safe_url import is_safe_url
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from server.platform.persistence.base_models import LoginForm, SignupForm, User
 from server.platform.persistence.db import db
 
-from .access import PAGE, login_required_for
+from .access import PAGE, is_local_address, login_required_for
 
 auth = flask.Blueprint("auth", __name__)
 
@@ -50,7 +49,7 @@ def login_post():
 
             next_url = flask.request.args.get("next")
             print(f"next={next_url}")
-            if next_url and not is_safe_url(next_url, {}):
+            if next_url and not is_local_address(next_url):  # only an address inside this app
                 return flask.abort(400)
 
             return flask.redirect(next_url or flask.url_for("main.administration"))
