@@ -93,3 +93,16 @@ def load_user_study_config_by_guid(guid):
     if not user_study:
         return None
     return json.loads(user_study.settings)
+
+
+def study_state(study) -> str:
+    """A study's state in the administration page's words, for the researcher pages: "error" (its set-up failed),
+    "setting-up", "open" (it takes new participants) or "closed". The participant pages of the steering plugin never
+    ask (only its join route reads whether a study is open: tests/plugins/steering/test_closed_study.py)."""
+    if study is None:
+        return "missing"
+    if study.initialization_error:
+        return "error"
+    if not study.initialized:
+        return "setting-up"
+    return "open" if study.active else "closed"

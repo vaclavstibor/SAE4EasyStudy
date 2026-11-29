@@ -123,7 +123,8 @@ python qa/compare_mockups.py --shots /tmp/shots --out qa/screenshots/2026-11-28-
 
 The researcher pages (administration, new study, custom design, login, sign-up, notify, results; their rules are in
 `server/static/admin.css`) the same way. `--admin-form` makes studies THROUGH the create form and checks what is
-stored: both presets equal their config files (plus the completion code and name typed), an untouched custom design
+stored: both presets equal their config files (plus the completion code typed; one also a name and 60 participants
+needed, the other none: nothing is added for an empty field), an untouched custom design
 equals the three-way config, custom studies get one approach per control, and the questionnaire switch: with
 "A different one for each approach" A keeps the block questionnaire, B an old template, C a pasted one, which is
 stored with the uploads word for word and counted like an upload (kind, size, statements); the end of the study keeps
@@ -136,6 +137,24 @@ preset chosen with a name typed; the custom design with a pasted questionnaire o
 python qa/ui_inprocess.py --admin-form --out /tmp/admin_shots --work /tmp/admin_db
 python qa/ui_inprocess.py --admin-mockup --out /tmp/admin_mockup --work /tmp/admin_mockup_db
 python qa/compare_mockups.py --researcher --shots /tmp/admin_mockup --out qa/screenshots/2026-11-28-rebuild
+```
+
+The study dashboard (the results page) and the participant page (rebuild of 2026-11-28 to `dashboard_1440x900.png`
+and `journey_1440x900.png`): `--dashboard` runs the stubbed simulation of the three-way study (80 participants, both
+channels, drop-outs) into a temporary folder inside `qa/sim/` (or takes one with `--sim DIR`), copies its database,
+names the study, sets 100 participants needed, spreads the participants over realistic times (finishers in the last
+hours, six drop-outs still in the study at different places, six who joined 4 to 6 hours ago), marks one finisher as
+a test and one as withdrawn, and adds a study nobody joined, one being set up and one whose set-up failed. It shoots
+every tab at 1440 and 1280, the downloads menu, the journeys of a finisher and of two drop-outs, the closed study
+(its answers shown) and the odd states, and checks that every figure on the page equals the audited endpoints'
+(`study-monitor`, `fetch-results`, the event log's status): the four figures, the recording line, who is in the study
+and where, every card figure, the order balance, each participant's status and attention checks, who answered each
+questionnaire, the ratings and rankings once closed, the steps of a participant page against the journey's
+timeline, and the participant download's code. It removes the simulation folder and its questionnaire copy at the end:
+
+```bash
+python qa/ui_inprocess.py --dashboard --out /tmp/dash_shots --work /tmp/dash_db
+python qa/compare_mockups.py --dashboard --shots /tmp/dash_shots --out qa/screenshots/2026-11-28-rebuild
 ```
 
 The researcher pages the same way: `--admin-form` signs up, makes a study from each preset THROUGH the create form

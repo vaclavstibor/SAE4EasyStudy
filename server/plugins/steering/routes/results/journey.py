@@ -2,13 +2,17 @@
 
 The timeline is the participant's ``study_event`` rows in the order they happened (the same steps
 ``scripts/reconstruct_journey.py`` prints from an export); the per-block summary counts the block's events
-(results/activity.py). The researcher sees the free text (goals, requests, comments) here: this view reads the live
-database, not the anonymised export.
+(results/activity.py). The researcher sees the free text (goals, requests) here: this view reads the live
+database, not the anonymised export. The questionnaires' answers are left out while the study is open
+(results/dashboard.py).
+
+The participant's page (rebuild of 2026-11-28 to ui_mockups/journey_1440x900.png): its own address, the steps in plain
+words (results/participant_view.py), and the participant's rows of the anonymised export as a download.
 """
 
-from flask import jsonify
+from flask import Response, abort, g, jsonify, render_template, url_for
 
-from server.platform.auth.access import JSON, by_participation_arg, study_required
+from server.platform.auth.access import JSON, PAGE, by_participation_arg, study_required
 
 from server.platform.eventlog.models import StudyEvent
 from server.platform.persistence.base_models import Participation, UserStudy
@@ -124,7 +128,9 @@ def participant_journey(participation_id):
     last = max((e["server_ts"] for e in events if e["server_ts"]), default=None)
     end = finished or last
     duration_sec = int((end - joined).total_seconds()) if joined and end else None
-    return jsonify({
+    from ...results.dashboard import answers_shown, journey_without_answers
+
+    return jsonify(journey_without_answers({
         "participation_id": participation.id,
         "study_guid": user_study.guid if user_study else None,
         "participant": {
@@ -148,4 +154,53 @@ def participant_journey(participation_id):
             "total_interactions": len(step_list),
             "type_counts": {t: sum(1 for s in step_list if s["type"] == t) for t in sorted({s["type"] for s in step_list})},
         },
-    })
+    }, open_study=not answers_shown(user_study)))
+
+
+@bp.route("/results/participant/<int:participation_id>")
+@study_required(PAGE, by_participation_arg("participation_id", "sae_steering"))
+def participant_page(participation_id):
+    """One participant: the facts box and every step in plain words (results/participant_view.py)."""
+    from ...results import participant_view
+    from ...results.dashboard import answers_shown
+    from ...study_config import normalize_study_config
+    from .views import study_head
+
+    participation = Participation.query.filter(Participation.id == participation_id).first()
+    if participation is None:  # (only reachable with the access checks off, in tests)
+        abort(404)
+    study = getattr(g, "study", None) or UserStudy.query.filter(UserStudy.id == participation.user_study_id).first()
+    conf = normalize_study_config(safe_parse_json(study.settings))
+    view = participant_view.build(participation, study, conf, answers_shown(study))
+    return render_template(
+        "sae_steering_participant.html",
+        study=study_head(study),
+        view=view,
+        dashboard_url=url_for("sae_steering.results", guid=study.guid),
+        events_url=url_for("sae_steering.participant_events", participation_id=participation.id),
+        flag_url=url_for("sae_steering.flag_participation", participation_id=participation.id),
+    )
+
+
+@bp.route("/results/participant/<int:participation_id>/events")
+@study_required(PAGE, by_participation_arg("participation_id", "sae_steering"))
+def participant_events(participation_id):
+    """The participant's rows of the anonymised export (every file of it, free text withheld, the code of the results
+    page). A test or withdrawn participation is in no download (409)."""
+    from server.platform.eventlog import export
+
+    from ...service.study_monitor import code_key, code_of, flag_of
+
+    participation = Participation.query.filter(Participation.id == participation_id).first()
+    if participation is None:  # (only reachable with the access checks off, in tests)
+        abort(404)
+    flag = flag_of(participation)
+    if flag:
+        return jsonify({"error": "this participation is marked as %s: it is left out of every download" % flag}), 409
+    study = getattr(g, "study", None) or UserStudy.query.filter(UserStudy.id == participation.user_study_id).first()
+    key = code_key()
+    files = export.build_export(study.guid, anonymise=True, code_key=key, participation_ids=[participation.id])
+    name = "participant_%s_events_anon_v%d.zip" % (code_of(participation, key), export.EXPORT_VERSION)
+    response = Response(export.zip_bytes(files), mimetype="application/zip")
+    response.headers["Content-Disposition"] = "attachment; filename=%s" % name
+    return response

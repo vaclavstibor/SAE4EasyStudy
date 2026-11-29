@@ -370,6 +370,7 @@ def steps(events: Iterable[dict], *, rounds: int = 3, verbose: bool = False) -> 
             "block": (e["approach_index"] + 1) if in_block else None, "approach_id": e["approach_id"] if in_block else None,
             "round": rnd, "final": bool(in_block and rnd == ctx["rounds"] + 1),
             "action": action, "object": obj, "value": value,
+            "payload": e["payload"],  # the event's own data (the results page's participant view words it)
         })
     return out
 

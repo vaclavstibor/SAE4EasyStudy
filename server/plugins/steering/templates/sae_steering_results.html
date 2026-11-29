@@ -1,14 +1,18 @@
-<!DOCTYPE html>
+{% set named = (study.config.study_name or '') | string | trim %}{% set title = named or study.design %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SAE Steering Results</title>
+    <title>{{ title }} · Results</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
 <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"> {# the researcher pages' own rules, after study.css #}
 </head>
+{# The study dashboard (rebuild of 2026-11-28 to docs/plan-2026-11-26/ui_mockups/dashboard_1440x900.png). Every figure
+   comes from the audited endpoints: dashboard-data (results/dashboard.py: the results payload, without what the
+   participants answered while the study is open), study-monitor (counts, "in the study right now", order balance) and
+   the event log's status (recording health, each participant's log). Nothing is recomputed here. #}
 <body class="r-page results-page">
     {# the researcher pages' top bar (admin.css section 1) #}
     <header class="top">
@@ -17,926 +21,652 @@
         <div class="acct"><span>{{ current_user.get_id() }}</span><a class="btn small" href="{{ url_for('auth.logout') }}">Log out</a></div>
         {% endif %}
     </header>
-    <div class="page results">
-        <div class="results-head">
-            <div>
-                <h1>Study results <span class="guid">{{ guid }}</span></h1>
-                <p class="subtitle">Who joined and finished, the event log's health, each approach's use, the questionnaires, and each participant's journey.</p>
+    <main class="page dash" id="dashboard" data-status="{{ study.status.key }}">
+        <nav class="crumb"><a href="{{ url_for('main.administration') }}">&larr; Studies</a></nav>
+        <div class="dash-head">
+            <div class="head-text">
+                <h1><span class="study-title">{{ title }}</span>
+                    <span class="status {{ study.status.cls }}" id="study-status">{{ study.status.text }}</span></h1>
+                <p>{% if named %}{{ study.design }} · {% endif %}created <time data-format="date" datetime="{{ study.created }}">{{ (study.created or '')[:10] }}</time>{% if study.ready %} · link <a class="link-code" href="{{ study.join_url }}" target="_blank" rel="noopener" title="Open the participant link: {{ study.join_url }}">…/join?guid={{ study.guid[:8] }}…{{ study.guid[-4:] }}</a>{% endif %}</p>
+                {% if study.status.key == 'error' %}<p class="err">The set-up failed: {{ study.error_line }}</p>{% endif %}
             </div>
-            <a href="{{ url_for('main.administration') }}" class="btn small quiet">All studies</a>
-        </div>
-        {# every download in one row; the anonymised export is the one the analysis reads, so it is the primary #}
-        <div class="downloads" id="downloads">
-            <span class="lbl">Downloads</span>
-            <a href="{{ url_for('eventlog.admin_export', guid=guid) }}" class="btn small primary" title="What the analysis reads: a versioned ZIP of the event log, the participants and the derived tables; participant ids replaced by random codes, free text withheld.">Export anonymised (ZIP)</a>
-            <div class="group">
-                <a href="{{ export_csv_url }}" class="btn" title="ZIP of one CSV per typed audit table, with the participation ids of this database (not anonymised).">Download CSV bundle (ZIP)</a>
-                <button id="export-btn" class="btn" title="The figures this page shows, as JSON (the page's own data).">Download analytics (JSON)</button>
-                <a href="{{ export_raw_url }}" class="btn" title="Every typed audit row per participant, with identifiers (uuid, e-mail, Prolific IDs) and free text: keep outside git.">Download raw events (JSON)</a>
-                <a href="{{ url_for('eventlog.admin_export', guid=guid, raw=1) }}" class="btn" title="Administrators only: the files of the anonymised export with the identifiers (participation id, uuid, e-mail, Prolific IDs, extra data) and the free text kept: keep outside git.">Export raw with identifiers (admin)</a>
-            </div>
-        </div>
-        <p class="subtitle" id="downloads-note">Every download leaves out the test and withdrawn participations (the anonymised and the admin export count them in manifest.json under left_out); their rows stay in the database and come back if the mark is cleared.</p>
-
-        <div class="stats-row">
-            <div class="stat-item"><div class="stat-value" id="stat-total">-</div><div class="stat-label">Joined</div></div>
-            <div class="stat-item"><div class="stat-value" id="stat-completed">-</div><div class="stat-label">Completed</div></div>
-            <div class="stat-item"><div class="stat-value" id="stat-inprogress">-</div><div class="stat-label">Not finished</div></div>
-            <div class="stat-item"><div class="stat-value" id="stat-with-prolific">-</div><div class="stat-label">Joined via Prolific</div></div>
-        </div>
-
-        <div class="section" id="recording-panel">
-            <div class="section-header">
-                <h2>Data recording</h2>
-                <div>
-                    <button id="recheck-btn" class="btn small" title="Recompute the completeness verdicts now.">Recheck completeness</button>
-                </div>
-            </div>
-            <div class="stats-row" id="recording-stats">
-                <div class="stat-item"><div class="stat-value" id="rec-epm">-</div><div class="stat-label">Events / min (last 5 min)</div></div>
-                <div class="stat-item"><div class="stat-value" id="rec-errors">-</div><div class="stat-label">Write errors, all studies (1 h)</div></div>
-                <div class="stat-item"><div class="stat-value" id="rec-outbox">-</div><div class="stat-label">Outbox backlog, all studies</div></div>
-                <div class="stat-item"><div class="stat-value" id="rec-incomplete">-</div><div class="stat-label">Finished with data missing</div></div>
-                <div class="stat-item"><div class="stat-value" id="rec-abandoned">-</div><div class="stat-label">Abandoned (&gt;3 h)</div></div>
-            </div>
-            <table class="data-table" id="completeness-table" style="margin-top:12px;display:none;">
-                <thead><tr><th>Participation</th><th>Finished</th><th>Complete</th><th>Events at the check</th><th>Missing</th></tr></thead>
-                <tbody id="completeness-tbody"></tbody>
-            </table>
-        </div>
-
-        <div class="section" id="monitor-panel">
-            <div class="section-header">
-                <h2>Study monitor</h2>
-                <div id="preview-links" title="Opens the study as a participant with this approach first; the participation is marked as a test."></div>
-            </div>
-            <p class="subtitle" id="monitor-totals">Loading…</p>
-            <table class="data-table" id="slot-table">
-                <thead><tr><th>Order</th><th>Channel</th><th>Completed</th><th>In progress</th><th>Abandoned (&gt;3 h)</th><th>Total</th></tr></thead>
-                <tbody id="slot-tbody"></tbody>
-            </table>
-            <h3>Incomplete participations</h3>
-            <table class="data-table" id="incomplete-table">
-                <thead><tr><th>Participation</th><th>Channel</th><th>Order</th><th>Joined (UTC)</th><th>Minutes</th><th>Status</th><th>Last event</th><th></th></tr></thead>
-                <tbody id="incomplete-tbody"></tbody>
-            </table>
-            <p class="subtitle" style="margin-top:8px;">Test and withdrawn participations are left out of every count on this page and of every download above.</p>
-            <div class="flag-row">
-                <label class="lbl" for="flag-pid">Participation id</label>
-                <input id="flag-pid" class="input" type="number" min="1">
-                <button class="btn small" data-flag="test">Mark as test</button>
-                <button class="btn small" data-flag="withdrawn">Mark as withdrawn</button>
-                <span id="flag-status"></span>
-            </div>
-        </div>
-
-        <div class="tabs">
-            <button class="tab active" data-tab="overview">Overview</button>
-            <button class="tab" data-tab="modalities">Modalities</button>
-            <button class="tab" data-tab="questionnaires">Questionnaires</button>
-            <button class="tab" data-tab="participants">Participants</button>
-            <button class="tab" data-tab="journey">Journey</button>
-        </div>
-
-        <!-- ========================= OVERVIEW TAB ========================= -->
-        <div class="tab-panel active" id="tab-overview">
-            <div class="section">
-                <div class="section-header">
-                    <h2>Approach Overview</h2>
-                    <p>Per approach (whatever its place in a participant's order), counted from the event log. Test and withdrawn participations are left out.</p>
-                </div>
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Approach</th>
-                                <th title="Participants who started this approach / finished it (its last list confirmed)">Started / finished</th>
-                                <th title="Lists shown in a finished block: the first list, one after each round, the final list">Lists per finished block</th>
-                                <th title="Movies selected on a list and confirmed, per list">Selected per list</th>
-                                <th title="Rounds whose Get Recommendations changed nothing that acts (the next list says so)">Rounds without change</th>
-                                <th title="From the first list to the last confirmation, finished blocks">Minutes per finished block</th>
-                            </tr>
-                        </thead>
-                        <tbody id="approach-table"></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="section">
-                <div class="section-header">
-                    <h2>Selected Movie Ranks by Approach</h2>
-                    <p>Where in the recommendation list did participants pick the movies they liked? Tighter to the top means the steered ordering matched their taste.</p>
-                </div>
-                <div class="chart-grid">
-                    <div class="chart-card">
-                        <div class="chart-title">Selected movie rank distribution</div>
-                        <div class="chart-sub">Movies selected, by their place in the list (1 = top), one series per approach.</div>
-                        <div class="chart-wrap"><canvas id="rankDistChart"></canvas></div>
+            <div class="head-actions">
+                <button type="button" class="btn" id="copy-link" {% if not study.ready %}disabled title="The link works once the study is set up"{% endif %}>Copy participant link</button>
+                {# every download of the page, with its label and tooltip as before the rebuild #}
+                <details class="menu" id="downloads">
+                    <summary class="btn">Downloads <i class="chev" aria-hidden="true"></i></summary>
+                    <div class="menu-pop" role="menu">
+                        <a role="menuitem" class="menu-item" href="{{ url_for('eventlog.admin_export', guid=guid) }}" title="What the analysis reads: a versioned ZIP of the event log, the participants and the derived tables; participant ids replaced by random codes, free text withheld.">Export anonymised (ZIP)</a>
+                        <a role="menuitem" class="menu-item" href="{{ export_csv_url }}" title="ZIP of one CSV per typed audit table, with the participation ids of this database (not anonymised).">Download CSV bundle (ZIP)</a>
+                        <button role="menuitem" type="button" class="menu-item" id="export-btn" title="The figures this page shows, as JSON (the page's own data).">Download analytics (JSON)</button>
+                        <a role="menuitem" class="menu-item" href="{{ export_raw_url }}" title="Every typed audit row per participant, with identifiers (uuid, e-mail, Prolific IDs) and free text: keep outside git.">Download raw events (JSON)</a>
+                        <a role="menuitem" class="menu-item" href="{{ url_for('eventlog.admin_export', guid=guid, raw=1) }}" title="Administrators only: the files of the anonymised export with the identifiers (participation id, uuid, e-mail, Prolific IDs, extra data) and the free text kept: keep outside git.">Export raw with identifiers (admin)</a>
+                        <p class="menu-note" id="downloads-note">Every download leaves out the test and withdrawn participations (the anonymised and the admin export count them in manifest.json under left_out); their rows stay in the database and come back if the mark is cleared.</p>
                     </div>
-                    <div class="chart-card">
-                        <div class="chart-title">Selection Dynamics</div>
-                        <div class="chart-sub">Clicks that selected a movie and clicks that unselected one, per approach.</div>
-                        <div class="table-wrap">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th>Approach</th>
-                                        <th>Participants who selected</th>
-                                        <th>Selections</th>
-                                        <th>Unselected again</th>
-                                        <th>Selections / participant</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="selection-dynamics-table"></tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="section">
-                <div class="section-header">
-                    <h2>Modality Usage by Approach</h2>
-                    <p>One card per approach: what its participants did with its control and with "Reset all controls", counted from the event log. A figure that has no meaning for an approach is not listed.</p>
-                </div>
-                <div id="modality-breakdown-cards" class="card-grid"></div>
+                </details>
+                {% if study.ready %}
+                <span class="toggle-area" id="toggle-area"
+                      data-active="{{ 'true' if study.status.key == 'open' else 'false' }}"></span>
+                {% endif %}
             </div>
         </div>
 
-        <!-- ========================= MODALITIES TAB ========================= -->
-        <div class="tab-panel" id="tab-modalities">
-            <div id="modalities-empty-state" class="section" style="display:none;">
-                <div class="empty-state">No steerable modalities are enabled in this study's configuration.</div>
+        {% if study.status.key == 'setting-up' %}
+        <div class="note state-note" id="state-note"><b>The study is being set up.</b> Its participant link works once the set-up has finished; the administration page says when. This page fills as participants take part.</div>
+        {% elif study.status.key == 'error' %}
+        <div class="note state-note bad" id="state-note"><b>The set-up of this study failed.</b> Nobody can join it. Delete it on the administration page and create it again; the error is above.</div>
+        {% endif %}
+
+        <section class="kpis" id="kpis">
+            <div class="kpi" id="kpi-finished">
+                <div class="v"><span id="k-finished">–</span>{% if study.participants_needed %} <small>of {{ study.participants_needed }} finished</small>{% else %} <small>finished</small>{% endif %}</div>
+                {% if study.participants_needed %}<div class="pbar2" title="Finished of the {{ study.participants_needed }} participants needed (set when the study was created; it never closes the study)"><i id="k-bar" style="width:0%"></i></div>{% endif %}
+                <div class="l" id="k-attention">&nbsp;</div>
             </div>
-            <div id="modalities-sections"></div>
+            <div class="kpi"><div class="v" id="k-now">–</div><div class="l">in the study right now</div></div>
+            <div class="kpi"><div class="v" id="k-left">–</div><div class="l" title="Not finished 3 hours after joining (the study monitor's rule; their order slot is then free again)">left without finishing (not finished 3 h after joining)</div></div>
+            <div class="kpi"><div class="v" id="k-out">–</div><div class="l" id="k-out-l">left out</div></div>
+        </section>
+
+        <div class="health" id="health">
+            <span class="okdot" id="h-state">Checking the recording…</span>
+            <span title="Events / min (last 5 min): events of this study written per minute over the last five minutes"><b id="h-epm">–</b> events a minute</span>
+            <span title="Write errors, all studies (1 h): events that could not be written to the database in the last hour (they wait in the outbox)"><b id="h-errors">–</b> write errors in the last hour, all studies</span>
+            <span title="Outbox backlog, all studies: events written to the outbox file and not yet stored in the database"><b id="h-outbox">–</b> waiting to be stored, all studies</span>
+            <span title="Finished with data missing: finished participants whose log lacks something the design requires (the completeness check)"><b id="h-missing">–</b> finished with gaps in their log</span>
+            <button type="button" class="btn small quiet" id="recheck-btn" title="Recompute the completeness verdicts now.">Check again</button>
         </div>
 
-        <!-- ========================= QUESTIONNAIRES TAB ========================= -->
-        <div class="tab-panel" id="tab-questionnaires">
-            <div class="section">
-                <div class="section-header">
-                    <h2>Questionnaire Monitor</h2>
-                    <p>The after-block questionnaire per approach (whatever its place in a participant's order) and the final page. Every answer field is detected (Likert / numeric / categorical / text) and summarised; the rankings are shown per approach, mapped back from each participant's own letters.</p>
-                </div>
-                <div id="questionnaire-monitor"></div>
-            </div>
+        <div class="h2row"><h2>In the study right now</h2><span>refreshes every 15 seconds</span></div>
+        <div class="panel">
+            <table class="r-table live-table" id="live-table">
+                <thead><tr><th>Participant</th><th>Came from</th><th>Order of the approaches</th><th>Where they are</th><th>In the study</th><th>Last action</th><th></th></tr></thead>
+                <tbody id="live-body"></tbody>
+            </table>
+            <div class="empty-line" id="live-empty" hidden>Nobody is in the study right now.</div>
         </div>
 
-        <!-- ========================= PARTICIPANTS TAB ========================= -->
-        <div class="tab-panel" id="tab-participants">
-            <div class="section">
-                <div class="section-header">
-                    <h2>Participants &amp; Prolific Identity</h2>
-                    <p>One row per participation. Use the completion URL to pay Prolific participants.</p>
-                </div>
-                <div class="filter-bar">
-                    <label>Status:
-                        <select id="filter-status">
-                            <option value="">All</option>
-                            <option value="completed">Completed</option>
-                            <option value="in_progress">In progress</option>
-                            <option value="abandoned">Abandoned (&gt;3 h)</option>
-                        </select>
-                    </label>
-                    <label>Search:
-                        <input type="search" id="filter-search" placeholder="PID, UUID, language...">
-                    </label>
-                    <label title="Minimum number of correctly answered attention checks for a participant to count as PASS. Defaults to the highest total observed (i.e. every questionnaire must pass).">
-                        Attention-check threshold:
-                        <input type="number" id="attn-threshold" min="0" step="1" style="width:64px;">
-                    </label>
-                </div>
-                <div class="table-wrap">
-                    <table class="data-table" id="participants-table">
-                        <thead>
-                            <tr>
-                                <th>Prolific PID</th>
-                                <th>Status</th>
-                                <th>Joined</th>
-                                <th>Duration</th>
-                                <th>Approach order</th>
-                                <th title="Per-participant attention-check tally across every submitted questionnaire that declared an attention-check spec.">Attention checks</th>
-                                <th>Completion URL</th>
-                                <th>Journey</th>
-                            </tr>
-                        </thead>
-                        <tbody id="participants-tbody"></tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+        <nav class="dtabs" role="tablist" id="tabs">
+            <button type="button" role="tab" class="on" data-tab="use">Use of the approaches</button>
+            <button type="button" role="tab" data-tab="order">Order balance</button>
+            <button type="button" role="tab" data-tab="participants">Participants</button>
+            <button type="button" role="tab" data-tab="questionnaires">Questionnaires</button>
+        </nav>
 
-        <!-- ========================= JOURNEY TAB ========================= -->
-        <div class="tab-panel" id="tab-journey">
-            <div class="section">
-                <div class="section-header">
-                    <h2>Per-Participant Journey Reconstruction</h2>
-                    <p>Every step of one participant from the event log, in the order it happened (R1-R3 = the rounds, final = the final list). Pick a participant from the dropdown (or click "View" in the participants table).</p>
-                </div>
-                <div class="filter-bar">
-                    <label>Participant:
-                        <select id="journey-picker">
-                            <option value="">— select —</option>
-                        </select>
-                    </label>
-                </div>
-                <div id="journey-content">
-                    <div class="empty-state">Select a participant to view their reconstructed journey.</div>
-                </div>
-            </div>
-        </div>
+        {# ---- use of the approaches: one card per approach, the concepts moved, where selected movies were ---- #}
+        <section class="tab-panel on" id="tab-use" role="tabpanel">
+            <div class="usegrid" id="use-cards"></div>
+            <div class="note answers-note" id="use-note" hidden></div>
+            <div class="h2row"><h2>Concepts the participants moved</h2><span>per approach, from the event log</span></div>
+            <div class="concepts" id="concepts"></div>
+            <div class="h2row"><h2>Where the selected movies were in the list</h2><span>movies selected, by their place in the list (1 = top)</span></div>
+            <div class="panel chart-panel"><div class="chart-wrap"><canvas id="rank-chart" aria-label="Selected movies by their place in the list, one series per approach"></canvas></div><div class="empty-line" id="rank-empty" hidden>No movie selected yet.</div></div>
+        </section>
 
-    </div>
+        {# ---- order balance: the monitor's slots by order and entry channel ---- #}
+        <section class="tab-panel" id="tab-order" role="tabpanel">
+            <div class="h2row first"><h2>Order balance</h2><span>by the order of the approaches and where people came from; test and withdrawn left out</span></div>
+            <div class="panel">
+                <table class="r-table" id="order-table">
+                    <thead><tr><th>Order</th><th>Came from</th><th>Finished</th><th>In the study</th><th>Left without finishing</th><th>Total</th></tr></thead>
+                    <tbody id="order-body"></tbody>
+                </table>
+                <div class="empty-line" id="order-empty" hidden>No participants yet.</div>
+            </div>
+        </section>
+
+        {# ---- participants: everyone, with their log and the marks ---- #}
+        <section class="tab-panel" id="tab-participants" role="tabpanel">
+            <div class="filters">
+                <label>Show
+                    <select class="input" id="filter-status">
+                        <option value="">Everyone</option>
+                        <option value="completed">Finished</option>
+                        <option value="not-finished">Not finished</option>
+                        <option value="in_progress">In the study</option>
+                        <option value="abandoned">Left without finishing</option>
+                        <option value="left-out">Left out (test, withdrawn)</option>
+                    </select>
+                </label>
+                <label title="Find one participant by their code on this page, the code a direct participant was shown, or a Prolific ID (shown nowhere on this page)">Find
+                    <input type="search" class="input" id="filter-search" placeholder="Code or Prolific ID">
+                </label>
+                <label title="Minimum number of correctly answered attention checks for a participant to count as PASS. Defaults to the highest total observed (i.e. every questionnaire must pass).">Attention checks needed to pass
+                    <input type="number" class="input" id="attn-threshold" min="0" step="1">
+                </label>
+                <span class="count" id="participants-count"></span>
+            </div>
+            <div class="panel table-scroll">
+                <table class="r-table" id="participants-table">
+                    <thead><tr><th>Participant</th><th>Status</th><th>Started</th><th>Order (the letter they saw)</th><th>Attention checks</th><th>Log</th><th>Completion link</th><th></th></tr></thead>
+                    <tbody id="participants-body"></tbody>
+                </table>
+                <div class="empty-line" id="participants-empty" hidden>No participants yet.</div>
+            </div>
+            <p class="preview-line" id="preview-line" hidden></p>
+        </section>
+
+        {# ---- questionnaires: who answered while open; the answers by approach once closed ---- #}
+        <section class="tab-panel" id="tab-questionnaires" role="tabpanel">
+            <div class="note answers-note" id="q-note" hidden></div>
+            <div class="h2row first"><h2>Who answered</h2><span>reached: finished the approach (or every approach, for the final questions)</span></div>
+            <div class="panel">
+                <table class="r-table" id="progress-table">
+                    <thead><tr><th>Questionnaire</th><th>Reached it</th><th>Answered</th><th>Not answered</th><th>Attention checks passed</th></tr></thead>
+                    <tbody id="progress-body"></tbody>
+                </table>
+                <div class="empty-line" id="progress-empty" hidden>This design has no questionnaire.</div>
+            </div>
+            <div id="answers"></div>
+        </section>
+    </main>
 
     <script>
+        const STUDY = {{ study_js | tojson }};
+        const DATA_URL = "{{ dashboard_url }}";
         const FETCH_URL = "{{ fetch_results_url }}";
-        const JOURNEY_URL_BASE = "{{ journey_url_base }}";
-        const STUDY_GUID = "{{ guid }}";
-        const APPROACH_PALETTE = ["#4a6fa5", "#2d7d46", "#c23c3c", "#7f5aa2"];
+        const MONITOR_URL = "{{ url_for('sae_steering.study_monitor_view', guid=guid) }}";
+        const STATUS_URL = "{{ url_for('eventlog.admin_status', guid=guid) }}";
+        const PARTICIPANT_URL = pid => "{{ participant_url_base }}" + pid;
+        const FLAG_URL = pid => `{{ url_for('sae_steering.flag_participation', participation_id=0) }}`.replace(/0\/flag$/, `${pid}/flag`);
+        const CSRF = "{{ csrf_token() }}";
+        const NAME_OF = Object.fromEntries((STUDY.conditions || []).map(c => [c.id, c.name]));
+        const state = { dash: null, monitor: null, status: null, pending: null, tab: "use" };
+        let rankChart = null;
 
-        let resultsData = null;
-        const chartInstances = {};
+        // ---- small helpers -------------------------------------------------------------------------------------
+        function esc(value) {
+            return String(value == null ? "" : value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        }
+        function num(value, digits = 2) {  // a figure as the endpoint gives it, without trailing zeros
+            if (value === null || value === undefined || Number.isNaN(Number(value))) return "–";
+            const x = Number(value);
+            return Number.isInteger(x) ? String(x) : String(Number(x.toFixed(digits)));
+        }
+        function ago(seconds) {
+            if (seconds === null || seconds === undefined) return "–";
+            if (seconds < 60) return `${Math.max(0, seconds)} s ago`;
+            if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+            return `${Math.floor(seconds / 3600)} h ago`;
+        }
+        function dateText(iso, withTime = true) {
+            if (!iso) return "–";
+            const d = new Date(/Z$|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+            if (Number.isNaN(d.getTime())) return iso;
+            const opts = { day: "numeric", month: "short", year: "numeric" };
+            if (withTime) Object.assign(opts, { hour: "2-digit", minute: "2-digit" });
+            return d.toLocaleString("en-GB", opts);
+        }
+        function shortDate(iso) {  // "28 Nov, 23:39" (the table; the participant's page gives the year)
+            if (!iso) return "–";
+            const d = new Date(/Z$|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+            if (Number.isNaN(d.getTime())) return iso;
+            return `${d.toLocaleString("en-GB", { day: "numeric", month: "short" })}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+        }
+        function orderNames(order) {  // "s → t → c" (the monitor's order) in the approaches' names
+            return String(order || "").split(" → ").map(id => NAME_OF[id] || id).join(" → ");
+        }
+        function token(name, fallback) {
+            return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+        }
+        async function getJson(url) {
+            const res = await fetch(url, { credentials: "same-origin" });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+        }
+        document.querySelectorAll("time[data-format=date]").forEach(t => { t.textContent = dateText(t.getAttribute("datetime"), false); });
 
-        Chart.defaults.font.family = "'IBM Plex Sans', -apple-system, sans-serif";
-        Chart.defaults.color = "#8a8a8a";
-
-        function fmt(value, digits = 2) {
-            if (value === null || value === undefined || Number.isNaN(value)) return "-";
-            return Number(value).toFixed(digits);
-        }
-        function fmtDuration(sec) {
-            if (sec === null || sec === undefined) return "-";
-            const m = Math.floor(sec / 60);
-            const s = sec % 60;
-            return m > 0 ? `${m}m ${s}s` : `${s}s`;
-        }
-        function fmtDate(iso) {
-            if (!iso) return "-";
-            return new Date(iso).toLocaleString();
-        }
-        function statusBadge(s) {
-            if (s === "completed") return '<span class="badge badge-success">completed</span>';
-            if (s === "in_progress") return '<span class="badge badge-warning">in progress</span>';
-            if (s === "abandoned") return '<span class="badge badge-neutral">abandoned</span>';
-            return `<span class="badge badge-neutral">${s || "-"}</span>`;
-        }
-        function approachLabel(name) {
-            if (!name) return "?";
-            return String(name);
-        }
-        function formatApproachOrder(row) {
-            // the order the participant met the approaches, with the neutral letter they saw for each
-            const order = Array.isArray(row.approach_order) ? row.approach_order : null;
-            if (order && order.length) {
-                return order.map(o => `${o.position}. ${escapeHtml(o.name || o.approach_id)}${o.label ? ` (${escapeHtml(o.label)})` : ""}`).join(" → ");
-            }
-            return "-";
-        }
-        function copyToClipboard(text, btn) {
-            navigator.clipboard.writeText(text || "").then(() => {
-                if (btn) { const orig = btn.textContent; btn.textContent = "✓"; setTimeout(() => { btn.textContent = orig; }, 900); }
-            });
-        }
-        function destroyChart(id) {
-            if (chartInstances[id]) { chartInstances[id].destroy(); delete chartInstances[id]; }
-        }
-
-        async function loadResults() {
+        // ---- the head: copy the link, the downloads menu, close / reopen ----------------------------------------
+        document.getElementById("copy-link").addEventListener("click", async event => {
+            const btn = event.currentTarget;
             try {
-                const response = await fetch(FETCH_URL);
-                resultsData = await response.json();
-                // Surface slider_movement under approaches.* too so the
-                // Modalities tab can find it next to modality_breakdown.
-                if (resultsData?.modalities?.slider_movement && resultsData.approaches) {
-                    resultsData.approaches.slider_movement = resultsData.modalities.slider_movement;
-                }
-                renderTopStats(resultsData);
-                renderApproachOverview(resultsData);
-                renderSelectionDynamics(resultsData);
-                renderModalityBreakdownCards(resultsData);
-                renderRankDistribution(resultsData);
-                renderModalitiesTab(resultsData);
-                renderQuestionnaireMonitor(resultsData);
-                renderParticipantsTable(resultsData);
-                renderJourneyPicker(resultsData);
-            } catch (err) {
-                console.error(err);
-                document.getElementById("approach-table").innerHTML =
-                    '<tr><td colspan="6" class="empty-state">Could not load results.</td></tr>';
+                await navigator.clipboard.writeText(STUDY.join_url);
+                btn.textContent = "Copied";
+                setTimeout(() => { btn.textContent = "Copy participant link"; }, 1500);
+            } catch (e) {
+                window.prompt("Copy the participant link:", STUDY.join_url);
             }
-        }
-
-        // ---------- top stats + overview ----------
-        function renderTopStats(data) {
-            const s = data.sample || {};
-            document.getElementById("stat-total").textContent = s.participants_total ?? "-";
-            document.getElementById("stat-completed").textContent = s.participants_completed ?? "-";
-            document.getElementById("stat-inprogress").textContent = s.participants_not_finished ?? s.participants_in_progress ?? 0;
-            const withPid = (data.participants_table || []).filter(p => p.prolific && p.prolific.pid).length;
-            document.getElementById("stat-with-prolific").textContent = withPid;
-        }
-        function renderApproachOverview(data) {
-            const body = document.getElementById("approach-table");
-            const conditions = data.approaches?.conditions || {};
-            const rows = Object.entries(conditions);
-            if (!rows.length) {
-                body.innerHTML = '<tr><td colspan="6">No approach data yet.</td></tr>';
-                return;
-            }
-            body.innerHTML = rows.map(([id, row]) => `
-                <tr>
-                    <td>${escapeHtml(row.label || id)} <span class="mono">(${escapeHtml(id)})</span></td>
-                    <td>${row.started ?? 0} / ${row.finished ?? 0}</td>
-                    <td>${row.lists_per_finished_block == null ? "-" : `${fmt(row.lists_per_finished_block, 2)} of ${row.expected_lists_per_block}`}</td>
-                    <td>${fmt(row.selected_per_list, 2)}</td>
-                    <td>${row.rounds ? `${row.rounds_without_change} of ${row.rounds}` : "-"}</td>
-                    <td>${fmt(row.minutes_per_finished_block, 1)}</td>
-                </tr>
-            `).join("");
-        }
-        function renderSelectionDynamics(data) {
-            const body = document.getElementById("selection-dynamics-table");
-            const dynamics = data.approaches?.selection_dynamics || {};
-            const rows = Object.values(dynamics);
-            if (!rows.length) {
-                body.innerHTML = '<tr><td colspan="5">No feedback events captured yet.</td></tr>';
-                return;
-            }
-            body.innerHTML = rows.map(row => `
-                <tr>
-                    <td>${row.label || "-"}</td>
-                    <td>${row.participants_with_feedback ?? 0}</td>
-                    <td>${row.total_like_events ?? 0}</td>
-                    <td>${row.total_neutral_events ?? 0}</td>
-                    <td>${fmt(row.mean_like_events_per_participant, 3)}</td>
-                </tr>
-            `).join("");
-        }
-        // ---------- modality breakdown (Overview + Modalities tab) ----------
-        function fmtMetricValue(value, fmtKind) {
-            if (value === null || value === undefined) return "—";
-            if (fmtKind === "decimal") return Number(value).toFixed(3);
-            return Number(value).toLocaleString();
-        }
-        function renderModalityBreakdownCards(data) {
-            const container = document.getElementById("modality-breakdown-cards");
-            const breakdown = data.approaches?.modality_breakdown || {};
-            const entries = Object.entries(breakdown);
-            if (!entries.length) {
-                container.innerHTML = '<div class="empty-state">No approaches configured for this study.</div>';
-                return;
-            }
-            container.innerHTML = entries.map(([, approach]) => {
-                const modalities = Object.entries(approach.modalities || {});
-                const modalityBlocks = modalities.length
-                    ? modalities.map(([key, mod]) => `
-                        <div class="modality-block">
-                            <div class="modality-block-title">${mod.label || key}</div>
-                            <div class="kv-grid">
-                                ${(mod.metrics || []).map(m => `
-                                    <div class="kv-key${(m.value === 0 || m.value === null) ? ' muted' : ''}">${m.label}</div>
-                                    <div class="kv-val${(m.value === 0 || m.value === null) ? ' muted' : ''}">${fmtMetricValue(m.value, m.fmt)}</div>
-                                `).join("")}
-                            </div>
-                        </div>
-                    `).join("")
-                    : '<div class="text-muted" style="font-size:12px;">No steerable modalities enabled.</div>';
-                return `
-                    <div class="card modality-card">
-                        <div class="modality-card-header">
-                            <div class="insight-title">${approach.label}</div>
-                            ${approach.steering_mode ? `<span class="modality-mode-pill">${approach.steering_mode}</span>` : ""}
-                        </div>
-                        <div class="modality-card-meta">${approach.participations || 0} participant${approach.participations === 1 ? "" : "s"} started it</div>
-                        ${modalityBlocks}
-                    </div>
-                `;
-            }).join("");
-        }
-
-        // ---------- new charts ----------
-        function renderRankDistribution(data) {
-            destroyChart("rankDistChart");
-            const dist = data.approaches?.rank_distribution || {};
-            // Server returns entries in config order; keep that order.
-            const approachRows = Object.entries(dist);
-            if (!approachRows.length) return;
-            const allRanks = Array.from(new Set(
-                approachRows.flatMap(([, v]) => Object.keys(v.rank_counts || {}))
-            )).map(Number).sort((a, b) => a - b);
-            const datasets = approachRows.map(([, bucket], idx) => ({
-                label: bucket.label || `Approach ${idx + 1}`,
-                data: allRanks.map(r => (bucket.rank_counts || {})[String(r)] || 0),
-                backgroundColor: APPROACH_PALETTE[idx % APPROACH_PALETTE.length],
-                borderRadius: 3,
-            }));
-            chartInstances.rankDistChart = new Chart(document.getElementById("rankDistChart"), {
-                type: "bar",
-                data: { labels: allRanks.map(r => `#${r}`), datasets },
-                options: {
-                    responsive: true, maintainAspectRatio: false,
-                    plugins: { legend: { display: true } },
-                    scales: { y: { ticks: { precision: 0 } } },
-                },
-            });
-        }
-        // ---------- Modalities tab: one section per approach ----------
-        function escapeHtml(value) {
-            const div = document.createElement("div");
-            div.textContent = value == null ? "" : String(value);
-            return div.innerHTML;
-        }
-        function renderModalitiesTab(data) {
-            const container = document.getElementById("modalities-sections");
-            const emptyEl = document.getElementById("modalities-empty-state");
-            // Destroy every chart we might have made on the previous render.
-            Object.keys(chartInstances)
-                .filter(id => id.startsWith("modSliderChart_") || id.startsWith("modTextChart_"))
-                .forEach(destroyChart);
-
-            const breakdown = data.approaches?.modality_breakdown || {};
-            const sliderData = data.approaches?.slider_movement || data.modalities?.slider_movement || {};
-            const concepts = data.approaches?.concepts || {};
-            const entries = Object.entries(breakdown);
-
-            const hasAnySteerable = entries.some(([, approach]) =>
-                (approach.modalities_enabled || []).some(m => ["sliders", "toggles", "text", "examples"].includes(m))
-            );
-            emptyEl.style.display = hasAnySteerable ? "none" : "";
-            if (!hasAnySteerable) {
-                container.innerHTML = "";
-                return;
-            }
-
-
-            const sectionsHtml = entries.map(([approachId, approach], idx) => {
-                const enabled = approach.modalities_enabled || [];
-                const palette = APPROACH_PALETTE[idx % APPROACH_PALETTE.length];
-
-                const slotHtml = [];
-                if (enabled.includes("sliders") || enabled.includes("toggles")) {
-                    const bucket = sliderData[approachId] || { clusters: [] };
-                    const clusterCount = (bucket.clusters || []).length;
-                    const canvasId = `modSliderChart_${approachId}`;
-                    slotHtml.push(`
-                        <div class="chart-card">
-                            <div class="chart-title">Concepts the sliders moved</div>
-                            <div class="chart-sub">Mean size of a slider change sent with Get Recommendations, for the 15 concepts moved most often (n = changes).</div>
-                            <div class="chart-wrap">
-                                ${clusterCount
-                                    ? `<canvas id="${canvasId}"></canvas>`
-                                    : '<div class="empty-state">No slider moved yet.</div>'
-                                }
-                            </div>
-                        </div>
-                    `);
-                }
-                if (enabled.includes("text") || enabled.includes("examples")) {
-                    const rows = (concepts[approachId] && concepts[approachId].kind === "codes") ? concepts[approachId].rows : [];
-                    const what = enabled.includes("text") ? "text requests" : "marks (each Get Recommendations)";
-                    slotHtml.push(`
-                        <div class="chart-card">
-                            <div class="chart-title">Concepts the ${what} moved</div>
-                            <div class="chart-sub">The concepts in the SAE codes of the steps, summed per request (n = requests with the concept; weight signed: positive = more of it).</div>
-                            <div class="table-wrap">
-                                <table class="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Concept</th>
-                                            <th>n</th>
-                                            <th>Mean weight</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>${rows.length
-                                        ? rows.map(r => `
-                                            <tr>
-                                                <td>${escapeHtml(r.label)}</td>
-                                                <td>${r.n ?? 0}</td>
-                                                <td>${fmt(r.mean_weight, 3)}</td>
-                                            </tr>
-                                        `).join("")
-                                        : '<tr><td colspan="3" class="empty-state">No step with a code yet.</td></tr>'
-                                    }</tbody>
-                                </table>
-                            </div>
-                        </div>
-                    `);
-                }
-                if (!slotHtml.length) {
-                    slotHtml.push(`
-                        <div class="chart-card">
-                            <div class="empty-state">This approach has no steerable modalities (only ${enabled.map(e => `<code>${e}</code>`).join(", ") || "none"} enabled).</div>
-                        </div>
-                    `);
-                }
-
-                return `
-                    <div class="section">
-                        <div class="section-header">
-                            <h2>${escapeHtml(approach.label)} ${approach.steering_mode ? `<span class="modality-mode-pill">${escapeHtml(approach.steering_mode)}</span>` : ""}</h2>
-                            <p>Enabled modalities: ${enabled.length ? enabled.map(e => `<code>${escapeHtml(e)}</code>`).join(", ") : "<em>none</em>"}.</p>
-                        </div>
-                        <div class="chart-grid">${slotHtml.join("")}</div>
-                    </div>
-                `;
-            }).join("");
-            container.innerHTML = sectionsHtml;
-
-            // Now that DOM exists, instantiate Chart.js for each slider canvas.
-            entries.forEach(([approachId, approach], idx) => {
-                const enabled = approach.modalities_enabled || [];
-                if (!enabled.includes("sliders") && !enabled.includes("toggles")) return;
-                const bucket = sliderData[approachId];
-                const clusters = (bucket?.clusters || []).slice(0, 15);
-                if (!clusters.length) return;
-                const canvasId = `modSliderChart_${approachId}`;
-                const canvas = document.getElementById(canvasId);
-                if (!canvas) return;
-                chartInstances[canvasId] = new Chart(canvas, {
-                    type: "bar",
-                    data: {
-                        labels: clusters.map(c => c.cluster_label),
-                        datasets: [{
-                            data: clusters.map(c => c.mean_abs_delta),
-                            backgroundColor: APPROACH_PALETTE[idx % APPROACH_PALETTE.length],
-                            borderRadius: 3,
-                        }],
-                    },
-                    options: {
-                        indexAxis: "y",
-                        responsive: true, maintainAspectRatio: false,
-                        plugins: {
-                            legend: { display: false },
-                            tooltip: { callbacks: { label: ctx => `mean |Δ| = ${fmt(ctx.raw, 3)} (n=${clusters[ctx.dataIndex].n})` } },
-                        },
-                    },
-                });
-            });
-        }
-        // ---------- questionnaire monitor ----------
-        function renderQuestionnaireMonitor(data) {
-            const container = document.getElementById("questionnaire-monitor");
-            const groups = data.questionnaires || {};
-            const entries = Object.entries(groups);
-            if (!entries.length) {
-                container.innerHTML = '<div class="empty-state">No questionnaire responses yet.</div>';
-                return;
-            }
-            container.innerHTML = entries.map(([fileKey, group]) => {
-                const approachLabel = group.approach_id != null
-                    ? `${group.approach_name || group.approach_id} (${group.approach_id})`
-                      + (group.attention_total ? ` · attention check passed ${group.attention_passed} of ${group.attention_total}` : "")
-                    : (group.response_type === "final" ? "Final questionnaire" : "");
-                const responseTypeBadge = group.response_type
-                    ? `<span class="badge badge-kind">${group.response_type}</span>`
-                    : "";
-                const fields = Object.entries(group.fields || {});
-                const fieldsHtml = fields.length ? `
-                    <div class="table-wrap">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th>Field</th>
-                                    <th>Kind</th>
-                                    <th>n</th>
-                                    <th>Summary</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${fields.map(([name, summary]) => `
-                                    <tr>
-                                        <td class="mono">${name}</td>
-                                        <td><span class="badge badge-kind">${summary.kind}</span></td>
-                                        <td>${summary.n ?? 0}</td>
-                                        <td>${renderFieldSummary(summary)}</td>
-                                    </tr>
-                                `).join("")}
-                            </tbody>
-                        </table>
-                    </div>
-                ` : '<div class="empty-state">No fields captured.</div>';
-                return `
-                    <div class="q-group">
-                        <div class="q-group-header">
-                            <div class="q-group-title">${fileKey} ${responseTypeBadge}</div>
-                            <div class="q-group-meta">${group.responses ?? 0} responses · ${approachLabel}</div>
-                        </div>
-                        ${fieldsHtml}
-                    </div>
-                `;
-            }).join("");
-        }
-        function renderFieldSummary(summary) {
-            if (!summary) return "-";
-            if (summary.kind === "rank") {
-                return `mean rank ${fmt(summary.mean, 2)} (1 = best) · ranked first by ${summary.ranked_first} of ${summary.n}`;
-            }
-            if (summary.kind === "likert" || summary.kind === "numeric") {
-                const counts = summary.counts || {};
-                const dist = Object.keys(counts).sort((a, b) => Number(a) - Number(b))
-                    .map(k => `${k}=${counts[k]}`).join(", ");
-                return `mean ${fmt(summary.mean, 2)} (min ${summary.min} · max ${summary.max}) — ${dist || "-"}`;
-            }
-            if (summary.kind === "categorical") {
-                return Object.entries(summary.counts || {})
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([k, v]) => `${k}: ${v}`).join(", ");
-            }
-            return (summary.samples || []).slice(0, 3).map(s => `"${s}"`).join(" · ");
-        }
-
-        // ---------- participants ----------
-        function maxAttentionTotal(rows) {
-            return rows.reduce((m, r) => Math.max(m, Number(r.attention_checks?.total || 0)), 0);
-        }
-        function attentionThresholdKey() {
-            return `attn_threshold:${STUDY_GUID || ""}`;
-        }
-        function loadAttentionThreshold(rows) {
-            const stored = window.localStorage.getItem(attentionThresholdKey());
-            const fromStorage = stored !== null ? parseInt(stored, 10) : NaN;
-            return Number.isFinite(fromStorage) ? fromStorage : maxAttentionTotal(rows);
-        }
-        function saveAttentionThreshold(value) {
-            window.localStorage.setItem(attentionThresholdKey(), String(value));
-        }
-        function attentionCheckCell(row, threshold) {
-            const passed = Number(row.attention_checks?.passed || 0);
-            const total = Number(row.attention_checks?.total || 0);
-            if (total === 0) {
-                return '<span class="mono" style="color:var(--text-muted);font-size:11px">no checks</span>';
-            }
-            const ok = passed >= threshold;
-            return `<span class="badge ${ok ? 'badge-pass' : 'badge-fail'}">${ok ? 'PASS' : 'FAIL'} ${passed}/${total}</span>`;
-        }
-        function renderParticipantsTable(data) {
-            const tbody = document.getElementById("participants-tbody");
-            const rows = data.participants_table || [];
-            if (!rows.length) {
-                tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No participations yet.</td></tr>';
-                return;
-            }
-            const thresholdInput = document.getElementById("attn-threshold");
-            const observedMax = maxAttentionTotal(rows);
-            thresholdInput.max = String(observedMax);
-            if (!thresholdInput.value) {
-                thresholdInput.value = String(loadAttentionThreshold(rows));
-            }
-            const threshold = parseInt(thresholdInput.value, 10) || 0;
-            const statusFilter = document.getElementById("filter-status").value;
-            const searchFilter = (document.getElementById("filter-search").value || "").toLowerCase();
-            tbody.innerHTML = rows.filter(r => {
-                if (statusFilter && r.status !== statusFilter) return false;
-                if (searchFilter) {
-                    const hay = [r.prolific?.pid, r.prolific?.study_id, r.prolific?.session_id, r.uuid, r.language]
-                        .filter(Boolean).join(" ").toLowerCase();
-                    if (!hay.includes(searchFilter)) return false;
-                }
-                return true;
-            }).map(r => {
-                // the completion URL pays a Prolific participant who finished; nobody else has one
-                const completionUrl = (r.prolific?.pid && r.status === "completed") ? (r.prolific?.completion_url || "") : "";
-                const completionCell = completionUrl
-                    ? `<button class="copy-btn" onclick="copyToClipboard('${completionUrl}', this)">copy</button>
-                       <a class="btn-link mono" href="${completionUrl}" target="_blank" rel="noopener">open</a>`
-                    : `<span class="text-muted mono">${r.prolific?.pid ? (r.status === "completed" ? "no code set" : "not finished") : "-"}</span>`;
-                const pidValue = r.prolific?.pid || `(${r.uuid?.slice(0, 8) || "?"})`;
-                const pidCell = r.prolific?.pid
-                    ? `<span class="pid-cell">${pidValue}<button class="copy-btn" onclick="copyToClipboard('${r.prolific.pid}', this)">copy</button></span>`
-                    : `<span class="pid-cell mono">${pidValue}</span>`;
-                return `
-                    <tr>
-                        <td>${pidCell}</td>
-                        <td>${statusBadge(r.status)}</td>
-                        <td>${fmtDate(r.time_joined)}</td>
-                        <td>${fmtDuration(r.duration_sec)}</td>
-                        <td class="mono">${formatApproachOrder(r)}</td>
-                        <td>${attentionCheckCell(r, threshold)}</td>
-                        <td>${completionCell}</td>
-                        <td><button class="btn-link" onclick="openJourney(${r.participation_id})">View →</button></td>
-                    </tr>
-                `;
-            }).join("");
-        }
-        document.getElementById("filter-status").addEventListener("change", () => renderParticipantsTable(resultsData));
-        document.getElementById("filter-search").addEventListener("input", () => renderParticipantsTable(resultsData));
-        document.getElementById("attn-threshold").addEventListener("change", (e) => {
-            saveAttentionThreshold(parseInt(e.target.value, 10) || 0);
-            renderParticipantsTable(resultsData);
         });
-
-        // ---------- journey ----------
-        function renderJourneyPicker(data) {
-            const sel = document.getElementById("journey-picker");
-            const rows = data.participants_table || [];
-            sel.innerHTML = '<option value="">— select —</option>' + rows.map(r => {
-                const label = r.prolific?.pid
-                    ? `${r.prolific.pid}${r.status === "completed" ? "" : ` (${r.status === "abandoned" ? "abandoned" : "not finished"})`}`
-                    : `${r.uuid?.slice(0, 10) || "?"} (direct${r.status === "completed" ? "" : ", not finished"})`;
-                return `<option value="${r.participation_id}">${label}</option>`;
-            }).join("");
-        }
-        function openJourney(participationId) {
-            document.querySelector('[data-tab="journey"]').click();
-            document.getElementById("journey-picker").value = String(participationId);
-            loadJourney(participationId);
-        }
-        async function loadJourney(participationId) {
-            if (!participationId) return;
-            const container = document.getElementById("journey-content");
-            container.innerHTML = '<div class="loading">Loading journey...</div>';
-            try {
-                const resp = await fetch(`${JOURNEY_URL_BASE}${participationId}`);
-                const j = await resp.json();
-                renderJourney(j);
-            } catch (err) {
-                container.innerHTML = '<div class="empty-state">Failed to load journey.</div>';
-                console.error(err);
-            }
-        }
-        function renderJourney(j) {
-            const container = document.getElementById("journey-content");
-            if (j.error) { container.innerHTML = `<div class="empty-state">${j.error}</div>`; return; }
-            const summary = j.summary || {};
-            const approaches = summary.approaches || [];
-            const prolific = j.participant?.prolific || {};
-            const effective = Array.isArray(j.participant?.effective_order) ? j.participant.effective_order : [];
-            const order = Array.isArray(j.participant?.order) ? j.participant.order : [];
-            const controlText = (p) => {
-                if (p.steering_mode === "sliders") return `${p.sliders_moved} slider changes, ${p.searches} searches`;
-                if (p.steering_mode === "text") return `${p.text_applied} requests applied, ${p.text_found_nothing} found nothing, ${p.requests_removed} removed`;
-                if (p.steering_mode === "examples") return `${p.c_more} "more" and ${p.c_less} "less" marks sent in ${p.c_requests} requests`;
-                return "";
-            };
-            const approachesText = approaches.map(p =>
-                `block ${Number(p.approach_index) + 1}, ${escapeHtml(p.approach_name || p.approach_id || "?")}${p.label ? ` (shown as Approach ${escapeHtml(p.label)})` : ""}${p.finished ? "" : " (not finished)"}: `
-                + `${p.lists} lists, ${p.selected} movies selected, ${controlText(p)}, ${p.rounds_without_change} of ${p.rounds} rounds without change`
-                + (p.resets ? `, ${p.resets} resets` : "")
-            ).join("; ");
-            const orderLine = order.length
-                ? `Order: ${order.map((o, i) => `${i + 1}. ${escapeHtml(o.name || o.approach_id)}${o.label ? ` (${escapeHtml(o.label)})` : ""}`).join(" → ")}.`
-                : "";
-            const conclusion = approaches.length
-                ? `${summary.finished ? "Finished" : "Not finished"} after ${fmtDuration(summary.duration_sec)}. ${orderLine} ${approachesText}.`
-                : `${summary.finished ? "Finished" : "Not finished"}; no block started. ${orderLine}`;
-
-            const sections = [];
-            let current = null;
-            (j.timeline || []).forEach(entry => {
-                if (!current || current.section !== entry.section) {
-                    current = { section: entry.section, rows: [] };
-                    sections.push(current);
-                }
-                current.rows.push(entry);
-            });
-
-            const qResponses = (j.questionnaire_responses || []).map(r => {
-                const answerCount = Object.keys(r.answers || {}).length;
-                const file = r.questionnaire_file || r.response_type || "(unnamed)";
-                const approachInfo = r.approach_index != null ? ` (block ${r.approach_index + 1}: ${escapeHtml(r.approach_name || "?")})` : "";
-                let attnBadge = "";
-                if (r.attention_check_passed === true) {
-                    attnBadge = ' <span class="badge badge-pass" title="Attention check passed">PASS</span>';
-                } else if (r.attention_check_passed === false) {
-                    const detailItems = (r.attention_check_details || [])
-                        .map(d => `${d.field}: expected ${JSON.stringify(d.expected)}, got ${JSON.stringify(d.got)}`);
-                    const detailAttr = detailItems.length
-                        ? ` title="${detailItems.join(' · ').replace(/"/g, '&quot;')}"`
-                        : '';
-                    attnBadge = ` <span class="badge badge-fail"${detailAttr}>FAIL</span>`;
-                }
-                return `<li><span class="mono">${file}</span>${approachInfo} — ${answerCount} answers${attnBadge}</li>`;
-            }).join("");
-
-            container.innerHTML = `
-                <div class="card" style="margin-bottom:18px;">
-                    <div class="insight-title">Participant ${escapeHtml(prolific.pid || j.participant?.uuid || "?")} (${escapeHtml(j.participant?.channel || "?")})</div>
-                    <div class="mono" style="margin-bottom:10px;">
-                        ${prolific.pid ? `PID: ${prolific.pid} · STUDY: ${prolific.study_id || "-"} · SESSION: ${prolific.session_id || "-"}<br>` : ""}
-                        Joined: ${fmtDate(j.participant?.time_joined)} · Finished: ${fmtDate(j.participant?.time_finished)}
-                    </div>
-                    <div class="journey-summary-grid">
-                        <div class="journey-stat"><div class="v">${fmtDuration(summary.duration_sec)}</div><div class="l">Duration</div></div>
-                        <div class="journey-stat"><div class="v">${summary.total_interactions ?? "-"}</div><div class="l">Steps</div></div>
-                        <div class="journey-stat"><div class="v">${(j.questionnaire_responses || []).length}</div><div class="l">Questionnaires</div></div>
-                    </div>
-                    <p>${conclusion}</p>
-                    ${qResponses ? `<div><strong>Questionnaire responses:</strong><ul style="margin:6px 0 0 18px;">${qResponses}</ul></div>` : ""}
-                </div>
-                ${sections.length ? `
-                <div class="timeline">
-                    ${sections.map(s => `
-                        <div class="timeline-section">
-                            <div class="timeline-section-label">${escapeHtml(s.section)}</div>
-                            ${s.rows.map(r => `<div class="timeline-row"><span class="ts">${r.ts_short}</span><span>${escapeHtml(r.summary)}</span></div>`).join("")}
-                        </div>
-                    `).join("")}
-                </div>` : '<div class="empty-state">No timeline events.</div>'}
-            `;
-        }
-        document.getElementById("journey-picker").addEventListener("change", e => loadJourney(Number(e.target.value)));
-
-        // ---------- tabs + export ----------
-        document.querySelectorAll(".tab").forEach(t => {
-            t.addEventListener("click", () => {
-                document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
-                document.querySelectorAll(".tab-panel").forEach(x => x.classList.remove("active"));
-                t.classList.add("active");
-                document.getElementById(`tab-${t.dataset.tab}`).classList.add("active");
-            });
+        const downloads = document.getElementById("downloads");
+        // a menu (the downloads, a row's marks) closes on a click elsewhere and on Escape
+        document.addEventListener("click", event => {
+            document.querySelectorAll("details.menu[open]").forEach(m => { if (!m.contains(event.target)) m.open = false; });
         });
-        document.getElementById("export-btn").addEventListener("click", () => {
-            if (!resultsData) return;
-            const blob = new Blob([JSON.stringify(resultsData, null, 2)], { type: "application/json" });
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(m => { m.open = false; });
+        });
+        document.getElementById("export-btn").addEventListener("click", async () => {
+            // the analytics download keeps everything (the answers too) at any time: the results endpoint, as a file
+            const data = await getJson(FETCH_URL);
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = `results_${resultsData.study_guid || "export"}.json`;
+            a.download = `results_${data.study_guid || STUDY.guid}.json`;
             a.click();
             URL.revokeObjectURL(a.href);
+            downloads.open = false;
         });
-
-        // ---- data recording panel: live counters + completeness (polled) ----
-        const RECORDING_URL = "{{ url_for('eventlog.admin_status', guid=guid) }}";
-        async function loadRecording(recheck) {
-            try {
-                const res = await fetch(RECORDING_URL + (recheck ? "?recheck=1" : ""), { credentials: "same-origin" });
-                if (!res.ok) throw new Error("HTTP " + res.status);
-                const d = await res.json();
-                const set = (id, v) => { document.getElementById(id).textContent = v; };
-                set("rec-epm", d.events_per_minute_5min);
-                set("rec-errors", d.write_errors_last_hour);
-                set("rec-outbox", d.outbox_backlog);
-                set("rec-incomplete", d.incomplete_participations);
-                set("rec-abandoned", d.abandoned);
-                document.getElementById("rec-errors").style.color = d.write_errors_last_hour ? "#c23c3c" : "";
-                document.getElementById("rec-outbox").style.color = d.outbox_backlog ? "#c23c3c" : "";
-                document.getElementById("rec-incomplete").style.color = d.incomplete_participations ? "#c23c3c" : "";
-                const rows = d.participants || [];
-                document.getElementById("completeness-table").style.display = rows.length ? "" : "none";
-                document.getElementById("completeness-tbody").innerHTML = rows.map(r => `<tr>
-                    <td>${escapeHtml(String(r.participation_id))}</td>
-                    <td>${r.finished ? "yes" : "no"}</td>
-                    <td>${r.complete ? "yes" : (r.finished ? "<b style='color:#c23c3c'>NO</b>" : "not finished")}</td>
-                    <td>${escapeHtml(String(r.events))}</td>
-                    <td>${escapeHtml((r.missing || []).join("; "))}</td></tr>`).join("");
-            } catch (err) {
-                document.getElementById("rec-errors").textContent = "?";
-                console.error("recording status failed", err);
+        // Close / Reopen: the administration's endpoint, confirmed in place as the administration page confirms
+        const toggleArea = document.getElementById("toggle-area");
+        function renderToggle(confirming) {
+            if (!toggleArea) return;
+            const active = toggleArea.dataset.active === "true";
+            if (!confirming) {
+                toggleArea.innerHTML = `<button type="button" class="btn quiet" id="toggle-btn">${active ? "Close study" : "Reopen study"}</button>`;
+                document.getElementById("toggle-btn").addEventListener("click", () => renderToggle(true));
+                return;
             }
-        }
-        // ---- study monitor: slot fill by order and channel, incomplete, preview, flags (study_monitor.py) ----
-        const MONITOR_URL = "{{ url_for('sae_steering.study_monitor_view', guid=guid) }}";
-        const FLAG_URL = pid => `{{ url_for('sae_steering.flag_participation', participation_id=0) }}`.replace(/0\/flag$/, `${pid}/flag`);
-        async function loadMonitor() {
-            try {
-                const res = await fetch(MONITOR_URL, { credentials: "same-origin" });
-                if (!res.ok) throw new Error("HTTP " + res.status);
-                const d = await res.json();
-                const t = d.totals;
-                document.getElementById("monitor-totals").textContent =
-                    `Started ${t.started} · completed ${t.completed} · in progress ${t.in_progress} · abandoned ${t.abandoned}`
-                    + ` · left out: ${t.test} test, ${t.withdrawn} withdrawn`;
-                document.getElementById("slot-tbody").innerHTML = d.slots.map(r => `<tr>
-                    <td>${escapeHtml(r.order)}</td><td>${escapeHtml(r.channel)}</td><td>${r.completed}</td>
-                    <td>${r.in_progress}</td><td>${r.abandoned}</td><td>${r.total}</td></tr>`).join("")
-                    || `<tr><td colspan="6">No participations yet.</td></tr>`;
-                document.getElementById("incomplete-tbody").innerHTML = d.incomplete.map(r => `<tr>
-                    <td>${r.participation_id}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.order)}</td>
-                    <td>${escapeHtml(r.joined || "")}</td><td>${r.minutes ?? ""}</td><td>${escapeHtml(r.status)}</td>
-                    <td>${escapeHtml(r.last_event || "")}</td>
-                    <td><button class="btn small" data-flag="test" data-pid="${r.participation_id}">Mark as test</button></td></tr>`).join("")
-                    || `<tr><td colspan="8">None.</td></tr>`;
-                document.getElementById("preview-links").innerHTML = d.preview.map(p =>
-                    `<a class="btn small" target="_blank" rel="noopener" href="${escapeHtml(p.url)}">Preview ${escapeHtml(p.name || p.id)} (${escapeHtml(p.steering_mode)})</a>`
-                ).join(" ");
-            } catch (err) {
-                document.getElementById("monitor-totals").textContent = "Could not load the monitor.";
-                console.error("monitor failed", err);
-            }
-        }
-        document.getElementById("monitor-panel").addEventListener("click", async event => {
-            const button = event.target.closest("button[data-flag]");
-            if (!button) return;
-            const pid = button.dataset.pid || document.getElementById("flag-pid").value;
-            if (!pid) return;
-            if (!confirm(`Mark participation ${pid} as ${button.dataset.flag}? It leaves every count and export.`)) return;
-            const res = await fetch(FLAG_URL(pid), {
-                method: "POST", credentials: "same-origin",
-                headers: { "Content-Type": "application/json", "X-CSRFToken": "{{ csrf_token() }}" },
-                body: JSON.stringify({ flag: button.dataset.flag, value: true })
+            toggleArea.innerHTML = `<span class="confirm-text" title="${active ? "People already in the study can finish." : ""}">${active ? "Close the study? Nobody new can join." : "Reopen the study to new participants?"}</span>
+                <button type="button" class="btn small quiet" id="toggle-cancel">Cancel</button>
+                <button type="button" class="btn small ${active ? "danger" : ""}" id="toggle-ok">${active ? "Close study" : "Reopen study"}</button>`;
+            document.getElementById("toggle-cancel").addEventListener("click", () => renderToggle(false));
+            document.getElementById("toggle-ok").addEventListener("click", async () => {
+                const res = await fetch("/user-study-active", {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+                    body: JSON.stringify({ user_study_id: STUDY.id, active: !active }),
+                });
+                if (res.ok) window.location.reload();
+                else toggleArea.innerHTML = `<span class="confirm-text">Failed (HTTP ${res.status}).</span>`;
             });
-            document.getElementById("flag-status").textContent = res.ok ? `Participation ${pid} marked.` : `Failed (HTTP ${res.status}).`;
-            loadMonitor();
-            loadRecording(false);
+        }
+        renderToggle(false);
+
+        // ---- the four figures, from the monitor (and the attention checks of the finished) ----------------------
+        function attentionThreshold(rows) {
+            const input = document.getElementById("attn-threshold");
+            const observed = rows.reduce((m, r) => Math.max(m, Number(r.attention_checks?.total || 0)), 0);
+            input.max = String(observed);
+            if (input.value === "") {
+                let stored = NaN;
+                try { stored = parseInt(window.localStorage.getItem(`attn_threshold:${STUDY.guid}`), 10); } catch (e) { /* none */ }
+                input.value = String(Number.isFinite(stored) ? stored : observed);
+            }
+            return { threshold: parseInt(input.value, 10) || 0, observed };
+        }
+        function failsAttention(row, threshold) {
+            const total = Number(row.attention_checks?.total || 0);
+            return total > 0 && Number(row.attention_checks?.passed || 0) < threshold;
+        }
+        function renderKpis() {
+            const m = state.monitor, d = state.dash;
+            if (m) {
+                const t = m.totals;
+                document.getElementById("k-finished").textContent = t.completed;
+                const bar = document.getElementById("k-bar");
+                if (bar && STUDY.participants_needed) bar.style.width = `${Math.min(100, 100 * t.completed / STUDY.participants_needed)}%`;
+                document.getElementById("k-now").textContent = t.in_progress;
+                document.getElementById("k-left").textContent = t.abandoned;
+                document.getElementById("k-out").textContent = t.test + t.withdrawn;
+                document.getElementById("k-out-l").textContent = `left out: ${t.test} test, ${t.withdrawn} withdrawn`;
+            }
+            if (d) {
+                const rows = d.participants_table || [];
+                const { threshold, observed } = attentionThreshold(rows);
+                const finished = rows.filter(r => r.status === "completed");
+                const failed = finished.filter(r => failsAttention(r, threshold)).length;
+                const line = document.getElementById("k-attention");
+                line.dataset.failed = String(failed);
+                if (!finished.length) line.textContent = "nobody has finished yet";
+                else if (!observed) line.textContent = "no attention check answered yet";
+                else if (threshold >= observed) line.textContent = failed ? `${failed} failed an attention check` : "none failed an attention check";
+                else line.textContent = `${failed} passed fewer than ${threshold} of ${observed} attention checks`;
+            }
+        }
+
+        // ---- the recording's health (the event log's status) -----------------------------------------------------
+        function renderHealth() {
+            const s = state.status;
+            if (!s) return;
+            const set = (id, v) => { document.getElementById(id).textContent = v; };
+            set("h-epm", num(s.events_per_minute_5min, 1));
+            set("h-errors", s.write_errors_last_hour);
+            set("h-outbox", s.outbox_backlog);
+            set("h-missing", s.incomplete_participations);
+            const bad = s.write_errors_last_hour || s.outbox_backlog || s.incomplete_participations;
+            const st = document.getElementById("h-state");
+            st.className = "okdot" + (bad ? " bad" : "");
+            st.textContent = bad ? "Recording needs a look" : "Recording is healthy";
+            ["h-errors", "h-outbox", "h-missing"].forEach(id => {
+                document.getElementById(id).classList.toggle("bad", Number(document.getElementById(id).textContent) > 0);
+            });
+        }
+
+        // ---- in the study right now (the monitor's live rows) ----------------------------------------------------
+        function stepsDots(where) {
+            if (!where || where.lists_on == null) return "";
+            let dots = "";
+            for (let i = 0; i < where.lists_total; i++) dots += `<i class="${i < where.lists_on ? "on" : ""}"></i>`;
+            return ` <span class="steps4" title="list ${where.lists_on} of ${where.lists_total}">${dots}</span>`;
+        }
+        function orderTags(names) {
+            return names && names.length ? names.map(n => `<span class="ctag">${esc(n)}</span>`).join("") : '<span class="muted">not assigned yet</span>';
+        }
+        function renderLive() {
+            const rows = state.monitor?.live || [];
+            document.getElementById("live-table").hidden = !rows.length;
+            document.getElementById("live-empty").hidden = !!rows.length;
+            document.getElementById("live-body").innerHTML = rows.map(r => `<tr data-pid="${r.participation_id}">
+                <td><code class="pcode">${esc(r.code)}</code></td>
+                <td>${r.channel === "prolific" ? "Prolific" : "direct"}</td>
+                <td>${orderTags(r.order)}</td>
+                <td><span class="where">${esc(r.where?.text)}${stepsDots(r.where)}</span></td>
+                <td>${r.minutes == null ? "–" : `${r.minutes} min`}</td>
+                <td>${ago(r.last_action_s)}</td>
+                <td><div class="actions"><a class="btn small quiet" href="${PARTICIPANT_URL(r.participation_id)}">Steps</a></div></td></tr>`).join("");
+        }
+
+        // ---- use of the approaches -------------------------------------------------------------------------------
+        function controlRows(mode, c, enabled) {
+            const rows = [];
+            if (["sliders", "toggles", "both", "hybrid"].includes(mode)) rows.push(
+                ["Slider changes sent", num(c.sliders_moved), `Slider changes sent with Get Recommendations, all participants; ${num(c.sliders_moved_per_participant)} per participant`, "sliders_moved"],
+                ["Concept searches", num(c.searches), "Searches in the concept search", "searches"],
+                ["Found concepts moved", num(c.search_concepts_moved), "Concepts found by a search and then moved", "search_concepts_moved"]);
+            if (["text", "both", "hybrid"].includes(mode)) rows.push(
+                ["Requests applied", num(c.text_applied), `Text requests that changed the steering; ${num(c.text_applied_per_participant)} per participant`, "text_applied"],
+                ["Requests that found nothing", num(c.text_found_nothing), "Text requests that found no concept (the request in force stayed)", "text_found_nothing"],
+                ["Requests removed", num(c.requests_removed), "Text requests removed (the x) or replaced by an empty box", "requests_removed"]);
+            if (mode === "examples") rows.push(
+                ["Requests applied", num(c.c_requests), `Get Recommendations with or without marks; ${num(c.c_without_marks)} without a mark`, "c_requests"],
+                ["\u201cMore like this\u201d / \u201cLess like this\u201d", `${num(c.c_more)} / ${num(c.c_less)}`, `Marks sent with Get Recommendations; per round ${num(c.c_more_per_round)} / ${num(c.c_less_per_round)}`, "c_more/c_less"],
+                ["Marks removed", num(c.marks_removed), "Marks clicked off again before Get Recommendations", "marks_removed"]);
+            if (mode === "none") rows.push(["No control", "–", "Movie selection only", ""]);
+            if ((enabled || []).includes("reset")) rows.push(["Reset all controls used", num(c.resets), "Clicks on Reset all controls", "resets"]);
+            return rows;
+        }
+        function renderUse() {
+            const d = state.dash;
+            if (!d) return;
+            const conditions = d.approaches?.conditions || {};
+            const breakdown = d.approaches?.modality_breakdown || {};
+            const cards = (STUDY.conditions || []).map(cond => {
+                const c = conditions[cond.id] || {};
+                const enabled = breakdown[cond.id]?.modalities_enabled || [];
+                const lists = c.lists_per_finished_block == null ? "" : ` · ${num(c.lists_per_finished_block, 1)} lists each`;
+                const rows = controlRows(cond.mode, c, enabled).map(([k, v, t, key]) => `<dt title="${esc(t)}">${esc(k)}</dt><dd data-k="${key}">${esc(v)}</dd>`).join("");
+                return `<div class="use" data-approach="${esc(cond.id)}">
+                    <h3>${esc(cond.name)}</h3>
+                    <div class="sub" data-started="${num(c.started || 0)}" data-finished="${num(c.finished || 0)}" title="Lists per finished block: the first list, one after each round and the final list (${c.expected_lists_per_block || STUDY.rounds + 1} expected)">${num(c.started || 0)} started · ${num(c.finished || 0)} finished parts${lists}</div>
+                    <dl>${rows}<div class="sep"></div>
+                        <dt title="Selected per list: movies selected on a list and confirmed, per list">Movies selected per list</dt><dd data-k="selected_per_list">${num(c.selected_per_list)}</dd>
+                        <dt title="Rounds without change: rounds whose Get Recommendations changed nothing that acts (the next list says so)">Rounds without any change</dt><dd data-k="rounds_without_change">${c.rounds ? `${num(c.rounds_without_change)} of ${num(c.rounds)}` : "–"}</dd>
+                        <dt title="Minutes per finished block: from the first list to the last confirmation, finished parts only">Minutes per part</dt><dd data-k="minutes_per_finished_block">${num(c.minutes_per_finished_block, 1)}</dd>
+                    </dl></div>`;
+            });
+            document.getElementById("use-cards").innerHTML = cards.join("") || '<div class="empty-line">This design has no approach.</div>';
+            const note = document.getElementById("use-note");
+            note.hidden = d.answers_shown || STUDY.status.key !== "open";
+            note.innerHTML = note.hidden ? "" : answersNote(d);
+            renderConcepts(d);
+            renderRankChart(d);
+        }
+        function answersNote(d) {
+            const [first, ...rest] = String(d.answers_note || "").split(". ");
+            return `<b>${esc(first)}.</b> ${esc(rest.join(". "))}`;
+        }
+        function renderConcepts(d) {
+            const concepts = d.approaches?.concepts || {};
+            const what = { sliders: "sliders", toggles: "toggles", both: "sliders and text requests", text: "text requests", examples: "marks" };
+            document.getElementById("concepts").innerHTML = (STUDY.conditions || []).map(cond => {
+                const table = concepts[cond.id] || { rows: [] };
+                const slider = table.kind === "slider-moves";
+                const rows = table.rows || [];
+                const body = rows.length ? rows.map((r, i) => `<tr class="${i >= 8 ? "more-row" : ""}"><td>${esc(r.label)}</td><td>${num(r.n)}</td><td>${slider ? num(r.mean_abs_change, 2) : num(r.mean_weight, 2)}</td></tr>`).join("")
+                    : `<tr><td colspan="3" class="muted">${cond.mode === "none" ? "No control in this approach." : "Nothing moved yet."}</td></tr>`;
+                const more = rows.length > 8 ? `<button type="button" class="btn small quiet more-btn">Show all ${rows.length}</button>` : "";
+                return `<div class="panel concept-panel" data-approach="${esc(cond.id)}">
+                    <div class="concept-head"><b>${esc(cond.name)}</b><span>Concepts the ${what[cond.mode] || "controls"} moved</span></div>
+                    <table class="r-table small-table${rows.length > 8 ? " folded" : ""}"><thead><tr><th>Concept</th><th title="${slider ? "Moves of a slider sent with Get Recommendations" : "Requests whose SAE code holds the concept"}">${slider ? "Moves" : "Requests"}</th><th title="${slider ? "Mean size of a move (absolute)" : "Mean weight in the code; positive = more of it"}">${slider ? "Mean |change|" : "Mean weight"}</th></tr></thead><tbody>${body}</tbody></table>${more}</div>`;
+            }).join("");
+            document.querySelectorAll("#concepts .more-btn").forEach(b => b.addEventListener("click", () => {
+                const t = b.previousElementSibling; t.classList.toggle("folded");
+                b.textContent = t.classList.contains("folded") ? `Show all ${t.tBodies[0].rows.length}` : "Show fewer";
+            }));
+        }
+        function renderRankChart(d) {
+            const dist = d.approaches?.rank_distribution || {};
+            const entries = (STUDY.conditions || []).map(c => [c, dist[c.id] || { rank_counts: {} }]);
+            const ranks = Array.from(new Set(entries.flatMap(([, v]) => Object.keys(v.rank_counts || {})))).map(Number).sort((a, b) => a - b);
+            const empty = !ranks.length;
+            document.getElementById("rank-empty").hidden = !empty;
+            document.getElementById("rank-chart").parentElement.hidden = empty;
+            if (rankChart) { rankChart.destroy(); rankChart = null; }
+            if (empty || typeof Chart === "undefined") return;
+            const colours = [token("--accent", "#1d4ed8"), token("--more", "#0e6e80"), token("--less", "#b25408"), token("--muted", "#5d6673")];
+            Chart.defaults.font.family = token("--font", "system-ui");
+            Chart.defaults.color = token("--muted", "#5d6673");
+            rankChart = new Chart(document.getElementById("rank-chart"), {
+                type: "bar",
+                data: { labels: ranks.map(r => String(r)), datasets: entries.map(([c, v], i) => ({
+                    label: c.name, data: ranks.map(r => (v.rank_counts || {})[String(r)] || 0),
+                    backgroundColor: colours[i % colours.length], borderRadius: 2, maxBarThickness: 18 })) },
+                options: { responsive: true, maintainAspectRatio: false, animation: false,
+                    plugins: { legend: { position: "top", align: "end", labels: { boxWidth: 10, boxHeight: 10 } } },
+                    scales: { x: { title: { display: true, text: "place in the list" }, grid: { display: false } },
+                              y: { ticks: { precision: 0 }, grid: { color: token("--line", "#e2e5ea") }, title: { display: true, text: "movies selected" } } } },
+            });
+        }
+
+        // ---- order balance ---------------------------------------------------------------------------------------
+        function renderOrder() {
+            const slots = state.monitor?.slots || [];
+            document.getElementById("order-table").hidden = !slots.length;
+            document.getElementById("order-empty").hidden = !!slots.length;
+            document.getElementById("order-body").innerHTML = slots.map(r => `<tr>
+                <td>${esc(orderNames(r.order))}</td><td>${r.channel === "prolific" ? "Prolific" : "direct"}</td>
+                <td>${r.completed}</td><td>${r.in_progress}</td><td>${r.abandoned}</td><td>${r.total}</td></tr>`).join("");
+        }
+
+        // ---- participants ----------------------------------------------------------------------------------------
+        const STATUS_WORDS = { completed: "Finished", in_progress: "In the study", abandoned: "Left without finishing", test: "Left out: test", withdrawn: "Left out: withdrawn" };
+        function logCell(pid, status) {
+            const r = (state.status?.participants || []).find(x => x.participation_id === pid);
+            if (status === "test" || status === "withdrawn") return '<span class="muted">left out</span>';
+            if (!r || !r.finished) return '<span class="muted">not finished</span>';
+            return r.complete ? "complete" : `<span class="bad" title="${esc((r.missing || []).join("; "))}">data missing</span>`;
+        }
+        function participantRows() {
+            const rows = (state.dash?.participants_table || []).map(r => ({ ...r }));
+            for (const f of state.monitor?.flagged || []) {
+                rows.push({ participation_id: f.participation_id, code: f.code, channel: f.channel, status: f.flag,
+                            time_joined: f.joined, approach_order: [], attention_checks: { passed: 0, total: 0 }, left_out: true });
+            }
+            return rows.sort((a, b) => String(b.time_joined || "").localeCompare(String(a.time_joined || "")));
+        }
+        function renderParticipants() {
+            const d = state.dash;
+            if (!d) return;
+            if (document.querySelector("#participants-body details.menu[open]")) return;  // a refresh waits for an open menu
+            const all = participantRows();
+            const { threshold } = attentionThreshold(d.participants_table || []);
+            const filter = document.getElementById("filter-status").value;
+            const search = (document.getElementById("filter-search").value || "").trim().toLowerCase();
+            const rows = all.filter(r => {
+                if (filter === "not-finished" && !["in_progress", "abandoned"].includes(r.status)) return false;
+                if (filter === "left-out" && !r.left_out) return false;
+                if (filter && !["not-finished", "left-out"].includes(filter) && r.status !== filter) return false;
+                if (search) {
+                    const hay = [r.code, r.direct_code, r.prolific?.pid].filter(Boolean).join(" ").toLowerCase();
+                    if (!hay.includes(search)) return false;
+                }
+                return true;
+            });
+            document.getElementById("participants-count").textContent = `${rows.length} of ${all.length}`;
+            document.getElementById("participants-table").hidden = !rows.length;
+            const empty = document.getElementById("participants-empty");
+            empty.hidden = !!rows.length;
+            empty.textContent = all.length ? "Nobody matches." : "No participants yet.";
+            document.getElementById("participants-body").innerHTML = rows.map(r => {
+                const order = (r.approach_order || []).map(o => `<span class="ctag">${esc(NAME_OF[o.approach_id] || o.name || o.approach_id)}${o.label ? ` <b>${esc(o.label)}</b>` : ""}</span>`).join("") || '<span class="muted">–</span>';
+                const total = Number(r.attention_checks?.total || 0), passed = Number(r.attention_checks?.passed || 0);
+                // the threshold decides for the finished; before the end a chip is red only for a check already failed
+                const fail = r.status === "completed" ? failsAttention(r, threshold) : passed < total;
+                const attn = r.left_out ? '<span class="muted">–</span>' : total ? `<span class="chip ${fail ? "fail" : "pass"}">${passed} of ${total}</span>` : '<span class="muted">none yet</span>';
+                const url = (r.channel === "prolific" && r.status === "completed") ? (r.prolific?.completion_url || "") : "";
+                const completion = url ? `<button type="button" class="btn small" data-copy="${esc(url)}" title="${esc(url)}">Copy link</button>`
+                    : (r.channel === "prolific" && r.status === "completed") ? '<span class="muted">no code set</span>' : '<span class="muted">–</span>';
+                const duration = r.duration_sec == null ? (r.status === "completed" ? "–" : "not finished") : `${Math.round(r.duration_sec / 60)} min`;
+                let actions = `<a class="btn small quiet" href="${PARTICIPANT_URL(r.participation_id)}">Steps</a>`;
+                if (state.pending && state.pending.pid === r.participation_id) {
+                    const word = state.pending.flag === "test" ? "a test" : "withdrawn";
+                    actions = `<span class="confirm-text">Mark ${esc(r.code)} as ${word}? It leaves every count and download.</span>
+                        <button type="button" class="btn small quiet" data-cancel="1">Cancel</button>
+                        <button type="button" class="btn small danger" data-confirm="${state.pending.flag}" data-pid="${r.participation_id}">Mark as ${state.pending.flag}</button>`;
+                } else if (!r.left_out) {
+                    actions += `<details class="menu row-menu"><summary class="btn small quiet">Mark <i class="chev" aria-hidden="true"></i></summary>
+                        <div class="menu-pop" role="menu">
+                        <button type="button" role="menuitem" class="menu-item" data-flag="test" data-pid="${r.participation_id}" title="A test participation: it leaves every count and download">Mark as test</button>
+                        <button type="button" role="menuitem" class="menu-item" data-flag="withdrawn" data-pid="${r.participation_id}" title="Consent withdrawn: it leaves every count and download">Mark as withdrawn</button></div></details>`;
+                }
+                return `<tr data-pid="${r.participation_id}" data-status="${esc(r.status)}">
+                    <td class="who"><code class="pcode">${esc(r.code)}</code><div class="sub">${r.channel === "prolific" ? "Prolific" : "direct"}</div></td>
+                    <td><span class="pstatus ${esc(r.status)}">${STATUS_WORDS[r.status] || esc(r.status)}</span></td>
+                    <td>${shortDate(r.time_joined)}<div class="sub">${r.left_out ? "&nbsp;" : duration}</div></td><td>${order}</td><td class="attn">${attn}</td>
+                    <td>${logCell(r.participation_id, r.status)}</td><td>${completion}</td>
+                    <td><div class="actions">${actions}</div></td></tr>`;
+            }).join("");
+            const preview = state.monitor?.preview || [];
+            const line = document.getElementById("preview-line");
+            line.hidden = !preview.length || !STUDY.ready;
+            line.innerHTML = `Try the study yourself (marked as a test): ` + preview.map(p => `<a target="_blank" rel="noopener" href="${esc(p.url)}">${esc(NAME_OF[p.id] || p.name || p.id)} first</a>`).join(" · ");
+        }
+        document.getElementById("participants-body").addEventListener("click", async event => {
+            const b = event.target.closest("button");
+            if (!b) return;
+            if (b.dataset.copy) {
+                try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; } catch (e) { window.prompt("Copy the completion link:", b.dataset.copy); }
+                return;
+            }
+            if (b.dataset.flag) {
+                const menu = b.closest("details.menu");
+                if (menu) menu.open = false;
+                state.pending = { pid: Number(b.dataset.pid), flag: b.dataset.flag };
+                renderParticipants();
+                return;
+            }
+            if (b.dataset.cancel) { state.pending = null; renderParticipants(); return; }
+            if (b.dataset.confirm) {
+                const res = await fetch(FLAG_URL(b.dataset.pid), {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+                    body: JSON.stringify({ flag: b.dataset.confirm, value: true }),
+                });
+                state.pending = null;
+                if (!res.ok) { b.closest("td").innerHTML = `<span class="confirm-text">Failed (HTTP ${res.status}).</span>`; return; }
+                await Promise.all([loadMonitor(), loadData(), loadStatus(false)]);
+            }
         });
-        loadMonitor();
-        setInterval(loadMonitor, 30000);
+        ["filter-status", "filter-search"].forEach(id => document.getElementById(id).addEventListener("input", renderParticipants));
+        document.getElementById("attn-threshold").addEventListener("change", event => {
+            try { window.localStorage.setItem(`attn_threshold:${STUDY.guid}`, String(parseInt(event.target.value, 10) || 0)); } catch (e) { /* private window */ }
+            renderParticipants();
+            renderKpis();
+        });
 
-        document.getElementById("recheck-btn").addEventListener("click", () => loadRecording(true));
-        loadRecording(false);
-        setInterval(() => loadRecording(false), 15000);
+        // ---- questionnaires: who answered (always); what they answered (closed studies only) -------------------------
+        function renderQuestionnaires() {
+            const d = state.dash;
+            if (!d) return;
+            const note = document.getElementById("q-note");
+            note.hidden = !!d.answers_shown;
+            note.innerHTML = d.answers_shown ? "" : STUDY.status.key === "open" ? answersNote(d)
+                : "<b>Ratings and rankings appear here when the study is closed.</b> They are in the downloads at any time.";
+            const rows = d.questionnaire_progress || [];
+            document.getElementById("progress-table").hidden = !rows.length;
+            document.getElementById("progress-empty").hidden = !!rows.length;
+            document.getElementById("progress-body").innerHTML = rows.map(r => `<tr data-kind="${r.kind}" data-approach="${esc(r.approach_id || "")}">
+                <td><div class="name">${r.kind === "final" ? "Final questions" : `After ${esc(r.name)}`}</div><div class="sub">${esc(r.questionnaire_file || "")}</div></td>
+                <td>${r.reached}</td><td>${r.answered}</td><td>${r.missing ? `<span class="bad">${r.missing}</span>` : 0}</td>
+                <td>${r.attention_total ? `${r.attention_passed} of ${r.attention_total}` : '<span class="muted">no check</span>'}</td></tr>`).join("");
+            document.getElementById("answers").innerHTML = d.answers_shown ? answersHtml(d) : "";
+        }
+        function summaryCell(s) {
+            if (!s) return '<span class="muted">–</span>';
+            if (s.kind === "likert" || s.kind === "numeric") return `<b>${num(s.mean)}</b> <span class="muted">n ${s.n}</span>`;
+            if (s.kind === "categorical") return Object.entries(s.counts || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(" · ");
+            if (s.kind === "text") return `<span class="muted">${s.n} comments</span>`;
+            return '<span class="muted">–</span>';
+        }
+        function answersHtml(d) {
+            const groups = Object.values(d.questionnaires || {});
+            const conds = STUDY.conditions || [];
+            let html = "";
+            // ratings after each approach: one row per statement, one column per approach
+            const byApproach = Object.fromEntries(groups.filter(g => g.approach_id != null).map(g => [g.approach_id, g]));
+            const fields = [];
+            Object.values(byApproach).forEach(g => Object.keys(g.fields || {}).forEach(f => { if (!fields.includes(f)) fields.push(f); }));
+            const rated = fields.filter(f => Object.values(byApproach).some(g => ["likert", "numeric", "categorical"].includes(g.fields?.[f]?.kind)));
+            if (rated.length) {
+                html += `<div class="h2row"><h2>Ratings by approach</h2><span>mean of the answers (1 = strongly disagree … 7 = strongly agree), n = answers</span></div>
+                    <div class="panel"><table class="r-table" id="ratings-table"><thead><tr><th>Statement</th>${conds.map(c => `<th>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>
+                    ${rated.map(f => `<tr><td><code class="field">${esc(f)}</code></td>${conds.map(c => `<td>${summaryCell(byApproach[c.id]?.fields?.[f])}</td>`).join("")}</tr>`).join("")}
+                    </tbody></table></div>`;
+            }
+            // the final page's rankings, mapped back to the approaches
+            const ranks = d.approaches?.ranks || {};
+            const crits = Object.keys(ranks).sort();
+            if (crits.length) {
+                html += `<div class="h2row"><h2>Rankings by approach</h2><span>mean place (1 = best) and how often ranked first</span></div>
+                    <div class="panel"><table class="r-table" id="ranks-table"><thead><tr><th>Question</th>${conds.map(c => `<th>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>
+                    ${crits.map(k => `<tr><td><code class="field">${esc(k)}</code></td>${conds.map(c => { const r = ranks[k][c.id];
+                        return `<td>${r ? `<b>${num(r.mean_rank)}</b> <span class="muted">first for ${r.ranked_first} of ${r.n}</span>` : '<span class="muted">–</span>'}</td>`; }).join("")}</tr>`).join("")}
+                    </tbody></table></div>`;
+            }
+            // the rest of the final page (its other questions)
+            const final = groups.find(g => g.approach_id == null);
+            const other = Object.entries(final?.fields || {}).filter(([, s]) => s.kind !== "rank" && s.kind !== "text");
+            if (other.length) {
+                html += `<div class="h2row"><h2>The final page's other questions</h2><span>${final.responses} answers</span></div>
+                    <div class="panel"><table class="r-table"><thead><tr><th>Question</th><th>Answers</th></tr></thead><tbody>
+                    ${other.map(([k, s]) => `<tr><td><code class="field">${esc(k)}</code></td><td class="wrap">${summaryCell(s)}</td></tr>`).join("")}</tbody></table></div>`;
+            }
+            // free comments, by approach and on the final page
+            const comments = [];
+            groups.forEach(g => Object.entries(g.fields || {}).forEach(([k, s]) => {
+                if (s.kind === "text" && (s.samples || []).length) comments.push([g.approach_id == null ? "Final questions" : (NAME_OF[g.approach_id] || g.approach_name), k, s]);
+            }));
+            if (comments.length) {
+                html += `<div class="h2row"><h2>Free comments</h2><span>the first ten of each question</span></div>` + comments.map(([where, k, s]) =>
+                    `<div class="panel comments"><div class="concept-head"><b>${esc(where)}</b><span><code class="field">${esc(k)}</code> · ${s.n} comments</span></div>
+                    <ul>${s.samples.map(t => `<li>\u201c${esc(t)}\u201d</li>`).join("")}</ul></div>`).join("");
+            }
+            return html || '<p class="muted empty-answers">No answers yet.</p>';
+        }
 
-        loadResults();
+        // ---- tabs (the open one is kept in the address) -----------------------------------------------------------
+        function showTab(name) {
+            if (!document.getElementById(`tab-${name}`)) name = "use";
+            state.tab = name;
+            document.querySelectorAll("#tabs [data-tab]").forEach(b => { b.classList.toggle("on", b.dataset.tab === name); b.setAttribute("aria-selected", String(b.dataset.tab === name)); });
+            document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("on", p.id === `tab-${name}`));
+            if (name === "use" && state.dash) renderRankChart(state.dash);
+        }
+        document.getElementById("tabs").addEventListener("click", event => {
+            const b = event.target.closest("[data-tab]");
+            if (!b) return;
+            showTab(b.dataset.tab);
+            history.replaceState(null, "", `#${b.dataset.tab}`);
+        });
+        showTab((location.hash || "").replace("#", "") || "use");
+
+        // ---- loading: the monitor and the recording every 15 seconds, the results every minute --------------------
+        async function loadMonitor() {
+            try { state.monitor = await getJson(MONITOR_URL); } catch (e) { console.error("monitor failed", e); return; }
+            renderKpis(); renderLive(); renderOrder(); renderParticipants();
+        }
+        async function loadStatus(recheck) {
+            try { state.status = await getJson(STATUS_URL + (recheck ? "?recheck=1" : "")); } catch (e) { console.error("recording status failed", e); return; }
+            renderHealth(); renderParticipants();
+        }
+        async function loadData() {
+            try { state.dash = await getJson(DATA_URL); } catch (e) { console.error("results failed", e); return; }
+            renderKpis(); renderUse(); renderParticipants(); renderQuestionnaires();
+        }
+        document.getElementById("recheck-btn").addEventListener("click", () => { loadStatus(true); loadMonitor(); });
+        Promise.all([loadData(), loadMonitor(), loadStatus(false)]).then(() => { document.getElementById("dashboard").dataset.ready = "1"; });
+        setInterval(() => { loadMonitor(); loadStatus(false); }, 15000);
+        setInterval(loadData, 60000);
     </script>
 </body>
 </html>

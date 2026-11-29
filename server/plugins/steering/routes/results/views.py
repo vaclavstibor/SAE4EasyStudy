@@ -8,7 +8,7 @@ import os
 import shutil
 import zipfile
 
-from flask import Response, jsonify, render_template, request, url_for
+from flask import Response, abort, jsonify, render_template, request, url_for
 
 from server.platform.auth.access import JSON, PAGE, by_guid_arg, by_guid_query, dispose_required, study_required
 from server.platform.persistence.base_models import Participation, UserStudy
@@ -38,17 +38,68 @@ from ...results.analytics import build_prolific_block, build_results_payload, sa
 from ...service.study_monitor import excluded_ids
 
 
+def study_head(study) -> dict:
+    """The study's facts for the dashboard's head (the administration page's words: Open / Closed, Setting up, Error;
+    the design in words). The name the researcher gave the study is read by the templates from ``config`` (as the
+    administration page reads it): no server code reads it, so it can never change behaviour."""
+    from server.platform.admin.routes import gen_user_study_invitation_url
+
+    from ...service.study_monitor import condition_names
+    from ...study_presets import design_words
+
+    from server.platform.shared.common import study_state
+
+    settings = safe_parse_json(study.settings)
+    design = design_words(settings)
+    state = study_state(study)
+    status = {"key": state, **{"error": {"text": "Error", "cls": "status-error"},
+                               "setting-up": {"text": "Setting up", "cls": "status-pending"},
+                               "open": {"text": "Open", "cls": "status-active"},
+                               "closed": {"text": "Closed", "cls": "status-inactive"}}[state]}
+    try:
+        needed = int(settings.get("participants_needed"))
+        needed = needed if needed > 0 else None
+    except (TypeError, ValueError):
+        needed = None
+    models = list(settings.get("models") or [])
+    names = condition_names(models)
+    error = str(study.initialization_error or "").strip().splitlines()
+    return {
+        "id": study.id,
+        "guid": study.guid,
+        "config": settings,
+        "design": design,
+        "status": status,
+        "created": study.time_created.isoformat(timespec="seconds") + "Z" if study.time_created else None,
+        "join_url": gen_user_study_invitation_url(study.parent_plugin, study.guid),
+        "ready": bool(study.initialized and not study.initialization_error),
+        "error_line": error[-1] if error else None,
+        "participants_needed": needed,
+        "conditions": [{"id": str(m.get("id") or "approach_%d" % (i + 1)), "name": names[i],
+                        "mode": m.get("steering_mode"), "full_name": m.get("name")} for i, m in enumerate(models)],
+        "rounds": int(settings.get("num_iterations") or 3),
+    }
+
+
 @bp.route("/results")
 @study_required(PAGE, by_guid_query(PLUGIN_NAME))
 def results():
+    """The study dashboard (rebuild of 2026-11-28 to ui_mockups/dashboard_1440x900.png)."""
+    from flask import g
+
     guid = request.args.get("guid")
+    study = getattr(g, "study", None) or UserStudy.query.filter(UserStudy.guid == guid).first()
+    if study is None:  # (only reachable with the access checks off, in tests)
+        abort(404)
+    head = study_head(study)
     return render_template(
         "sae_steering_results.html",
         guid=guid,
+        study=head,
+        study_js={k: v for k, v in head.items() if k != "config"},
+        dashboard_url=url_for(f"{PLUGIN_NAME}.dashboard_data", guid=guid),
         fetch_results_url=url_for(f"{PLUGIN_NAME}.fetch_results", guid=guid),
-        journey_url_base=url_for(f"{PLUGIN_NAME}.participant_journey", participation_id=0).rstrip(
-            "0"
-        ),
+        participant_url_base=url_for(f"{PLUGIN_NAME}.participant_page", participation_id=0).rsplit("/", 1)[0] + "/",
         export_raw_url=url_for(f"{PLUGIN_NAME}.export_raw_data", guid=guid),
         export_csv_url=url_for(f"{PLUGIN_NAME}.export_csv_data", guid=guid),
     )
@@ -57,7 +108,19 @@ def results():
 @bp.route("/fetch-results/<guid>")
 @study_required(JSON, by_guid_arg(PLUGIN_NAME))
 def fetch_results(guid):
+    """Every figure of the results, the answers included (the dashboard's "Download analytics (JSON)")."""
     payload, status = build_results_payload(guid)
+    return jsonify(payload), status
+
+
+@bp.route("/dashboard-data/<guid>")
+@study_required(JSON, by_guid_arg(PLUGIN_NAME))
+def dashboard_data(guid):
+    """What the dashboard shows: the results without what the participants answered while the study is open
+    (results/dashboard.py)."""
+    from ...results.dashboard import dashboard_payload
+
+    payload, status = dashboard_payload(guid)
     return jsonify(payload), status
 
 

@@ -209,6 +209,11 @@
                     <input type="text" class="input" id="prolific-code" placeholder="e.g. C123ABCD">
                     <div class="help">Leave empty if nobody comes from Prolific.</div>
                 </div>
+                <div class="fld">
+                    <label for="participants-needed">Participants needed</label>
+                    <input type="number" class="input" id="participants-needed" min="1" step="1" inputmode="numeric" placeholder="optional, e.g. 60">
+                    <div class="help">The results page shows how many have finished of this number. It never closes the study.</div>
+                </div>
             </div>
         </section>
 
@@ -606,10 +611,14 @@
         }
 
         // The recruitment fields of this form; nothing is added when they are empty (a preset then equals its file).
+        // participants_needed: a whole number of at least 1 (anything else stores nothing), read by the results page
+        // only (its progress bar); it never closes a study.
         function withRecruitment(config, recruitment) {
             const r = recruitment || {};
             if (r.prolific_code) config.prolific_code = r.prolific_code;
             if (r.study_name) config.study_name = r.study_name;
+            const needed = String(r.participants_needed == null ? '' : r.participants_needed).trim();
+            if (/^[0-9]+$/.test(needed) && parseInt(needed, 10) >= 1) config.participants_needed = parseInt(needed, 10);
             return config;
         }
 
@@ -1144,6 +1153,7 @@
             const recruitment = {
                 prolific_code: document.getElementById('prolific-code').value.trim(),
                 study_name: document.getElementById('study-name').value.trim(),
+                participants_needed: document.getElementById('participants-needed').value.trim(),
             };
             const preset = STUDY_PRESETS.find(p => p.id === studyDesign);
             if (preset) {

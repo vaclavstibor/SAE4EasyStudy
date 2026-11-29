@@ -1279,6 +1279,475 @@ def admin_walk(args):
     return 1 if bad else 0
 
 
+# ---- the study dashboard and the participant page (rebuild of 2026-11-28) -------------------------------------------
+
+SIM_ADMIN = "sim-admin@example.org"   # the account qa/simulate_study.py creates (an administrator)
+DASH_NAME, DASH_NEEDED = "December pilot", 100
+# where each in-progress drop-out of the simulation is (its key's number -> minutes in the study, seconds since its
+# last event); the same drop-outs of the other channel joined 4 to 6 hours ago and count as "left"
+DASH_LIVE = {3: (1, 5), 7: (4, 30), 11: (17, 12), 15: (12, 75), 17: (21, 48), 19: (29, 120)}
+
+DASH_JS = r"""() => {
+  const t = id => { const e = document.getElementById(id); return e ? e.textContent.trim() : null; };
+  const cards = {};
+  document.querySelectorAll('#use-cards .use').forEach(c => {
+    const v = {}; c.querySelectorAll('dd[data-k]').forEach(d => { v[d.dataset.k] = d.textContent.trim(); });
+    const sub = c.querySelector('.sub');
+    cards[c.dataset.approach] = {values: v, started: sub.dataset.started, finished: sub.dataset.finished}; });
+  const rows = sel => Array.from(document.querySelectorAll(sel)).map(r => Array.from(r.cells).map(c => c.textContent.trim()));
+  return {
+    k: {finished: t('k-finished'), now: t('k-now'), left: t('k-left'), out: t('k-out'), outLine: t('k-out-l'),
+        attention: t('k-attention'), bar: (document.getElementById('k-bar') || {style: {}}).style.width || null},
+    health: {state: t('h-state'), epm: t('h-epm'), errors: t('h-errors'), outbox: t('h-outbox'), missing: t('h-missing')},
+    live: Array.from(document.querySelectorAll('#live-body tr')).map(r => ({pid: Number(r.dataset.pid),
+          code: r.cells[0].textContent.trim(), where: r.querySelector('.where').childNodes[0].textContent.trim(),
+          dots: r.querySelectorAll('.steps4 i.on').length})),
+    cards, order: rows('#order-body tr'),
+    participants: Array.from(document.querySelectorAll('#participants-body tr')).map(r => ({pid: Number(r.dataset.pid),
+          status: r.dataset.status, attention: r.querySelector('td.attn').textContent.trim(),
+          code: r.querySelector('code.pcode').textContent.trim()})),
+    progress: Array.from(document.querySelectorAll('#progress-body tr')).map(r => ({kind: r.dataset.kind,
+          approach: r.dataset.approach, cells: Array.from(r.cells).slice(1).map(c => c.textContent.trim())})),
+    ratings: rows('#ratings-table tbody tr'), ranks: rows('#ranks-table tbody tr'),
+    ratingsHead: Array.from(document.querySelectorAll('#ratings-table thead th')).map(c => c.textContent.trim()),
+  }; }"""
+
+
+def _num(value, digits=2):
+    """The dashboard's num() in Python: the endpoint's figure to ``digits`` decimals, without trailing zeros."""
+    if value is None:
+        return "–"
+    x = float(value)
+    if x.is_integer():
+        return str(int(x))
+    return (("%." + str(digits) + "f") % x).rstrip("0").rstrip(".")
+
+
+def _age_simulation(db, now):
+    """Spread the simulation's participants over realistic times (it runs 80 participants in about a minute): each
+    participation's events keep their order and are stretched linearly to a plausible duration; finishers end in the
+    last hours, the drop-outs of DASH_LIVE (Prolific channel) are still in the study, the other channel's drop-outs
+    joined 4 to 6 hours ago (left). Only the times change."""
+    import datetime as dt
+
+    from server.platform.eventlog.models import StudyEvent
+    from server.platform.persistence.base_models import Participation
+
+    parts = Participation.query.order_by(Participation.id).all()
+    for p in parts:
+        evs = StudyEvent.query.filter(StudyEvent.participation_id == p.id).order_by(StudyEvent.seq).all()
+        times = [e.server_ts for e in evs] + [x for x in (p.time_joined, p.time_finished) if x]
+        t0, t1 = min(times), max(times)
+        span = max((t1 - t0).total_seconds(), 1e-3)
+        extra = json.loads(p.extra_data or "{}")
+        number = (p.id - 1) % 40 + 1
+        if p.time_finished is not None:
+            minutes = 22 + (p.id * 7) % 15
+            end = now - dt.timedelta(minutes=5 + (p.id * 37) % 170)
+        elif extra.get("channel") == "prolific" and number in DASH_LIVE:
+            minutes, last_s = DASH_LIVE[number]
+            end = now - dt.timedelta(seconds=last_s)
+        else:
+            minutes = DASH_LIVE.get(number, (10, 0))[0]
+            end = now - dt.timedelta(hours=4, minutes=p.id % 120) + dt.timedelta(minutes=minutes)
+        start = end - dt.timedelta(minutes=minutes)
+
+        def move(ts):
+            return start + dt.timedelta(seconds=(ts - t0).total_seconds() / span * minutes * 60)
+
+        for e in evs:
+            e.server_ts = move(e.server_ts)
+            if e.client_ts is not None:
+                e.client_ts = move(e.client_ts)
+        p.time_joined = move(p.time_joined)
+        if p.time_finished is not None:
+            p.time_finished = move(p.time_finished)
+    db.session.commit()
+
+
+def dashboard_walk(args):
+    """--dashboard: the study dashboard and the participant page on a stubbed simulation (80 participants, both entry
+    channels, drop-outs) brought into the mockup's state: a name and a number of participants needed, finishers over
+    the last hours, six drop-outs still in the study at different places, six left, one test and one withdrawn. Shots of
+    every tab (1440 and 1280), the closed study with its answers, the empty and odd states and the journeys of a
+    finisher and of drop-outs; checks that every figure on the page equals the audited endpoints' value."""
+    import datetime as dt
+    import shutil
+    import subprocess
+
+    from playwright.sync_api import sync_playwright
+
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(args.work or tempfile.mkdtemp(prefix="ui_dash_")).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    made_sim = None
+    if args.sim:
+        sim_dir = Path(args.sim).resolve()
+    else:  # a fresh stubbed simulation in a temporary folder inside qa/sim/ (removed at the end)
+        sim_dir = made_sim = (QA / "sim" / ("_ui_dashboard_%d" % os.getpid())).resolve()
+        env = dict(os.environ, APP_SECRET_KEY=os.environ.get("APP_SECRET_KEY", "ui-inprocess"))
+        subprocess.run([sys.executable, str(QA / "simulate_study.py"), "--fake-recommender", "--config",
+                        str(QA / "configs" / "study_s_t_c.json"), "--out", str(sim_dir)], check=True, cwd=str(work),
+                       env=env, stdout=subprocess.DEVNULL)
+    sim_guid = json.loads((sim_dir / "generator.json").read_text(encoding="utf-8"))["guid"]
+    shutil.copyfile(sim_dir / "sim.sqlite", work / "ui.sqlite")
+    app = build_app(work, QA / "configs" / "study_s_t_c.json")
+    errors, console = [], []
+    metrics = {"mode": "dashboard", "work": str(work), "sim": str(sim_dir), "app_errors": errors, "console": console}
+    from server.platform.persistence.base_models import Participation, UserStudy
+    from server.platform.persistence.db import db
+    from server.plugins.steering.service.study_monitor import set_flag
+
+    now = dt.datetime.utcnow()
+    with app.app_context():
+        study = UserStudy.query.filter_by(guid=sim_guid).first()
+        settings = json.loads(study.settings)
+        settings.update(study_name=DASH_NAME, participants_needed=DASH_NEEDED)
+        study.settings = json.dumps(settings)
+        study.time_created = now - dt.timedelta(days=1, hours=3)
+        db.session.commit()
+        _age_simulation(db, now)
+        finishers = [p for p in Participation.query.order_by(Participation.id) if p.time_finished is not None]
+        flagged = {"test": finishers[1].id, "withdrawn": finishers[-2].id}
+        for flag, pid in flagged.items():
+            set_flag(db.session.get(Participation, pid), flag, True)
+        # the empty and odd states: a study nobody joined yet, one being set up, one whose set-up failed
+        base = dict(creator=SIM_ADMIN, parent_plugin="sae_steering", time_created=now - dt.timedelta(hours=2))
+        odd = {}
+        for key, name, init, active, error in (
+                ("empty", "January study", True, True, None), ("setting_up", "", False, False, None),
+                ("failed", "Second pilot", False, False,
+                 "Traceback (most recent call last):\n  ...\nRuntimeError: the SAE model file TopKSAE-1024.pt is missing")):
+            conf = json.loads((QA / "configs" / "study_s_t_c.json").read_text(encoding="utf-8"))
+            if name:
+                conf["study_name"] = name
+            s = UserStudy(guid="qa-dash-%s" % key, settings=json.dumps(conf), active=active, initialized=init,
+                          initialization_error=error, **base)
+            db.session.add(s)
+            db.session.commit()
+            odd[key] = s.guid
+        metrics.update(guid=sim_guid, flagged=flagged, odd=odd)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        handler = InProcess(app, errors, redirects="state")
+        with handler.client.session_transaction(base_url=ORIGIN) as s:  # the cookie of the browser's origin
+            s["_user_id"] = SIM_ADMIN
+            s["_fresh"] = True
+        ctx.route(ORIGIN + "/**", handler)
+        page = ctx.new_page()
+        page.on("console", lambda m: console.append({"type": m.type, "text": m.text[:300], "url": page.url})
+                if m.type == "error" else None)
+        page.on("pageerror", lambda e: console.append({"type": "pageerror", "text": str(e)[:300], "url": page.url}))
+        api = InProcessRequest(handler)
+        w = Walk(page, out, metrics)
+
+        def dashboard(guid, tab="use"):
+            page.goto("%s/sae_steering/results?guid=%s#%s" % (ORIGIN, guid, tab), wait_until="commit")
+            arrive(page)
+            try:
+                page.wait_for_function("() => (document.getElementById('dashboard') || {dataset: {}}).dataset.ready === '1'",
+                                       timeout=60000)
+            except Exception:
+                print("[ui] the dashboard did not load: %s %s" % (page.url, page.content()[:600]), flush=True)
+                raise
+            w.settle(700)
+
+        def tab(name):
+            page.click("#tabs [data-tab=%s]" % name)
+            page.wait_for_timeout(500)
+
+        def journey(pid):
+            page.goto("%s/sae_steering/results/participant/%d" % (ORIGIN, pid), wait_until="commit")
+            arrive(page)
+            w.settle(500)
+
+        guid = sim_guid
+        status_before = api.get("/eventlog/admin/status/%s" % guid).json()
+        dashboard(guid)
+        truth = {"status_before": status_before,"monitor": api.get("/sae_steering/study-monitor/%s" % guid).json(),
+                 "fetch": api.get("/sae_steering/fetch-results/%s" % guid).json(),
+                 "status": api.get("/eventlog/admin/status/%s" % guid).json(),
+                 "dash": api.get("/sae_steering/dashboard-data/%s" % guid).json()}
+        w.shoot("dashboard_use")
+        seen = page.evaluate(DASH_JS)
+        truth["status_after"] = api.get("/eventlog/admin/status/%s" % guid).json()
+        check_dashboard_figures(seen, truth, open_study=True)
+        tab("order")
+        w.shoot("dashboard_order")
+        check_dashboard_figures(page.evaluate(DASH_JS), truth, open_study=True, part="order")
+        tab("participants")
+        w.shoot("dashboard_participants")
+        check_dashboard_figures(page.evaluate(DASH_JS), truth, open_study=True, part="participants")
+        page.select_option("#filter-status", "not-finished")
+        page.wait_for_timeout(300)
+        w.shoot("dashboard_participants_not_finished", widths=(1440,))
+        page.select_option("#filter-status", "")
+        page.wait_for_timeout(300)
+        # marking from a row: its menu, the confirmation in the row, then the counts follow (one more test)
+        target = page.eval_on_selector("#participants-body tr[data-status=completed]", "r => Number(r.dataset.pid)")
+        row = "#participants-body tr[data-pid='%d']" % target
+        before = int(page.inner_text("#k-out"))
+        page.click(row + " details.menu > summary")
+        page.click(row + " [data-flag=test]")
+        page.wait_for_selector(row + " [data-confirm=test]")
+        page.locator(row).scroll_into_view_if_needed()
+        w.n += 1
+        page.screenshot(path=str(out / ("%02d_dashboard_participants_mark_confirm_1440.png" % w.n)))
+        with page.expect_response(lambda r: r.url.endswith("/participation/%d/flag" % target)):
+            page.click(row + " [data-confirm=test]")
+        page.wait_for_function("n => Number(document.getElementById('k-out').textContent) === n", arg=before + 1,
+                               timeout=20000)
+        page.wait_for_timeout(500)
+        record("marking a participant as a test from its row: confirmed, then left out of the counts", "participants",
+               page.get_attribute(row, "data-status") == "test"
+               and api.get("/sae_steering/study-monitor/%s" % guid).json()["totals"]["test"] == 2,
+               "row %s" % page.get_attribute(row, "data-status"))
+        # the endpoints again: the questionnaires are checked against the counts after the mark
+        truth.update(monitor=api.get("/sae_steering/study-monitor/%s" % guid).json(),
+                     fetch=api.get("/sae_steering/fetch-results/%s" % guid).json(),
+                     dash=api.get("/sae_steering/dashboard-data/%s" % guid).json())
+        tab("questionnaires")
+        w.shoot("dashboard_questionnaires_open")
+        check_dashboard_figures(page.evaluate(DASH_JS), truth, open_study=True, part="questionnaires")
+        tab("use")
+        page.click("#downloads > summary")
+        page.wait_for_timeout(300)
+        w.shoot("dashboard_downloads_menu", widths=(1440,), viewport_only=True)
+        page.keyboard.press("Escape")
+
+        # the participant page: a finisher, one still in the study, one who left
+        fetch_rows = {r["participation_id"]: r for r in truth["fetch"]["participants_table"]}
+        finisher = next(pid for pid, r in sorted(fetch_rows.items()) if r["status"] == "completed"
+                        and (r["prolific"] or {}).get("pid") and pid != target)
+        live = sorted(r["participation_id"] for r in truth["monitor"]["live"])
+        left = sorted(pid for pid, r in fetch_rows.items() if r["status"] == "abandoned")
+        in_round = next((r["participation_id"] for r in truth["monitor"]["live"] if r["where"]["stage"] == "round"), live[0])
+        for name, pid in (("journey_finisher", finisher), ("journey_dropout_left", left[2] if len(left) > 2 else left[0]),
+                          ("journey_dropout_in_study", in_round)):
+            journey(pid)
+            w.shoot(name)
+            check_journey(page, api, pid, name)
+            if name == "journey_finisher":  # a long list of movies opens on a click
+                page.click("#timeline details.movies >> nth=0")
+                page.wait_for_timeout(200)
+                w.shoot("journey_finisher_movies_open", widths=(1440,), viewport_only=True)
+        check_participant_download(api, page, finisher)
+
+        # closed: the answers appear (the endpoint sends them)
+        dashboard(guid)
+        page.click("#toggle-btn")
+        page.wait_for_timeout(200)
+        w.shoot("dashboard_close_confirm", widths=(1440,), viewport_only=True)
+        with page.expect_navigation():
+            page.click("#toggle-ok")
+        arrive(page)
+        page.wait_for_function("() => document.getElementById('dashboard').dataset.ready === '1'", timeout=60000)
+        w.settle(700)
+        record("closing the study from the dashboard closes it", "closed",
+               page.inner_text("#study-status").strip() == "Closed", page.inner_text("#study-status"))
+        closed = {"fetch": api.get("/sae_steering/fetch-results/%s" % guid).json(),
+                  "dash": api.get("/sae_steering/dashboard-data/%s" % guid).json(),
+                  "monitor": api.get("/sae_steering/study-monitor/%s" % guid).json(),
+                  "status": api.get("/eventlog/admin/status/%s" % guid).json()}
+        w.shoot("dashboard_closed_use")
+        tab("questionnaires")
+        w.shoot("dashboard_closed_questionnaires")
+        check_dashboard_figures(page.evaluate(DASH_JS), closed, open_study=False, part="questionnaires")
+        journey(finisher)
+        w.shoot("journey_finisher_closed")
+        record("the closed study's participant page shows the answers", "journey closed",
+               "answers are shown here when the study is closed" not in page.inner_text("#timeline"), "")
+        dashboard(guid)
+        page.click("#toggle-btn")
+        with page.expect_navigation():
+            page.click("#toggle-ok")
+        arrive(page)
+
+        # the empty and odd states
+        for key, gid in odd.items():
+            dashboard(gid)
+            w.shoot("dashboard_%s" % key)
+            if key == "empty":
+                record("nobody in the study: the live table says so", "empty",
+                       page.is_visible("#live-empty") and not page.is_visible("#live-table"), "")
+                tab("participants")
+                w.shoot("dashboard_empty_participants", widths=(1440,))
+            else:
+                record("a study that is not set up has no link to copy", key, page.is_disabled("#copy-link"), "")
+        metrics["shots"] = w.shots
+        browser.close()
+    root = (REPO / "server" / "cache" / "sae_steering").resolve()
+    if made_sim is not None:
+        for _ in range(5):  # the mounted work tree sometimes refuses the last rmdir at once
+            shutil.rmtree(made_sim, ignore_errors=True)
+            if not made_sim.exists():
+                break
+            time.sleep(1)
+        cache = (root / sim_guid).resolve()
+        if cache.parent == root and cache.is_dir():
+            shutil.rmtree(cache)
+    errs = [c for c in console if c["type"] in ("error", "pageerror")]
+    record("no console errors on the dashboard and the participant pages", "all", not errs,
+           "; ".join(c["text"][:120] for c in errs[:5]))
+    record("no app errors", "all", not errors, str(errors[:3]))
+    metrics["checks"] = CHECKS
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=1, default=str), encoding="utf-8")
+    bad = [c for c in CHECKS if not c["ok"]]
+    for c in CHECKS:
+        print("[ui] %s %s @ %s: %s" % ("ok  " if c["ok"] else "FAIL", c["what"], c["where"], c["detail"][:200]), flush=True)
+    print("[ui] dashboard: %d checks, %d failed; work %s" % (len(CHECKS), len(bad), work), flush=True)
+    return 1 if bad else 0
+
+
+def check_dashboard_figures(seen, truth, open_study=True, part="use"):
+    """The figures read from the rendered page equal the audited endpoints' values (study-monitor, fetch-results,
+    the event log's status), and the answers are shown only for a closed study."""
+    m, f, st, d = truth["monitor"], truth["fetch"], truth["status"], truth["dash"]
+    where = "dashboard:%s:%s" % ("open" if open_study else "closed", part)
+    t = m["totals"]
+    if part == "use":
+        k = seen["k"]
+        record("finished = the monitor's completed = the results' completed", where,
+               k["finished"] == str(t["completed"]) == str(f["sample"]["participants_completed"]), str(k))
+        record("in the study right now / left without finishing / left out = the monitor's totals", where,
+               (k["now"], k["left"], k["out"]) == (str(t["in_progress"]), str(t["abandoned"]), str(t["test"] + t["withdrawn"]))
+               and k["outLine"] == "left out: %d test, %d withdrawn" % (t["test"], t["withdrawn"]), str(k))
+        rows = f["participants_table"]
+        top = max([r["attention_checks"]["total"] for r in rows] or [0])
+        failed = sum(1 for r in rows if r["status"] == "completed" and r["attention_checks"]["total"]
+                     and r["attention_checks"]["passed"] < top)
+        want = ("%d failed an attention check" % failed) if failed else "none failed an attention check"
+        record("the finished who failed an attention check (threshold: all checks) = the results' rows", where,
+               k["attention"] == want, "%s vs %s" % (k["attention"], want))
+        h = seen["health"]
+        rates = {_num(x["events_per_minute_5min"], 1)
+                 for x in (truth.get("status_before") or st, st, truth.get("status_after") or st)}
+        record("recording health = the event log's status (events a minute: read before or after the page)", where,
+               h["epm"] in rates and (h["errors"], h["outbox"], h["missing"]) == (
+                   str(st["write_errors_last_hour"]), str(st["outbox_backlog"]), str(st["incomplete_participations"])),
+               "page %s, status %s %s/%s/%s" % (h, sorted(rates), st["write_errors_last_hour"], st["outbox_backlog"],
+                                                 st["incomplete_participations"]))
+        live = {r["participation_id"]: r for r in m["live"]}
+        in_progress = {r["participation_id"] for r in f["participants_table"] if r["status"] == "in_progress"}
+        record("'in the study right now' lists exactly the results' in-progress participants", where,
+               {r["pid"] for r in seen["live"]} == set(live) == in_progress and len(live) == t["in_progress"],
+               "page %s, monitor %s, results %s" % (sorted(r["pid"] for r in seen["live"]), sorted(live), sorted(in_progress)))
+        record("each live row: the monitor's code, place and lists shown", where,
+               all(r["code"] == live[r["pid"]]["code"] and r["where"] == live[r["pid"]]["where"]["text"]
+                   and r["dots"] == (live[r["pid"]]["where"]["lists_on"] or 0) for r in seen["live"]),
+               str(seen["live"][:3]))
+        cond = f["approaches"]["conditions"]
+        keys = ("selected_per_list", "minutes_per_finished_block", "sliders_moved", "searches", "search_concepts_moved",
+                "text_applied", "text_found_nothing", "requests_removed", "c_requests", "marks_removed", "resets")
+        bad = []
+        for aid, card in seen["cards"].items():
+            c = cond[aid]
+            for key, value in card["values"].items():
+                if key in keys:
+                    want = _num(c[key], 1 if key == "minutes_per_finished_block" else 2)
+                elif key == "rounds_without_change":
+                    want = "%d of %d" % (c["rounds_without_change"], c["rounds"]) if c["rounds"] else "–"
+                elif key == "c_more/c_less":
+                    want = "%d / %d" % (c["c_more"], c["c_less"])
+                else:
+                    continue
+                if value != want:
+                    bad.append((aid, key, value, want))
+            if (card["started"], card["finished"]) != (str(c["started"]), str(c["finished"])):
+                bad.append((aid, "started/finished", card["started"], card["finished"]))
+        record("every figure of the approach cards = results/activity.py's (fetch-results conditions)", where,
+               not bad and set(seen["cards"]) == set(cond), str(bad[:4]))
+        record("the dashboard's endpoint withholds the answers while the study is open", where,
+               open_study == (not d["answers_shown"]) and (not open_study or (
+                   "ranks" not in d["approaches"] and all("fields" not in g for g in d["questionnaires"].values()))),
+               "answers_shown=%s" % d["answers_shown"])
+    if part == "order":
+        want = [[r["order"], "Prolific" if r["channel"] == "prolific" else "direct", str(r["completed"]),
+                 str(r["in_progress"]), str(r["abandoned"]), str(r["total"])] for r in m["slots"]]
+        got = [[row[0], row[1], row[2], row[3], row[4], row[5]] for row in seen["order"]]
+        ids = {"Sliders": "s", "Text": "t", "Clicks": "c"}
+        got_ids = [[" → ".join(ids.get(x, x) for x in row[0].split(" → "))] + row[1:] for row in got]
+        record("order balance = the monitor's slots (order by channel)", where, got_ids == want,
+               "page %s / monitor %s" % (got_ids[:2], want[:2]))
+    if part == "participants":
+        rows = {r["participation_id"]: r for r in f["participants_table"]}
+        statuses = {r["pid"]: r["status"] for r in seen["participants"]}
+        want = {pid: r["status"] for pid, r in rows.items()}
+        want.update({x["participation_id"]: x["flag"] for x in m["flagged"]})
+        record("the participants tab lists everyone with the results' status (and the left-out with their mark)", where,
+               statuses == want, "page %d rows, want %d" % (len(statuses), len(want)))
+        bad = [r for r in seen["participants"] if r["pid"] in rows and rows[r["pid"]]["attention_checks"]["total"]
+               and r["attention"] != "%d of %d" % (rows[r["pid"]]["attention_checks"]["passed"],
+                                                    rows[r["pid"]]["attention_checks"]["total"])]
+        record("each participant's attention checks = the results' row", where, not bad, str(bad[:3]))
+        codes = [r["code"] for r in seen["participants"]]
+        record("participants are shown by their code only (P- and ten hex digits; no Prolific ID, no e-mail)", where,
+               all(re.fullmatch(r"P-[0-9a-f]{10}", c) for c in codes) and len(set(codes)) == len(codes), str(codes[:3]))
+    if part == "questionnaires":
+        groups = {g["approach_id"]: g for g in f["questionnaires"].values()}
+        bad = []
+        for r in seen["progress"]:
+            g = groups.get(r["approach"] or None) if r["kind"] == "approach" else groups.get(None)
+            answered = str((g or {}).get("responses") or 0)
+            att = ("%d of %d" % (g["attention_passed"], g["attention_total"])) if g and g["attention_total"] else "no check"
+            if r["cells"][1] != answered or r["cells"][3] != att:
+                bad.append((r, answered, att))
+        record("who answered each questionnaire and its attention checks = the questionnaire monitor's", where,
+               not bad and len(seen["progress"]) == len(d["questionnaire_progress"]), str(bad[:2]))
+        if open_study:
+            record("no answer on the page while the study is open", where,
+                   not seen["ratings"] and not seen["ranks"], "%d rating rows" % len(seen["ratings"]))
+        else:
+            head = seen["ratingsHead"][1:]
+            ids = {"Sliders": "s", "Text": "t", "Clicks": "c"}
+            bad = []
+            for row in seen["ratings"]:
+                field = row[0]
+                for name, cell in zip(head, row[1:]):
+                    s = (groups.get(ids.get(name)) or {}).get("fields", {}).get(field)
+                    if s and s["kind"] in ("likert", "numeric") and not cell.startswith(_num(s["mean"]) + " "):
+                        bad.append((field, name, cell, s["mean"]))
+            ranks = f["approaches"]["ranks"]
+            for row in seen["ranks"]:
+                for name, cell in zip(head, row[1:]):
+                    r = ranks.get(row[0], {}).get(ids.get(name))
+                    if r and not cell.startswith("%s first for %d of %d" % (_num(r["mean_rank"]), r["ranked_first"], r["n"])):
+                        bad.append((row[0], name, cell, r))
+            record("closed study: the ratings and rankings by approach = the questionnaire monitor's", where,
+                   not bad and seen["ratings"] and seen["ranks"], str(bad[:3]))
+
+
+def check_journey(page, api, pid, name):
+    """The participant page lists every step of results/steps.py (the journey endpoint's timeline), in order."""
+    j = api.get("/sae_steering/journey/%d" % pid).json()
+    seqs = page.eval_on_selector_all("#timeline li[data-seq]", "els => els.map(e => Number(e.dataset.seq))")
+    want = [t["seq"] for t in j["timeline"]]
+    record("the participant page shows every step of the event log in order", name, seqs == want,
+           "page %d steps, journey %d" % (len(seqs), len(want)))
+    code = page.inner_text(".pcode-h").strip()
+    record("the participant page names the participant by their code", name, re.fullmatch(r"P-[0-9a-f]{10}", code) is not None, code)
+    if not j["summary"]["finished"]:
+        record("a participant who has not finished shows where they stopped", name,
+               page.locator("#timeline li.stop").count() == 1, page.inner_text("#timeline li:last-child"))
+
+
+def check_participant_download(api, page, pid):
+    import csv
+    import io
+    import zipfile
+
+    r = api.get("/sae_steering/results/participant/%d/events" % pid)
+    z = zipfile.ZipFile(io.BytesIO(r.body()))
+    codes = {row["participant_code"] for row in csv.DictReader(io.StringIO(z.read("events.csv").decode("utf-8")))}
+    people = list(csv.DictReader(io.StringIO(z.read("participants.csv").decode("utf-8"))))
+    record("the participant's download holds only their rows, under the page's code", "download",
+           r.status == 200 and len(codes) == 1 and len(people) == 1 and codes == {people[0]["participant_code"]},
+           "codes %s" % sorted(codes)[:3])
+
+
 def csrf_of(page):
     m = re.search(r"'X-CSRFToken': '([^']+)'|name=\"csrf_token\" value=\"([^\"]+)\"", page.content())
     return next(t for t in m.groups() if t) if m else ""
@@ -1300,10 +1769,12 @@ def form_studies(page, go, w, newest_study, keep, choices):
         name = "Pilot via the form" if value == "three-way-study" else ""  # one study with a name, one without
         if name:
             page.fill("#study-name", name)
+            page.fill("#participants-needed", "60")  # and a number of participants needed (the other: none)
         with page.expect_navigation(url=lambda u: "/administration" in u, timeout=60000):
             page.click("#create-study-submit")
         arrive(page)
-        expected = dict(presets[value]["config"], prolific_code=code, **({"study_name": name} if name else {}))
+        expected = dict(presets[value]["config"], prolific_code=code,
+                        **({"study_name": name, "participants_needed": 60} if name else {}))
         keep("form:" + value, newest_study(), expected)
     three_way = json.loads(CONFIGS["three-way"].read_text(encoding="utf-8"))
     for n, controls in ((3, ("sliders", "text", "examples")), (2, ("sliders", "text"))):
@@ -1414,7 +1885,13 @@ def main(argv=None):
     ap.add_argument("--admin-mockup", action="store_true",
                     help="the researcher pages in the mockups' states (three studies, one unnamed and deactivated; the "
                          "custom design with a different questionnaire on one approach), for qa/compare_mockups.py")
+    ap.add_argument("--dashboard", action="store_true",
+                    help="the study dashboard and the participant page on a stubbed simulation (see dashboard_walk)")
+    ap.add_argument("--sim", default=None, help="with --dashboard: an existing qa/simulate_study.py --fake-recommender "
+                                                "--config qa/configs/study_s_t_c.json folder (default: a fresh one)")
     a = ap.parse_args(argv)
+    if a.dashboard:
+        return dashboard_walk(a)
     if a.admin or a.admin_form or a.admin_mockup:
         return admin_walk(a)
     if a.rerender:

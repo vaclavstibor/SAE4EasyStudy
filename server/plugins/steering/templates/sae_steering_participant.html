@@ -1,0 +1,119 @@
+{% set title = ((study.config.study_name or '') | string | trim) or study.design %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Participant {{ view.code }} · {{ title }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
+<link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"> {# the researcher pages' own rules, after study.css #}
+</head>
+{# One participant (rebuild of 2026-11-28 to docs/plan-2026-11-26/ui_mockups/journey_1440x900.png): every step from the
+   event log in plain words (results/participant_view.py on results/steps.py), grouped by part. #}
+<body class="r-page results-page participant-page">
+    <header class="top">
+        <a class="brand" href="{{ url_for('main.administration') }}">EasyStudy</a>
+        {% if current_user is defined and current_user.is_authenticated %}
+        <div class="acct"><span>{{ current_user.get_id() }}</span><a class="btn small" href="{{ url_for('auth.logout') }}">Log out</a></div>
+        {% endif %}
+    </header>
+    <main class="page dash" id="participant" data-pid="{{ view.participation_id }}" data-status="{{ view.status.key }}">
+        <nav class="crumb"><a href="{{ url_for('main.administration') }}">&larr; Studies</a> / <a href="{{ dashboard_url }}">{{ title }}</a></nav>
+        <div class="dash-head">
+            <div class="head-text">
+                <h1><span>Participant <span class="pcode-h">{{ view.code }}</span></span>
+                    <span class="status {{ view.status.cls }}" id="participant-status">{{ view.status.text }}</span></h1>
+                <p>Every step this participant took, in order. Read from the event log.</p>
+            </div>
+            <div class="head-actions" id="actions">
+                {% if view.flag %}
+                <span class="muted">Left out of every count and download ({{ 'a test' if view.flag == 'test' else 'withdrawn' }}).</span>
+                {% else %}
+                <a class="btn" id="download-events" href="{{ events_url }}" title="This participant's rows of the anonymised export (events, participants and the derived tables), free text withheld, under the code shown here.">Download this participant's events</a>
+                <button type="button" class="btn quiet" data-flag="test" title="A test participation: it leaves every count and download">Mark as test</button>
+                <button type="button" class="btn quiet" data-flag="withdrawn" title="Consent withdrawn: it leaves every count and download">Mark as withdrawn</button>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="two">
+            <div class="panel facts-panel">
+                <dl class="facts2">
+                    <dt>Came from</dt><dd>{{ view.facts.came_from }}</dd>
+                    {% if view.direct_code %}<dt>Their code</dt><dd title="The code shown to this direct participant (for a withdrawal request)"><code class="pcode">{{ view.direct_code }}</code></dd>{% endif %}
+                    <dt>Started</dt><dd><time data-format="date" datetime="{{ view.facts.started }}">{{ (view.facts.started or '–')[:16] | replace('T', ' ') }}</time></dd>
+                    <dt>Duration</dt><dd>{{ view.facts.duration or '–' }}</dd>
+                    <dt>Order</dt><dd>{{ view.facts.order }}</dd>
+                    {% if view.facts.labels %}<dt>Labels</dt><dd>{{ view.facts.labels }}</dd>{% endif %}
+                    <dt>Attention</dt><dd>{{ view.facts.attention }}</dd>
+                    <dt>Log</dt><dd>{{ view.facts.log }}{% if view.facts.log_missing %}<div class="sub bad">{{ view.facts.log_missing | join('; ') }}</div>{% endif %}</dd>
+                    <dt>Window</dt><dd>{{ view.facts.window }}</dd>
+                    {% if view.where %}<dt>{{ 'Now' if view.status.key == 'in_progress' else 'Stopped at' }}</dt><dd>{{ view.where.text }}</dd>{% endif %}
+                </dl>
+                {% if not view.answers_shown %}<p class="facts-note">Questionnaire answers are shown here when the study is closed; the downloads hold them at any time.</p>{% endif %}
+            </div>
+            <ol class="tl" id="timeline">
+                {% for it in view.steps %}
+                <li class="{{ it.kind }}"{% if it.seq is not none %} data-seq="{{ it.seq }}"{% endif %}>
+                    <time class="tm" data-format="time" datetime="{{ it.time or '' }}">{{ (it.time or '')[11:19] }}</time><span class="tx">{{ it.text }}</span>
+                    {% if it.ago_s is defined and it.ago_s is not none %}<span class="ago" data-ago="{{ it.ago_s }}"></span>{% endif %}
+                    {% if it.detail %}<div class="d">{{ it.detail }}</div>{% endif %}
+                    {% if it.movies %}
+                        {% if it.movies.rest %}
+                        <details class="d movies"><summary>{{ it.movies.count }} movies: {{ it.movies.first | join(' · ') }} <span class="more">and {{ it.movies.rest | length }} more</span></summary>
+                            <div class="all">{{ (it.movies.first + it.movies.rest) | join(' · ') }}</div></details>
+                        {% else %}
+                        <div class="d">{{ it.movies.first | join(' · ') }}</div>
+                        {% endif %}
+                    {% endif %}
+                </li>
+                {% else %}
+                <li class="stop"><span class="tx">No step recorded yet.</span></li>
+                {% endfor %}
+            </ol>
+        </div>
+    </main>
+    <script>
+        const FLAG_URL = "{{ flag_url }}";
+        const CSRF = "{{ csrf_token() }}";
+        // times in the reader's clock (the server stores UTC)
+        document.querySelectorAll("time[datetime]").forEach(t => {
+            const iso = t.getAttribute("datetime");
+            if (!iso) return;
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return;
+            t.textContent = t.dataset.format === "date"
+                ? d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+                : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        });
+        document.querySelectorAll("[data-ago]").forEach(s => {
+            const sec = Number(s.dataset.ago);
+            s.textContent = sec < 60 ? ` (${sec} s ago)` : sec < 3600 ? ` (${Math.floor(sec / 60)} min ago)` : ` (${Math.floor(sec / 3600)} h ago)`;
+        });
+        // Mark as test / withdrawn: confirmed in place, then the page reloads with the new status
+        const actions = document.getElementById("actions");
+        const original = actions.innerHTML;
+        actions.addEventListener("click", async event => {
+            const b = event.target.closest("button");
+            if (!b) return;
+            if (b.dataset.flag) {
+                const word = b.dataset.flag === "test" ? "a test" : "withdrawn";
+                actions.innerHTML = `<span class="confirm-text">Mark this participant as ${word}? They leave every count and download.</span>
+                    <button type="button" class="btn small quiet" data-cancel="1">Cancel</button>
+                    <button type="button" class="btn small danger" data-confirm="${b.dataset.flag}">Mark as ${b.dataset.flag}</button>`;
+                return;
+            }
+            if (b.dataset.cancel) { actions.innerHTML = original; return; }
+            if (b.dataset.confirm) {
+                const res = await fetch(FLAG_URL, {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+                    body: JSON.stringify({ flag: b.dataset.confirm, value: true }),
+                });
+                if (res.ok) window.location.reload();
+                else actions.innerHTML = `<span class="confirm-text">Failed (HTTP ${res.status}).</span>`;
+            }
+        });
+    </script>
+</body>
+</html>

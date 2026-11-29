@@ -298,12 +298,15 @@ def build_export(
     include_free_text: bool = False,
     code_key: Optional[str] = None,
     id_map_path: Optional[str] = None,
+    participation_ids: Optional[Iterable[int]] = None,
 ) -> Dict[str, bytes]:
     """The study's export as {filename: bytes}.
 
     Test participants and withdrawn participations are left out (excluded_reason). With ``id_map_path``
     (anonymised exports only) the map participant_code <-> Prolific ID / direct code of THIS export is
-    written to that file, which must be outside git (check_outside_git); it never enters the export."""
+    written to that file, which must be outside git (check_outside_git); it never enters the export.
+    ``participation_ids`` (the results page's download of one participant, 2026-11-28): the same files holding only
+    the rows of these participations (every column computed as in the full export, ``repeat_entry`` included)."""
     study = UserStudy.query.filter(UserStudy.guid == guid).first()
     if study is None:
         raise LookupError("unknown study %r" % guid)
@@ -320,6 +323,9 @@ def build_export(
         reason: sum(1 for p in all_parts if excluded_reason(p) == reason) for reason in ("test", "withdrawn")
     }
     repeats = repeat_entries(parts)
+    if participation_ids is not None:
+        wanted = {int(i) for i in participation_ids}
+        parts = [p for p in parts if p.id in wanted]
     by_id = {p.id: p for p in parts}
     codes = {p.id: coder.code(p) for p in parts}
     files: Dict[str, bytes] = {}

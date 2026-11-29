@@ -125,6 +125,12 @@ ROUTES = {
     "sae_steering.export_raw_data": study(STUDY_PAGE, 200, lambda t: "/sae_steering/export-raw/%s" % _guid(t)),
     "sae_steering.export_csv_data": study(STUDY_PAGE, 200, lambda t: "/sae_steering/export-csv/%s" % _guid(t)),
     "sae_steering.participant_journey": study(STUDY_JSON, 200, lambda t: "/sae_steering/journey/%s" % t["pid"]),
+    # the study dashboard's data and the participant's page with its download (rebuild of 2026-11-28)
+    "sae_steering.dashboard_data": study(STUDY_JSON, 200, lambda t: "/sae_steering/dashboard-data/%s" % _guid(t)),
+    "sae_steering.participant_page": study(STUDY_PAGE, 200,
+                                           lambda t: "/sae_steering/results/participant/%s" % t["pid"]),
+    "sae_steering.participant_events": study(STUDY_PAGE, 200,
+                                             lambda t: "/sae_steering/results/participant/%s/events" % t["pid"]),
     "sae_steering.flag_participation": study(STUDY_JSON, 200,
                                              lambda t: "/sae_steering/participation/%s/flag" % t["pid"],
                                              body=lambda t: {"flag": "test", "value": False}),

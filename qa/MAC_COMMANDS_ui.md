@@ -97,6 +97,18 @@ Back on the administration page the study appears under its name; when it says A
 
 Screenshots of anything odd to `qa/screenshots/manual_ui_<what>.png`, or just tell me the page and what is wrong.
 
+**The dashboard** (new on 2026-11-28/29). On the administration page press "Results" on the study you walked through:
+- the four figures at the top count you as finished (or as in the study right now while you are still in it; open the
+  dashboard in a second window during a walk and watch the row "In the study right now" follow you every 15 seconds);
+- "Steps" on a row, or on a participant in the Participants tab, opens that participant's page: every step in order
+  (each pick, each list, each selection, each slider move with its value, each request with the concepts it moved,
+  each mark, each questionnaire). Check that it tells what you really did;
+- "Use of the approaches" shows what was done per approach; the Questionnaires tab shows only who answered while the
+  study is open. Press "Close study" (it asks once): the answers appear, and the participant link now says the study
+  is closed; "Reopen study" brings it back;
+- "Downloads" holds the five downloads; "Export anonymised (ZIP)" is the one the analysis reads.
+If your account does not see the walkthrough's studies, make it an administrator (step 3 says how).
+
 **One test to re-run** (it needs torch, so it cannot run in the container):
 
 ```bash

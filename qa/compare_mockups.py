@@ -10,6 +10,8 @@ images keep their native pixels, so sizes and spacing can be compared directly.
     python qa/compare_mockups.py --shots <shots> --out qa/screenshots/2026-11-28-rebuild
     python qa/ui_inprocess.py --admin-mockup --out <admin shots>
     python qa/compare_mockups.py --researcher --shots <admin shots> --out qa/screenshots/2026-11-28-rebuild
+    python qa/ui_inprocess.py --dashboard --out <dashboard shots>
+    python qa/compare_mockups.py --dashboard --shots <dashboard shots> --out qa/screenshots/2026-11-28-rebuild
 """
 
 import argparse
@@ -47,6 +49,12 @@ RESEARCHER_PAIRS = {
     "create": ("create_1440x900.png", "*_create_three_way_named_1440.png"),
     "create_custom": ("create_custom_1440x900.png", "*_create_custom_each_pasted_1440.png"),
 }
+# the study dashboard and the participant page (python qa/ui_inprocess.py --dashboard --out <shots>): the simulated
+# study named, with a number of participants needed, people in it at different places; a finisher's steps
+DASHBOARD_PAIRS = {
+    "dashboard": ("dashboard_1440x900.png", "*_dashboard_use_1440.png"),
+    "journey": ("journey_1440x900.png", "*_journey_finisher_1440.png"),
+}
 GAP, HEAD = 24, 34
 
 
@@ -69,11 +77,13 @@ def main(argv=None):
     ap.add_argument("--out", default=str(REPO / "qa" / "screenshots" / "2026-11-28-rebuild"))
     ap.add_argument("--mockups", default=str(MOCKUPS))
     ap.add_argument("--researcher", action="store_true", help="the researcher pages (shots of --admin-mockup)")
+    ap.add_argument("--dashboard", action="store_true", help="the dashboard and the participant page (shots of --dashboard)")
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     missing = 0
-    for name, (mock, pattern) in (RESEARCHER_PAIRS if a.researcher else PAIRS).items():
+    pairs = DASHBOARD_PAIRS if a.dashboard else RESEARCHER_PAIRS if a.researcher else PAIRS
+    for name, (mock, pattern) in pairs.items():
         found = sorted(glob.glob(os.path.join(a.shots, pattern)))
         if not found or not (Path(a.mockups) / mock).is_file():
             print("missing: %s (%s, %s)" % (name, mock, pattern))
