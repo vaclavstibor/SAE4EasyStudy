@@ -788,3 +788,86 @@ img.selected { outline: 3px solid var(--ok) !important; outline-offset: -3px; }
 /* round 1: the starting list has no selection step (no confirm group), its posters are not selectable */
 .list-head.is-starting .approval-row { display: none; }
 .recommendations-section.is-starting .rec-card { cursor: default; }
+
+/* ---- 18 dock layout (prototype 2026-12-01): the list takes the full width, the whole step 2 is a horizontal dock fixed
+ *      to the bottom edge: heading | the control | status and buttons. At most a third of the window high; what does not
+ *      fit scrolls inside its own column of the dock, never the footer buttons. ---------------------------------------- */
+@media (min-width: 1100px) {
+    :root { --dock-h: clamp(200px, 26vh, 300px); }
+    .steer-frame { grid-template-columns: minmax(0, 1fr); gap: 0; padding-bottom: calc(var(--dock-h) + 10px); }
+    .control-column { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 8; display: block; width: auto; gap: 0; }
+    .control-column .control { border-radius: 0; border-width: 1px 0 0; border-color: var(--line-strong); box-shadow: 0 -6px 18px rgba(15, 18, 24, 0.10); }
+    .steering-panel {
+        height: var(--dock-h); display: grid; overflow: hidden;
+        grid-template-columns: 190px minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr);
+    }
+    .steering-panel .lock-hint { grid-column: 1 / -1; grid-row: 1; padding: 7px 18px; }
+    .steering-panel .control-head { grid-column: 1; grid-row: 2; padding: 12px 14px 8px 18px; border-right: 1px solid var(--line); overflow: auto; }
+    .steering-panel .control-head h3 { font-size: 15px; line-height: 1.35; }
+    .steering-panel .control-head p, .steering-panel .steering-instructions { font-size: 12.5px; line-height: 1.4; }
+    .steering-panel .steering-lock-target { grid-column: 2; grid-row: 2; border-top: 0; padding: 10px 16px; overflow: hidden; min-width: 0; min-height: 0; }
+    .steering-panel .control-footer {
+        grid-column: 3; grid-row: 2; border-top: 0; border-left: 1px solid var(--line); padding: 10px 16px;
+        display: flex; flex-direction: column; justify-content: center; gap: 6px; overflow: auto; min-height: 0;
+    }
+    .steering-panel .control-state { min-height: 0; }
+    .steering-panel .control-bar { margin: 0 0 0 -8px; flex-wrap: nowrap; }
+    .steering-panel .control-bar .btn { white-space: nowrap; }
+    .steering-panel .action-buttons, .steering-panel .action-buttons.has-finish { display: flex; flex-direction: column; gap: 6px; }
+    .steering-panel .action-buttons.has-finish .btn { flex: none; width: 100%; }
+    .steering-panel .action-buttons.has-finish #apply-btn, .steering-panel .action-buttons.has-finish #finish-early-btn { font-size: 14px; }
+    .steering-panel .action-buttons .btn.big { height: 38px; }
+    .steering-panel .action-buttons[hidden], .steering-panel .finish-confirm[hidden], .steering-panel #finish-early-btn[hidden] { display: none; }
+    .steering-panel .finish-confirm p { font-size: 12.5px; margin: 0 0 6px; }
+    .steering-panel .finish-confirm-buttons .btn { height: 36px; }
+    .control-column .final-note, .control-column .steering-lock-message { padding: 0; }
+
+    /* T: the box and its Apply button, the requests in force, the bars: three columns */
+    .steering-panel .text-steering {
+        height: 100%; padding: 0; display: grid; column-gap: 14px; row-gap: 0; align-content: start;
+        grid-template-columns: minmax(150px, 1fr) 104px 168px 262px; grid-template-rows: auto auto auto minmax(0, 1fr);
+    }
+    .steering-panel .text-steering-label { grid-column: 1; grid-row: 1; margin: 0 0 4px; }
+    .steering-panel .text-reading { grid-column: 2 / 4; grid-row: 1; margin: 0; font-size: 12px; align-self: start; }
+    .steering-panel .text-steering textarea { grid-column: 1; grid-row: 2; height: 52px; padding: 6px 9px; font-size: 14px; }
+    .steering-panel #parse-text-btn { grid-column: 2; grid-row: 2; width: 100%; height: 52px; padding: 0 6px; font-size: 13px; line-height: 1.2; white-space: normal; text-align: center; }
+    .steering-panel .text-steering-hint { grid-column: 1 / 3; grid-row: 3; margin: 6px 0 0; font-size: 12px; line-height: 1.4; }
+    .steering-panel .text-suggestions, .steering-panel #text-steering-no-match { grid-column: 1 / 3; grid-row: 4; margin: 6px 0 0; }
+    .steering-panel #text-steering-no-match { padding: 6px 10px; font-size: 12.5px; }
+    .steering-panel .text-requests { grid-column: 3; grid-row: 1 / 5; margin: 0; padding: 8px 10px; overflow: auto; align-content: start; }
+    .steering-panel .text-requests-note { margin-left: 0; flex-basis: 100%; order: 4; margin-top: 6px; }
+    .steering-panel .text-request-chip { margin-top: 4px; }
+    .steering-panel .detected-tags { grid-column: 4; grid-row: 1 / 5; padding: 0; overflow: auto; min-height: 0; }
+    .steering-panel .bars-heading { margin: 0 0 4px; }
+    .steering-panel .text-bridge-row { grid-template-columns: 14px minmax(0, 1fr) 82px; padding: 2px 0; font-size: 12.5px; }
+    .steering-panel .text-bridge-legend { margin-top: 4px; }
+
+    /* C: the count and what the marks change; the bars in two columns */
+    .steering-panel .example-steering {
+        height: 100%; display: grid; grid-template-columns: 220px minmax(0, 1fr); column-gap: 18px; grid-template-rows: auto minmax(0, 1fr); align-content: start;
+    }
+    .steering-panel #example-marks-count { grid-column: 1; grid-row: 1 / 3; margin: 0; }
+    .steering-panel .example-steering .text-steering-label { grid-column: 2; grid-row: 1; margin: 0 0 4px; }
+    .steering-panel #example-bars { grid-column: 2; grid-row: 2; padding: 0; overflow: auto; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); column-gap: 18px; align-content: start; }
+    .steering-panel #example-bars > * { min-width: 0; }
+
+    /* S: the search in a narrow column, the 16 sliders in a grid; each column scrolls on its own */
+    .steering-panel .sliders-section { height: 100%; display: grid; grid-template-columns: 172px minmax(0, 1fr); column-gap: 16px; }
+    .steering-panel .slider-readonly-note { grid-column: 1 / -1; margin: 0 0 6px; }
+    .steering-panel .feature-search-container { padding: 0; overflow: auto; min-height: 0; grid-column: 1; }
+    .steering-panel .feature-search-row .form-control { height: 32px; }
+    .steering-panel .feature-search-row .btn { flex: none; }
+    .steering-panel #sliders-container {
+        grid-column: 2; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); column-gap: 16px; align-content: start;
+        overflow: auto; min-height: 0;
+    }
+    .steering-panel #feature-search-results { display: block; }
+    .steering-panel .slider-card { margin-left: 0; padding: 6px 0 6px 10px; min-width: 0; }
+    .steering-panel .slider-card .slider-label { font-size: 13.5px; }
+    /* the whole name on its own line; the more/less mark and the value sit beside the track */
+    .steering-panel .slider-card { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "label label label" "desc desc desc" "control impact value"; }
+    .steering-panel .slider-card .slider-value { margin-left: 6px; }
+    .steering-panel .slider-card .slider-local-impact { margin-left: 6px; font-size: 12px; }
+    .steering-panel .slider-control { margin-top: 4px; }
+    .steering-panel .slider-section-header { padding: 6px 0 2px; grid-column: 1 / -1; }
+}

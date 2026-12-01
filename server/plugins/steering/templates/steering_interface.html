@@ -42,7 +42,7 @@
             <div class="list-head approval-card{% if preferences_approved %} approved{% endif %}{% if not preferences_approved and not final_list %} has-sub{% endif %}{% if starting_list %} is-starting{% endif %}" id="approval-card">
                 <div class="list-head-text">
                     <h2 class="approval-title" id="approval-title">{% if final_list %}<span class="step">Final list:</span>select movies you would consider watching in the near future{% elif starting_list %}<span class="step">Starting list:</span>this is where you begin{% else %}<span class="step">Step 1</span>Select movies you would consider watching in the near future{% endif %}</h2>
-                    <div class="approval-copy" id="approval-copy"{% if (preferences_approved and not starting_list) or final_list %} style="display:none"{% endif %}>{% if starting_list %}These movies are based only on the movies you picked. Steer them with the panel on the right, then click Get Recommendations.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button on the right.{% endif %}</div>
+                    <div class="approval-copy" id="approval-copy"{% if (preferences_approved and not starting_list) or final_list %} style="display:none"{% endif %}>{% if starting_list %}These movies are based only on the movies you picked. Steer them with the panel at the bottom, then click Get Recommendations.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button on the right.{% endif %}</div>
                     {# what the list on screen follows (display only, filled from the page's own state after each new list) #}
                     <div class="list-basis" id="list-basis" style="display:none">
                         <div class="list-basis-body" id="list-basis-body"></div>
@@ -2684,6 +2684,8 @@
                 renderSearchResults();
                 const area = document.getElementById('steering-lock-target');
                 if (area) area.scrollTop = 0;   // the results sit at the top of the control area
+                const searchCol = document.querySelector('.feature-search-container');   // dock layout: the search column scrolls on its own
+                if (searchCol) searchCol.scrollTop = 0;
 
                 searchQueryHistory.push({
                     query: q,
