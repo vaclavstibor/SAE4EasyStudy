@@ -115,7 +115,8 @@ def test_parse_clauses_is_unicode_safe_and_equal_on_ascii():
     for t in ("less violence, more romance", "dark gritty crime thrillers", "romantic comedies but no musicals",
               "sci-fi without action"):
         assert [(c["query"], c["sign"]) for c in tb.parse_clauses(t)] == [(c["query"], c["sign"]) for c in parse_phrases(t)]
-    assert [c["query"] for c in tb.parse_clauses("méně násilí, více romantiky")] == ["méně násilí", "více romantiky"]
+    # No English cue word, so the comma only lists words (2026-12-01 comma rule); accents survive.
+    assert [c["query"] for c in tb.parse_clauses("méně násilí, více romantiky")] == ["méně násilí více romantiky"]
 
 
 def test_nonneg_omp_codes_are_positive_and_recover_a_positive_mix():

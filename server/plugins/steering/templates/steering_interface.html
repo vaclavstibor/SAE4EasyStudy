@@ -1113,8 +1113,12 @@
 
         let appliedTextQuery = '';   // the text last parsed by the server
         let textSetValues = {};      // {featureId: value} the text set and that still act
+        // A line break (a pasted wrapped line) is white space: one space per run, as the server reads it.
+        function normaliseRequest(value) {
+            return String(value || '').replace(/\s+/g, ' ').trim();
+        }
         function pendingTextToApply(inputValue, appliedQuery) {
-            const query = String(inputValue || '').trim();
+            const query = normaliseRequest(inputValue);
             return query && query !== appliedQuery ? query : '';
         }
 
@@ -1128,7 +1132,7 @@
             const input = document.getElementById('text-input');
             const container = document.getElementById('detected-tags-container');
             const noMatchBox = document.getElementById('text-steering-no-match');
-            const query = String((options && typeof options.query === 'string') ? options.query : (input?.value || '')).trim();
+            const query = normaliseRequest((options && typeof options.query === 'string') ? options.query : (input?.value || ''));
             if (noMatchBox) noMatchBox.style.display = 'none';
             if (!query) {
                 showToast('Enter a text prompt first.');

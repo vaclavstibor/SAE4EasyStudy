@@ -977,3 +977,42 @@ def test_encoder_prefixes():
     )
     assert ls.encoder_prefixes("intfloat/e5-small-v2") == ("query: ", "passage: ")
     assert ls.encoder_prefixes("sentence-transformers/all-MiniLM-L6-v2") == ("", "")
+
+
+def _bare(parsed):
+    """(text without cue words, sign) per clause: the text that is embedded."""
+    cues = ls._NEGATIVE_CUES | ls._POSITIVE_CUES
+    return [(" ".join(w for w in p.split() if w.lower() not in cues), s) for p, s in parsed]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # A line break is white space, never a clause boundary.
+        ("slow, atmospheric science fiction without\naction", [("slow atmospheric science fiction", 1), ("action", -1)]),
+        ("slow, atmospheric science fiction without\r\n  action", [("slow atmospheric science fiction", 1), ("action", -1)]),
+        ("slow, atmospheric science fiction without action", [("slow atmospheric science fiction", 1), ("action", -1)]),
+        ("less violence, more feel-good comedy", [("violence", -1), ("feel-good comedy", 1)]),
+        ("less violence, romance", [("violence", -1), ("romance", 1)]),
+        # A comma between plain words lists adjectives.
+        ("dark, gritty crime thrillers", [("dark gritty crime thrillers", 1)]),
+        ("comedy, romance, less horror", [("comedy romance", 1), ("horror", -1)]),
+        ("comedy without romance", [("comedy", 1), ("romance", -1)]),
+        ("less romance and violence", [("romance", -1), ("violence", -1)]),
+        ("something funny but not stupid", [("something funny", 1), ("stupid", -1)]),
+        # A cue with nothing after it never flips the phrase before it: dropped at the end,
+        # carried to the next chunk otherwise.
+        ("more sci-fi without", [("sci-fi", 1)]),
+        ("more sci-fi without. action", [("sci-fi", 1), ("action", -1)]),
+        ("more sci-fi without\n\naction", [("sci-fi", 1), ("action", -1)]),
+    ],
+)
+def test_parse_request_line_breaks_commas_and_dangling_cues(text, expected):
+    assert _bare(ls.parse_request(text)) == expected
+
+
+def test_parse_request_title_survives_line_breaks():
+    def is_title(s):
+        return s.strip().lower() == "no country for old men"
+
+    assert ls.parse_request("like No Country\nfor Old Men", is_title) == [("like No Country for Old Men", +1)]

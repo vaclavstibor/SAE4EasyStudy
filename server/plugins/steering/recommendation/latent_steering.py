@@ -386,7 +386,12 @@ _NEGATIVE_CUES = frozenset(
 )
 _POSITIVE_CUES = frozenset("more extra plus add want love".split())
 _TITLE_CUES = ("like ", "similar to ", "something like ")
-_CLAUSE_SPLIT_RE = re.compile(r"[,;.!?\n]+|\s+but\s+")
+# Sentence punctuation and "but" always end a clause. A comma ends one only under the rule in
+# ``_comma_clauses``; a line break is white space (normalised away before parsing).
+_CLAUSE_SPLIT_RE = re.compile(r"[;.!?]+|\s+but\s+")
+_COMMA_RE = re.compile(r",+")
+_WHITESPACE_RE = re.compile(r"\s+")
+_CUES = _NEGATIVE_CUES | _POSITIVE_CUES
 _AND_SPLIT_RE = re.compile(r"\s+and\s+")
 _CUE_SPLIT_RE = re.compile(
     r"\s+(?=(?:%s)\b)" % "|".join(sorted(_NEGATIVE_CUES | _POSITIVE_CUES)), re.IGNORECASE
@@ -450,8 +455,11 @@ def _cue_pieces(text: str) -> Tuple[List[str], str]:
     return out, carry
 
 
-def _split_part(part: str, is_title: Optional[Callable[[str], bool]]) -> List[Tuple[str, str]]:
-    """(phrase, text whose cue words set the phrase's sign) for one "and"-part."""
+def _split_part(
+    part: str, is_title: Optional[Callable[[str], bool]]
+) -> Tuple[List[Tuple[str, str]], str]:
+    """((phrase, text whose cue words set the phrase's sign) pairs, dangling cue) for one
+    "and"-part. The dangling cue is a cue word with nothing after it in the part."""
     head, tail = part, ""
     if is_title is not None:
         for at, ref in _title_refs(part.lower()):
@@ -460,10 +468,42 @@ def _split_part(part: str, is_title: Optional[Callable[[str], bool]]) -> List[Tu
                 break
     pieces, carry = _cue_pieces(head)
     if tail:
-        return [(p, p) for p in pieces] + [(carry + tail, carry)]
+        return [(p, p) for p in pieces] + [(carry + tail, carry)], ""
     if carry:
+        if pieces and any(t in _CUES for t in _TOKEN_RE.findall(carry.lower())):
+            # A cue with nothing after it governs the NEXT words, never the phrase before it.
+            return [(p, p) for p in pieces], carry
         pieces = pieces[:-1] + [f"{pieces[-1]} {carry}"] if pieces else [carry]
-    return [(p, p) for p in pieces]
+    return [(p, p) for p in pieces], ""
+
+
+def _has_cue(text: str) -> bool:
+    return any(t in _CUES for t in _TOKEN_RE.findall(text.lower()))
+
+
+def _starts_with_cue(text: str) -> bool:
+    toks = _TOKEN_RE.findall(text.lower())
+    return bool(toks) and toks[0] in _CUES
+
+
+def _comma_clauses(chunk: str) -> List[str]:
+    """Split a chunk at commas, but only where a clause really ends: the words since the
+    previous separator contain a cue word, or the words after the comma begin with one.
+    Otherwise the comma only lists adjectives ("slow, atmospheric science fiction")."""
+    segs = [s.strip() for s in _COMMA_RE.split(chunk) if s.strip()]
+    out: List[str] = []
+    cur = ""
+    for seg in segs:
+        if not cur:
+            cur = seg
+        elif _has_cue(cur) or _starts_with_cue(seg):
+            out.append(cur)
+            cur = seg
+        else:
+            cur = f"{cur} {seg}"
+    if cur:
+        out.append(cur)
+    return out
 
 
 def parse_request(
@@ -471,7 +511,10 @@ def parse_request(
 ) -> List[Tuple[str, int]]:
     """Split a request into (phrase, sign).
 
-    Clauses are separated by punctuation or "but". Inside a clause, a cue word
+    White space, line breaks included, is one space. Clauses are separated by sentence
+    punctuation, "but", and a comma that ends a clause (a cue word before it or right after
+    it; a comma between plain words lists adjectives). A cue word with nothing after it
+    carries to the next phrase and is dropped at the end of the request. Inside a clause, a cue word
     starts a new phrase with its own sign: negative cues ("less", "no",
     "without", ...) lower, positive cues ("more", "want", ...) raise, so
     "comedy without romance" raises comedy and lowers romance. Words before the
@@ -480,17 +523,26 @@ def parse_request(
     ``is_title`` recognises is kept whole, so cue words inside a title ("like
     No Country for Old Men") do not split it."""
     out = []
-    for chunk in _CLAUSE_SPLIT_RE.split(text or ""):
-        sign = +1
-        for part in _AND_SPLIT_RE.split(chunk.strip()):
-            for piece, cue_text in _split_part(part, is_title):
-                words = set(_TOKEN_RE.findall(cue_text.lower()))
-                if words & _NEGATIVE_CUES:
-                    sign = -1
-                elif words & _POSITIVE_CUES:
-                    sign = +1
-                if piece.strip():
-                    out.append((piece.strip(), sign))
+    pending = ""  # a cue left dangling at the end of a part: it governs the next phrase
+    text = _WHITESPACE_RE.sub(" ", text or "").strip()
+    for sentence in _CLAUSE_SPLIT_RE.split(text):
+        for chunk in _comma_clauses(sentence):
+            sign = +1
+            for part in _AND_SPLIT_RE.split(chunk.strip()):
+                pieces, dangling = _split_part(part, is_title)
+                for piece, cue_text in pieces:
+                    if pending and not _has_cue(cue_text):
+                        cue_text = f"{pending} {cue_text}"
+                    pending = ""
+                    words = set(_TOKEN_RE.findall(cue_text.lower()))
+                    if words & _NEGATIVE_CUES:
+                        sign = -1
+                    elif words & _POSITIVE_CUES:
+                        sign = +1
+                    if piece.strip():
+                        out.append((piece.strip(), sign))
+                if dangling:
+                    pending = dangling
     return out
 
 
