@@ -351,6 +351,23 @@ def get_study_dataset_variant(conf: dict) -> str:
     return normalize_dataset_variant((conf or {}).get("dataset"))
 
 
+def list_size_error(conf):
+    """A clear message when the configured number of movies per list is not an even whole number, else None.
+    The list is shown in full rows (study.css, layoutGrid), so only even numbers are offered. Absent = default 20."""
+    raw = (conf or {}).get("num_recommendations")
+    if raw is None:
+        return None
+    try:
+        if isinstance(raw, bool) or (isinstance(raw, float) and raw != int(raw)):
+            raise ValueError
+        n = int(raw)
+    except (TypeError, ValueError):
+        return "Movies per list must be a whole number; use an even number such as 20."
+    if n < 2 or n % 2:
+        return "Movies per list must be an even number of at least 2 (the list is shown in full rows); use 20, for example."
+    return None
+
+
 def normalize_study_config(conf):
     conf = dict(conf or {})
     conf["skip_participation_details"] = conf.get("skip_participation_details", True)

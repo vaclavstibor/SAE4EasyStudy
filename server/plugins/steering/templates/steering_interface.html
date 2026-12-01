@@ -100,6 +100,8 @@
         <!-- Step 2: the same panel in every condition; only the control in its body differs -->
         <div class="control steering-panel {% if not preferences_approved or iteration_locked_final %}locked{% endif %}" id="steering-panel">
             <div class="steering-lock-overlay"></div>
+            {# shown only while the panel waits for the selection to be confirmed (script: panel class awaiting-selection) #}
+            <div class="lock-hint" id="lock-hint" role="status">Confirm your selection to steer the next list</div>
             <div class="control-head steering-header">
                 <h3><span class="step">Step 2</span>Steer your recommendations</h3>
             {% if steering_mode == 'none' %}
@@ -151,6 +153,7 @@
                 <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
                 {% endif %}
                 <button class="btn" id="parse-text-btn">Apply Text Preferences</button>
+                <div class="text-reading" id="text-reading" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>Reading your request…</div>
                 <div id="text-steering-no-match" class="alert alert-warning" style="display:none"></div>
                 <div id="detected-tags-container" class="detected-tags"></div>
             </div>
@@ -350,6 +353,7 @@
             if (window.StudyEventLog) window.StudyEventLog.setContext({ iteration: currentIteration });
         });
         window.excludedMoviesFromText = [];
+        let textReading = false;     // a text request is being read by the server (see setTextReading)
         let preferencesApproved = {{ 'true' if preferences_approved else 'false' }};
         const _iterationLockedFinal = {{ 'true' if iteration_locked_final else 'false' }};
         let isStudyLocked = _iterationLockedFinal && preferencesApproved;
@@ -416,9 +420,11 @@
             return snapped > 0 ? `+${snapped.toFixed(2)}` : snapped.toFixed(2);
         }
 
-        function setSteeringLocked(locked) {
+        function setSteeringLocked(locked, awaitingSelection = false) {
             const panel = document.getElementById('steering-panel');
             if (panel) panel.classList.toggle('locked', locked);
+            // the hint line and the dimming: only while the selection of this round is not confirmed yet
+            if (panel) panel.classList.toggle('awaiting-selection', !!(locked && awaitingSelection));
             // condition C: the marks are step 2, like the sliders and the text box (after the selection)
             document.querySelectorAll('.mark-btn').forEach(button => { button.disabled = locked; });
         }
@@ -610,8 +616,8 @@
                 approvalCard.classList.toggle('completed', false);
             }
             confirmed(preferencesApproved, preferencesApproved ? 'Selection confirmed' : "I'm done with the selection");
-            if (applyBtn) applyBtn.disabled = !preferencesApproved;
-            setSteeringLocked(locked);
+            if (applyBtn) applyBtn.disabled = !preferencesApproved || textReading;
+            setSteeringLocked(locked, locked);
             updateFinalLockMessage();
             refreshResolutionGate(false);
             renderControlState();
@@ -1117,8 +1123,24 @@
         function normaliseRequest(value) {
             return String(value || '').replace(/\s+/g, ' ').trim();
         }
+        // While the server reads a request: a spinner line in the panel, the box and its button disabled, and
+        // Get Recommendations disabled until the answer is back (found or nothing found). Display only.
+        function setTextReading(on) {
+            textReading = on;
+            const line = document.getElementById('text-reading');
+            if (line) line.classList.toggle('show', on);
+            const box = document.getElementById('text-input');
+            if (box) box.disabled = on;
+            const btn = document.getElementById('parse-text-btn');
+            if (btn) btn.disabled = on;
+            const apply = document.getElementById('apply-btn');
+            if (apply) {
+                if (on) apply.disabled = true;
+                else apply.disabled = !preferencesApproved || isStudyLocked || isFinalIterationPending;
+            }
+        }
         function pendingTextToApply(inputValue, appliedQuery) {
-            const query = normaliseRequest(inputValue);
+            const query = String(inputValue || '').replace(/\s+/g, ' ').trim();   // as normaliseRequest
             return query && query !== appliedQuery ? query : '';
         }
 
@@ -1142,6 +1164,7 @@
                 showToast(`Text query too long (max ${TEXT_STEERING_MAX_CHARS} characters).`);
                 return false;
             }
+            setTextReading(true);
             try {
                 const response = await fetch(ROUTES.parseTextSteering, {
                     method: 'POST',
@@ -1242,6 +1265,8 @@
                 console.error(error);
                 showToast('Could not parse text preferences.');
                 return false;
+            } finally {
+                setTextReading(false);
             }
         }
 
@@ -1558,7 +1583,7 @@
                 .split('|')
                 .map(x => x.trim())
                 .filter(Boolean)
-                .slice(0, 4);
+                .slice(0, 3);
             return genres.map(genre => `<span class="rec-genre-pill">${genre}</span>`).join('');
         }
 
@@ -1628,7 +1653,87 @@
             attachTooltips(container);
             renderApprovalCount();
             clampPlots(container);
+            layoutGrid(container);
         }
+
+        // Rows are always full: the largest column count that divides the number of movies and still gives each card
+        // its minimum width (20 movies: 10 a row from a 1440 px window, else 5). Display only.
+        const MIN_CARD_PX = 88, CARD_GAP_PX = 8;
+        function gridColumns(n, widthPx) {
+            if (!n) return 5;
+            for (let d = n; d >= 1; d--) {
+                if (n % d === 0 && d * MIN_CARD_PX + (d - 1) * CARD_GAP_PX <= widthPx) return d;
+            }
+            return 1;
+        }
+        function layoutGrid(container) {
+            if (!container) return;
+            const n = container.querySelectorAll('.rec-card').length;
+            if (!n || !container.clientWidth) return;
+            container.style.setProperty('--cols', String(gridColumns(n, container.clientWidth)));
+        }
+        const gridObserver = typeof ResizeObserver === 'function'
+            ? new ResizeObserver(entries => entries.forEach(e => layoutGrid(e.target))) : null;
+        document.querySelectorAll('.recommendations-scroll').forEach(box => {
+            if (gridObserver) gridObserver.observe(box);
+        });
+        window.addEventListener('resize', () => document.querySelectorAll('.recommendations-scroll').forEach(layoutGrid));
+
+        // The plot popover: one element, opened beside the card in hover (after a short delay) and in keyboard focus.
+        // The card carries the plot in data-overview; nothing is logged.
+        (function setupPopover() {
+            const pop = document.createElement('div');
+            pop.className = 'movie-popover';
+            pop.id = 'movie-popover';
+            pop.setAttribute('role', 'tooltip');
+            document.body.appendChild(pop);
+            let timer = null, current = null;
+            function hide() {
+                clearTimeout(timer);
+                pop.classList.remove('show');
+                if (current) current.removeAttribute('aria-describedby');
+                current = null;
+            }
+            function place(card) {
+                const r = card.getBoundingClientRect(), pr = pop.getBoundingClientRect();
+                let left = r.left + r.width / 2 - pr.width / 2;
+                left = Math.max(8, Math.min(left, innerWidth - pr.width - 8));
+                let top = r.bottom + 6;                                   // below the card, above when it does not fit
+                if (top + pr.height > innerHeight - 8) top = Math.max(8, r.top - pr.height - 6);
+                pop.style.left = left + 'px';
+                pop.style.top = top + 'px';
+            }
+            function show(card) {
+                const plot = card.dataset.overview || '';
+                if (!plot) return;
+                const meta = (card.dataset.meta || '').split('|').map(x => x.trim()).filter(Boolean).join(' · ');
+                pop.innerHTML = '<div class="movie-popover-title"></div><div class="movie-popover-genres"></div><div class="movie-popover-plot"></div>';
+                pop.querySelector('.movie-popover-title').textContent = naturalTitle(card.dataset.title || '');
+                pop.querySelector('.movie-popover-genres').textContent = meta;
+                pop.querySelector('.movie-popover-plot').textContent = plot;
+                current = card;
+                card.setAttribute('aria-describedby', 'movie-popover');
+                place(card);
+                pop.classList.add('show');
+            }
+            function arm(card) {
+                hide();
+                timer = setTimeout(() => show(card), 300);
+            }
+            document.addEventListener('mouseover', e => {
+                const card = e.target.closest && e.target.closest('.rec-card');
+                if (card && card !== current) arm(card);
+                else if (!card) hide();
+            });
+            document.addEventListener('focusin', e => {
+                const card = e.target.closest && e.target.closest('.rec-card');
+                if (card && e.target === card && card.matches(':focus-visible')) arm(card); else if (!card) hide();
+            });
+            document.addEventListener('focusout', hide);
+            document.addEventListener('click', hide);
+            document.addEventListener('scroll', hide, true);
+            document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+        })();
 
         // The plot shown over a poster on hover and on keyboard focus ends with "…" where it is cut: as many lines as
         // the poster holds under the genres line (study.css clamps the overlay to --plot-lines). Display only.

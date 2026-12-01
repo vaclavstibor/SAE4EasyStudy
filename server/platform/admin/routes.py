@@ -269,6 +269,12 @@ def create_user_study():
         return "Bad Request - invalid parent plugin", 400
     if "config" not in json_data:
         json_data["config"] = {}
+    if json_data["parent_plugin"] == "sae_steering":
+        from server.plugins.steering.study_config import list_size_error
+
+        problem = list_size_error(json_data["config"])
+        if problem:
+            return problem, 400
 
     study = UserStudy(
         creator=current_user.email,

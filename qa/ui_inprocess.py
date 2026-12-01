@@ -166,6 +166,19 @@ FRAME_JS = r"""() => {
   const all = Array.from(document.querySelectorAll('.recommendations-scroll .rec-card'));
   out.n_cards = all.length;
   if (all.length) { const r = all[all.length - 1].getBoundingClientRect(); out.last_card_bottom = Math.round(r.bottom); }
+  if (all.length) {  // columns of the list: cards on the first row; rows full when it divides the count (2026-12-01)
+    const t0 = Math.round(all[0].getBoundingClientRect().top + scrollY);
+    out.per_row = all.filter(c => Math.abs(Math.round(c.getBoundingClientRect().top + scrollY) - t0) < 4).length;
+    const w0 = all[0].getBoundingClientRect().width;
+    out.card_w = Math.round(w0);
+    const t = all.find(c => c.querySelector('.rec-title')), g = all.find(c => c.querySelector('.rec-genres'));
+    out.card_parts = !!(t && g);
+    out.mark_clipped = Array.from(document.querySelectorAll('.recommendations-scroll .mark-btn')).filter(b => b.scrollWidth > b.clientWidth + 1).length;
+    out.mark_count = document.querySelectorAll('.recommendations-scroll .mark-btn').length;
+    const rt = (t || all[0]).querySelector('.rec-title'), rg = (g || all[0]).querySelector('.rec-genres'), rc = (t || all[0]).getBoundingClientRect();
+    if (rt && rg) { const a = rt.getBoundingClientRect(), b = rg.getBoundingClientRect();
+      out.title_inside_card = a.left >= rc.left && a.right <= rc.right + 0.5 && b.bottom <= rc.bottom + 0.5; }
+  }
   const card = document.querySelector('.recommendations-scroll .rec-card');
   if (card) {
     card.scrollIntoView({block: 'center', behavior: 'instant'});
@@ -238,16 +251,20 @@ FRAME_JS = r"""() => {
   out.locked = !!panel && panel.classList.contains('locked') && vis(panel);
   if (out.locked) {
     const low = [];
-    panel.querySelectorAll('.steering-header h3, .steering-instructions, #control-state, .slider-label, '
+    // 2026-12-01: the locked control is dimmed on purpose (panel class awaiting-selection, opacity 0.6); the head, the
+    // hint line and the state line keep 4.5:1, the dimmed control's own text 2:1 (a disabled control; it stays legible)
+    const dimmed = panel.classList.contains('awaiting-selection');
+    panel.querySelectorAll('.lock-hint, .steering-header h3, .steering-instructions, #control-state, .slider-label, '
       + '.slider-description-snippet, .text-steering-label, .text-steering-hint, .text-steering-example, '
       + '#example-marks-count').forEach(el => {
       if (!vis(el) || !(el.innerText || '').trim()) return;
+      const limit = dimmed && el.closest('#steering-lock-target') ? 2 : 4.5;
       const fg = parse(getComputedStyle(el).color); const bg = bgOf(el);
       let alpha = fg.a; for (let e = el; e && e !== document.body; e = e.parentElement) alpha *= parseFloat(getComputedStyle(e).opacity);
       const mix = k => fg[k] * alpha + bg[k] * (1 - alpha);
       const a = lum({r: mix('r'), g: mix('g'), b: mix('b')}), b = lum(bg);
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      if (ratio < 4.5) low.push({sel: (el.id || el.className).toString().slice(0, 40), ratio: Math.round(ratio * 100) / 100});
+      if (ratio < limit) low.push({sel: (el.id || el.className).toString().slice(0, 40), ratio: Math.round(ratio * 100) / 100});
     });
     out.locked_low_contrast = low;
   }
@@ -317,11 +334,23 @@ def check_frame(page, where, size):
                        "%s px" % a.get("control_px"))
             record("nothing of the right column overlaps the list (%s)" % at, where, not a.get("overlaps"),
                    ", ".join(a.get("overlaps") or []))
-    if (w, h) == (1440, 900) and m.get("condition") in ("S", "T") and m.get("n_cards") == 20:
-        record("all 20 posters in the 1440x900 window without scrolling (S, T)", where,
+    if m.get("n_cards") and "per_row" in m and w >= 1100 and not m.get("final_locked"):
+        n, per = m["n_cards"], m["per_row"]
+        want = 10 if (n == 20 and w >= 1440) else (5 if n == 20 else per)
+        record("list rows are full (columns divide the number of movies)", where, n % per == 0,
+               "%d movies, %d a row" % (n, per))
+        if n == 20:
+            record("20 movies: 10 a row from 1440 px, else 5", where, per == want, "%d a row at %d px" % (per, w))
+        if m.get("mark_count"):
+            record("C: the More / Less like this labels are not clipped", where, m.get("mark_clipped") == 0,
+                   "%s of %s clipped, card %s px wide" % (m.get("mark_clipped"), m.get("mark_count"), m.get("card_w")))
+        record("card = poster + title + genres line inside one card box", where,
+               m.get("card_parts") and m.get("title_inside_card"), "parts %s, inside %s" % (m.get("card_parts"), m.get("title_inside_card")))
+    if (w, h) == (1440, 900) and m.get("condition") in ("S", "T", "C") and m.get("n_cards") == 20:
+        record("all 20 posters in the 1440x900 window without scrolling (S, T, C)", where,
                m.get("last_card_bottom", 10 ** 6) <= h, "20th card bottom %s px, window %d" % (m.get("last_card_bottom"), h))
     if m.get("locked"):
-        record("locked step 2 text >= 4.5:1", where, not m.get("locked_low_contrast"), str(m.get("locked_low_contrast")))
+        record("locked step 2 text >= 4.5:1 (the dimmed control's text >= 2:1)", where, not m.get("locked_low_contrast"), str(m.get("locked_low_contrast")))
     if "cards_visible" in m and (w, h) in MIN_SLIDER_CARDS:
         record("S: >= %d complete slider cards in view after step 1" % MIN_SLIDER_CARDS[(w, h)], where,
                m["cards_visible"] >= MIN_SLIDER_CARDS[(w, h)],
@@ -835,8 +864,29 @@ def block(w: Walk, pos: int):
         page.wait_for_timeout(150)
     elif c == "T":
         page.fill("#text-input", TEXT_REQUEST)
-        with page.expect_response(lambda r: "/parse-text-steering" in r.url):
+        if not w.metrics.get("text_reading_shot"):  # 2026-12-01: the "reading" state, the answer held back for the shot
+            w.metrics["text_reading_shot"] = True
+            held = []
+            page.route("**/parse-text-steering*", lambda route: held.append(route))
             page.click("#parse-text-btn")
+            page.wait_for_selector("#text-reading.show", timeout=5000)
+            m = page.evaluate("""() => ({box: document.getElementById('text-input').disabled,
+                btn: document.getElementById('parse-text-btn').disabled, apply: document.getElementById('apply-btn').disabled,
+                line: document.getElementById('text-reading').innerText.trim()})""")
+            record("text reading: line shown, box, button and Get Recommendations disabled", tag + "_reading",
+                   m["box"] and m["btn"] and m["apply"] and m["line"] == "Reading your request…", str(m))
+            w.shoot("%s_it1_text_reading" % tag, widths=(1440,) + WINDOWS, prep=T_IN_VIEW)
+            with page.expect_response(lambda r: "/parse-text-steering" in r.url):
+                held[0].fallback()
+            page.unroute("**/parse-text-steering*")
+            page.wait_for_function("() => !document.getElementById('text-reading').classList.contains('show')")
+            m = page.evaluate("""() => ({box: document.getElementById('text-input').disabled,
+                btn: document.getElementById('parse-text-btn').disabled, apply: document.getElementById('apply-btn').disabled})""")
+            record("text reading over: box and button enabled, Get Recommendations enabled", tag + "_read",
+                   not (m["box"] or m["btn"] or m["apply"]), str(m))
+        else:
+            with page.expect_response(lambda r: "/parse-text-steering" in r.url):
+                page.click("#parse-text-btn")
         page.wait_for_timeout(600)
         w.shoot("%s_it1_text_applied" % tag, widths=STEER + (NARROW,) + WINDOWS, prep=T_IN_VIEW)
     else:
