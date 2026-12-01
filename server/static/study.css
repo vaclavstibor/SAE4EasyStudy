@@ -774,3 +774,7 @@ img.selected { outline: 3px solid var(--ok) !important; outline-offset: -3px; }
     html .q-wrap .ranking-table th[scope=row] { width: 100px; }
     html .q-wrap .ranking-cell { width: 72px; }
 }
+
+/* round 1: the starting list has no selection step (no confirm group), its posters are not selectable */
+.list-head.is-starting .approval-row { display: none; }
+.recommendations-section.is-starting .rec-card { cursor: default; }

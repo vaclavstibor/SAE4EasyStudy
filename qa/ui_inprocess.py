@@ -231,7 +231,7 @@ FRAME_JS = r"""() => {
   const results = document.getElementById('feature-search-results');
   const searchStatus = document.getElementById('feature-search-status');
   if (sliders && area && panel0 && !panel0.classList.contains('locked') && !(results && results.children.length)
-      && !(searchStatus && searchStatus.textContent.trim())) {
+      && !(searchStatus && searchStatus.textContent.trim()) && !sliders.querySelector('.moved-slider-header')) {
     const keep = area.scrollTop; area.scrollTop = 0;
     const ar = area.getBoundingClientRect();
     const top = Math.max(ar.top, 0), bottom = Math.min(ar.bottom, innerHeight);
@@ -804,33 +804,30 @@ def block(w: Walk, pos: int):
     w.shoot("%s_it1_initial" % tag, widths=STEER + (NARROW,) + WINDOWS)
     if pos == 0:
         w.shoot("%s_it1_initial_768_gate" % tag, widths=(NARROW,), gate=True, viewport_only=True)
-    w.contrast(c)
-    w.tab_order(c + "_locked")
+    # round 1 shows the starting list (2026-12-01): no selection step, the panel open from the start, no poster to select
+    m = page.evaluate("""() => ({title: document.getElementById('approval-title').innerText.trim(),
+        button: !!document.getElementById('approve-preferences-btn')?.offsetParent,
+        locked: document.getElementById('steering-panel').classList.contains('locked'),
+        step2: !!document.getElementById('step2-label')?.offsetParent,
+        apply: !document.getElementById('apply-btn').disabled,
+        copy: document.getElementById('approval-copy').innerText.trim()})""")
+    record("round 1: the starting list, no selection button, panel open, Get Recommendations enabled", tag + "_it1",
+           m["title"].startswith("Starting list") and not m["button"] and not m["locked"] and not m["step2"] and m["apply"]
+           and "panel on the right" in m["copy"], str(m))
+    page.locator(".recommendations-scroll .rec-card").first.click()
+    record("round 1: a click on a poster selects nothing", tag + "_it1",
+           not page.locator(".recommendations-scroll .rec-card.selected").count(), "")
+    w.tab_order(c + "_round1")
     # hover on a poster (the plot shows on hover), viewport only
     page.set_viewport_size({"width": 1440, "height": 900})
     page.evaluate("() => window.scrollTo(0, 0)")
     page.locator(".recommendations-scroll .rec-card").nth(1).hover()
     page.wait_for_timeout(400)
     w.shoot("%s_it1_hover" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
-
-    if pos == 0:  # keyboard focus on a movie card (the confirm button, then Tab): the ring and the plot
-        page.mouse.move(0, 0)
-        page.focus("#approve-preferences-btn")
-        page.keyboard.press("Tab")
-        page.keyboard.press("Tab")
-        page.wait_for_timeout(500)
-        w.shoot("%s_it1_keyboard_focus_on_card" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
-        page.evaluate("() => document.activeElement && document.activeElement.blur()")
-
-    select_cards(page, 2)
-    w.shoot("%s_it1_two_selected" % tag, widths=(1440,))
-    approve(page)
-    w.shoot("%s_it1_approved" % tag, widths=STEER + WINDOWS)
     if pos == 0:  # the loading state: the page's own overlay, shown as Get Recommendations shows it
         page.evaluate("() => document.getElementById('loading-overlay').classList.remove('hidden')")
         w.shoot("%s_it1_loading" % tag, widths=(1440,), viewport_only=True)
         page.evaluate("() => document.getElementById('loading-overlay').classList.add('hidden')")
-    w.tab_order(c + "_unlocked")
 
     if c == "S":
         sliders = page.locator("#sliders-container input.slider-control")
@@ -917,8 +914,22 @@ def block(w: Walk, pos: int):
         w.n += 1
         w.metrics.setdefault("history_hidden", []).append(tag)
 
-    select_cards(page, 1)
+    # round 2: step 1 (select, confirm) is back and the panel waits for the confirmation
+    w.contrast(c)
+    w.tab_order(c + "_locked")
+    if pos == 0:  # keyboard focus on a movie card (the confirm button, then Tab): the ring and the plot
+        page.mouse.move(0, 0)
+        page.focus("#approve-preferences-btn")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(500)
+        w.shoot("%s_it2_keyboard_focus_on_card" % tag, widths=(1440,), viewport_only=True, keep_mouse=True)
+        page.evaluate("() => document.activeElement && document.activeElement.blur()")
+    select_cards(page, 2)
+    w.shoot("%s_it2_two_selected" % tag, widths=(1440,))
     approve(page)
+    w.shoot("%s_it2_approved" % tag, widths=STEER + WINDOWS)
+    w.tab_order(c + "_unlocked")
     if c == "T":
         page.fill("#text-input", TEXT_NOTHING)
         with page.expect_response(lambda r: "/parse-text-steering" in r.url):

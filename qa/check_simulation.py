@@ -85,8 +85,8 @@ def check_ranks_in_export(people, files, id_map, model_ids):
 
 def check_block_summaries_and_order(people, files, id_map, model_ids, iterations):
     """9a: every finished block's summary (approach-complete: final_liked_count, final_liked_movie_ids) is the selection
-    confirmed last in the block, the final list's included, and what the participant selected (every-list: one per list,
-    rounds + 1; final-only: 1). 9b: the order stored at the start (study-started, sae_study_run) is the participant's
+    confirmed last in the block, the final list's included, and what the participant selected (every-list: one per list but the starting list,
+    rounds; final-only: 1). 9b: the order stored at the start (study-started, sae_study_run) is the participant's
     order: the order assigned (approach-order-assigned, the generator) and the order of the blocks run (2026-11-28)."""
     events = rows(files["events.csv"])
     by_code = {}
@@ -111,7 +111,7 @@ def check_block_summaries_and_order(people, files, id_map, model_ids, iterations
                 n_blocks += 1
                 n_final_only += p.get("select") == "final-only"
                 confirmed = last.get(e["approach_index"], [])
-                want_n = 1 if p.get("select") == "final-only" else iterations + 1
+                want_n = 1 if p.get("select") == "final-only" else iterations  # round 1 has no selection step
                 if (pay.get("final_liked_count") != len(confirmed) or sorted(pay.get("final_liked_movie_ids") or [])
                         != confirmed or pay.get("final_liked_count") != want_n):
                     bad_sel.append("%s block %s: %s vs confirmed %d, planned %d" % (
@@ -168,6 +168,30 @@ def check_threeway_analysis(g, people, files, started, load):
           not diff and len(rows3) == len(finishers), "n = %d; differences %s" % (len(rows3), dict(list(diff.items())[:4])))
     print("INFO  valid participants in the primary population: %d (the time rule excludes simulated participants: "
           "they finish in seconds)" % counts["valid"])
+
+
+def check_starting_list(events):
+    """5j round 1 shows the starting list (2026-12-01): no selection is confirmed before the block's first list request,
+    and every later list request is preceded by its confirmation: a finished block has as many preferences-approved
+    as list requests (rounds 2 and 3, and the final list)."""
+    from collections import defaultdict
+
+    per = defaultdict(list)
+    for e in events:
+        if e["type"] in ("preferences-approved", "feature-adjustment", "approach-complete"):
+            per[(e["participant_code"], e["approach_index"])].append(e)
+    blocks = bad = 0
+    for evs in per.values():
+        seq = [e["type"] for e in sorted(evs, key=lambda x: int(x["seq"]))]
+        if "approach-complete" not in seq:
+            continue
+        blocks += 1
+        requests, approvals = seq.count("feature-adjustment"), seq.count("preferences-approved")
+        if seq and seq[0] != "feature-adjustment" or approvals != requests:
+            bad += 1
+    check("5j round 1 has no selection step: the first event of every finished block is its first list request and the "
+          "block has as many confirmations as list requests (the final list's included)",
+          blocks > 0 and bad == 0, "%d finished blocks, %d differ" % (blocks, bad))
 
 
 def check_text_requests_add_up(events):
@@ -372,6 +396,7 @@ def main(argv=None):
           "share of the list not in list_without_step", not r11_bad and n_r11 == acts["adjust"],
           "%d lists carry it, %d requests; inconsistent %s" % (n_r11, acts["adjust"], r11_bad[:5]))
     check_slider_pool(g, files, events, adjust)
+    check_starting_list(events)
     if "t" in model_ids:
         check_text_requests_add_up(events)
     if "c" in model_ids:

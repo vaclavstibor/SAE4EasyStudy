@@ -240,7 +240,9 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     )
     reranking_strategy, reranking_params = get_reranking_settings(conf, active_model_cfg)
 
-    if not preferences_approved:
+    # Round 1 shows the starting list (built from the picked movies, before any steering): there is no selection step,
+    # so the first list request needs no confirmation; from round 2 on every request still does.
+    if not preferences_approved and int(session.get("iteration", 1) or 1) >= 2:
         return preference_confirmation_error()
 
     # The study's slider pool: a concept outside it cannot be moved (nor a unit by its raw id). Checked before any

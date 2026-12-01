@@ -11,6 +11,9 @@
 <body class="steer-page">
     <div class="toast-container" id="toast-container"></div>
     {% set final_list = iteration > max_iterations %}
+    {# round 1: the starting list comes from the picked movies only, before any steering, so there is no selection step:
+       the panel is open from the start and the posters are not selectable (the author, 2026-12-01) #}
+    {% set starting_list = iteration == 1 and not final_list %}
     {# the slim top bar (study.css section 11): the approach and its part, the goal, the round and its four marks
        (three rounds, then the final list). Display only. #}
     <header class="page-header steer-bar">
@@ -32,13 +35,13 @@
 
     {# one frame in S, T and C: the list left (its step 1 heading stays in view), one panel right that stays in view #}
     <main class="steer-frame steering-layout{% if not enable_comparison %} is-split{% endif %}">
-        <section class="recommendations-section">
+        <section class="recommendations-section{% if starting_list %} is-starting{% endif %}" id="recommendations-section">
             {# step 1: the heading, a line under it (how to select in round 1; from round 2 what the list follows, or the
                no-change note), the count and the confirm button at its right #}
-            <div class="list-head approval-card{% if preferences_approved %} approved{% endif %}{% if not preferences_approved and not final_list %} has-sub{% endif %}" id="approval-card">
+            <div class="list-head approval-card{% if preferences_approved %} approved{% endif %}{% if not preferences_approved and not final_list %} has-sub{% endif %}{% if starting_list %} is-starting{% endif %}" id="approval-card">
                 <div class="list-head-text">
-                    <h2 class="approval-title" id="approval-title">{% if final_list %}<span class="step">Final list:</span>select movies you would consider watching in the near future{% else %}<span class="step">Step 1</span>Select movies you would consider watching in the near future{% endif %}</h2>
-                    <div class="approval-copy" id="approval-copy"{% if preferences_approved or final_list %} style="display:none"{% endif %}>Click a poster to select it, click it again to undo. Then confirm with the button on the right.</div>
+                    <h2 class="approval-title" id="approval-title">{% if final_list %}<span class="step">Final list:</span>select movies you would consider watching in the near future{% elif starting_list %}<span class="step">Starting list:</span>this is where you begin{% else %}<span class="step">Step 1</span>Select movies you would consider watching in the near future{% endif %}</h2>
+                    <div class="approval-copy" id="approval-copy"{% if (preferences_approved and not starting_list) or final_list %} style="display:none"{% endif %}>{% if starting_list %}These movies are based only on the movies you picked. Steer them with the panel on the right, then click Get Recommendations.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button on the right.{% endif %}</div>
                     {# what the list on screen follows (display only, filled from the page's own state after each new list) #}
                     <div class="list-basis" id="list-basis" style="display:none">
                         <div class="list-basis-body" id="list-basis-body"></div>
@@ -98,12 +101,12 @@
 
         <aside class="control-column{% if final_list %} is-final{% endif %}" aria-label="Your steps in this round">
         <!-- Step 2: the same panel in every condition; only the control in its body differs -->
-        <div class="control steering-panel {% if not preferences_approved or iteration_locked_final %}locked{% endif %}" id="steering-panel">
+        <div class="control steering-panel {% if (not preferences_approved and not starting_list) or iteration_locked_final %}locked{% endif %}" id="steering-panel">
             <div class="steering-lock-overlay"></div>
             {# shown only while the panel waits for the selection to be confirmed (script: panel class awaiting-selection) #}
             <div class="lock-hint" id="lock-hint" role="status">Confirm your selection to steer the next list</div>
             <div class="control-head steering-header">
-                <h3><span class="step">Step 2</span>Steer your recommendations</h3>
+                <h3><span class="step" id="step2-label"{% if starting_list %} hidden{% endif %}>Step 2</span>Steer your recommendations</h3>
             {% if steering_mode == 'none' %}
             <p class="steering-instructions">
                 This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.
@@ -385,6 +388,23 @@
         window.excludedMoviesFromText = [];
         let textReading = false;     // a text request is being read by the server (see setTextReading)
         let preferencesApproved = {{ 'true' if preferences_approved else 'false' }};
+        // Round 1 shows the starting list: no selection step, the panel is open, the posters are not selectable. Ends
+        // with the first list request (leaveStartingList).
+        let startingList = {{ 'true' if starting_list else 'false' }};
+        function canRequestList() { return preferencesApproved || startingList; }
+        // The first list request ends the starting list: from the next list on, step 1 (select, confirm) and step 2.
+        function leaveStartingList() {
+            if (!startingList) return;
+            startingList = false;
+            document.getElementById('recommendations-section')?.classList.remove('is-starting');
+            document.getElementById('approval-card')?.classList.remove('is-starting');
+            const title = document.getElementById('approval-title');
+            if (title) title.innerHTML = '<span class="step">Step 1</span>Select movies you would consider watching in the near future';
+            const copy = document.getElementById('approval-copy');
+            if (copy) copy.textContent = 'Click a poster to select it, click it again to undo. Then confirm with the button on the right.';
+            const step2 = document.getElementById('step2-label');
+            if (step2) step2.hidden = false;
+        }
         const _iterationLockedFinal = {{ 'true' if iteration_locked_final else 'false' }};
         let isStudyLocked = _iterationLockedFinal && preferencesApproved;
         let isFinalIterationPending = _iterationLockedFinal && !preferencesApproved;
@@ -648,14 +668,14 @@
                 return;
             }
 
-            const locked = !preferencesApproved;
+            const locked = !canRequestList();
             if (approvalCard) {
                 approvalCard.classList.remove('fully-locked');
                 approvalCard.classList.toggle('approved', preferencesApproved);
                 approvalCard.classList.toggle('completed', false);
             }
             confirmed(preferencesApproved, preferencesApproved ? 'Selection confirmed' : "I'm done with the selection");
-            if (applyBtn) applyBtn.disabled = !preferencesApproved || textReading;
+            if (applyBtn) applyBtn.disabled = !canRequestList() || textReading;
             setSteeringLocked(locked, locked);
             updateFinalLockMessage();
             refreshResolutionGate(false);
@@ -1217,7 +1237,7 @@
             const apply = document.getElementById('apply-btn');
             if (apply) {
                 if (on) apply.disabled = true;
-                else apply.disabled = !preferencesApproved || isStudyLocked || isFinalIterationPending;
+                else apply.disabled = !canRequestList() || isStudyLocked || isFinalIterationPending;
             }
         }
         function pendingTextToApply(inputValue, appliedQuery) {
@@ -1518,7 +1538,7 @@
                         excluded_movies: allExcluded,
                         suppressed_features: suppressedFeatures,
                         liked_movies: Object.keys(likedMovies).map(Number),
-                        preferences_approved: preferencesApproved,
+                        preferences_approved: canRequestList(),
                         search_context: collectSearchContext(),
                         control_state: controlState,
                         example_marks: exampleMarksPayload(exampleMarks)
@@ -1580,6 +1600,7 @@
                         renderRoundMarks(currentIteration, maxIter);
                     }
 
+                    leaveStartingList();
                     if (data.is_final_iteration) {
                         isFinalIterationPending = true;
                         preferencesApproved = false;
@@ -1865,7 +1886,7 @@
         }
 
         function toggleLikeFromCard(card) {
-            if (isStudyLocked) return;
+            if (isStudyLocked || startingList) return;   // the starting list is not selected from
             const movieId = parseInt(card.dataset.movieId, 10);
             if (Number.isNaN(movieId)) return;
             const title = card.dataset.title || card.querySelector('.rec-title')?.textContent || '';

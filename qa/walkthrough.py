@@ -644,11 +644,8 @@ class Walkthrough:
             self.shoot(page, f"{label}_it1_initial")
 
         clicks = page.locator("#example-bars").count() > 0
-        with self.step(f"{label} select and approve"):
-            self.like(page, 2)
-            if clicks:  # before "I'm done with the selection": the marks are step 2, locked like the other controls
-                self.check_marks_locked(page, label)
-            self.approve(page)
+        with self.step(f"{label} starting list"):
+            self.check_starting_list(page, label, clicks)
         has_text = page.locator("#text-input").count() > 0
         # the text bridge (study T) has no slider grid at all (preregistration section 3)
         bridge = has_text and page.locator("#sliders-container").count() == 0
@@ -696,6 +693,7 @@ class Walkthrough:
                 self.shoot(page, f"{label}_it2")
                 self.check_no_change_note(page, label, expected=False)
                 self.check_list_is_new(page, label, shown)
+                self.check_selection_step_back(page, label, clicks)
                 if clicks:
                     self.check_marks_cleared(page, label)
 
@@ -847,6 +845,48 @@ class Walkthrough:
         more: c.querySelector('.mark-more')?.getAttribute('aria-pressed') === 'true',
         less: c.querySelector('.mark-less')?.getAttribute('aria-pressed') === 'true',
         disabled: !!c.querySelector('.mark-btn')?.disabled }))"""
+
+    def check_starting_list(self, page, label, clicks):
+        """Round 1 (2026-12-01): the starting list has no selection step. No confirm button, the heading says it is the
+        starting list, the panel is open from the start, a poster click selects nothing (C: the marks work)."""
+        title = page.inner_text("#approval-title").strip()
+        if "Starting list" not in title:
+            self.issue("the first heading does not say it is the starting list", title)
+        if page.locator("#approve-preferences-btn").is_visible():
+            self.issue("round 1 shows the selection button")
+        copy = page.inner_text("#approval-copy").strip() if page.locator("#approval-copy").is_visible() else ""
+        if "panel on the right" not in copy:
+            self.issue("round 1 does not say the panel on the right steers the list", copy)
+        if page.evaluate("() => document.getElementById('steering-panel').classList.contains('locked')"):
+            self.issue("the control panel is locked in round 1")
+        if page.locator("#lock-hint").is_visible():
+            self.issue("the 'confirm your selection' hint shows in round 1")
+        if page.locator("#step2-label").is_visible():
+            self.issue("the panel says Step 2 in round 1")
+        if page.is_disabled("#apply-btn"):
+            self.issue("Get Recommendations is disabled in round 1")
+        card = page.locator(".recommendations-scroll .rec-card").first
+        card.click()
+        if page.locator(".recommendations-scroll .rec-card.selected").count():
+            self.issue("a poster of the starting list can be selected")
+        if clicks and page.locator(".mark-btn:disabled").count():
+            self.issue("the marks are locked in round 1")
+        self.api("starting list", None, {"title": title, "copy": copy})
+        self.shoot(page, f"{label}_it1_starting_list")
+
+    def check_selection_step_back(self, page, label, clicks):
+        """From round 2 on step 1 (select, confirm) comes first and the panel waits for the confirmation."""
+        title = page.inner_text("#approval-title").strip()
+        if "Step 1" not in title:
+            self.issue("round 2 does not show step 1", title)
+        if not page.locator("#approve-preferences-btn").is_visible():
+            self.issue("round 2 does not show the selection button")
+        if not page.evaluate("() => document.getElementById('steering-panel').classList.contains('locked')"):
+            self.issue("the panel is open in round 2 before the selection is confirmed")
+        if not page.locator("#step2-label").is_visible():
+            self.issue("the panel does not say Step 2 in round 2")
+        if clicks:
+            self.check_marks_locked(page, label)
 
     def check_marks_locked(self, page, label):
         state = page.evaluate(self.MARK_STATE_JS)

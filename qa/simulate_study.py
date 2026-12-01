@@ -268,7 +268,8 @@ class Sim:
         return r
 
     def block(self, client, p, pos, conf, tab_b=None):
-        """One block: goal, 3 rounds (approve, steer, next list), the final confirmation."""
+        """One block: goal, 3 rounds (round 1: steer at once; rounds 2 and 3: approve, steer; each ends with the next
+        list), the final confirmation."""
         from server.plugins.steering.study_config import normalize_study_config  # noqa: F401
 
         with client.session_transaction() as s:
@@ -294,11 +295,13 @@ class Sim:
         for it in range(1, iterations + 1):
             # selections (2026-11-28): "every-list" selects the first movie of each list, "final-only" selects nothing
             # until the final list (the block's summary must still report that selection)
-            if not final_only:
-                selected.append(list_on_screen()[0])
+            # Round 1 shows the starting list (2026-12-01): no selection step, no confirmation; the panel is open.
+            if it > 1:
+                if not final_only:
+                    selected.append(list_on_screen()[0])
+                self.post_json(client, "/sae_steering/approve-preferences", {"liked_movies": list(selected)})
+                self.count("approve")
             liked = list(selected)
-            self.post_json(client, "/sae_steering/approve-preferences", {"liked_movies": liked})
-            self.count("approve")
             adjustments, marks = {}, []
             idle = p["number"] % 2 == 0 and it == NO_STEER_ROUND  # a round without any change
             changed = False
