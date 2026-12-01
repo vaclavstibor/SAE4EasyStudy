@@ -557,6 +557,8 @@ html:has(.sticky-foot) { scroll-padding-bottom: 96px; }
 #text-requests-list { order: 3; flex-basis: 100%; }
 .text-request-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 6px; padding: 3px 4px 3px 10px;
     background: #fff; border: 1px solid var(--line-strong); border-radius: 14px; font-weight: 600; font-size: 13px; color: var(--ink); }
+.text-request-chip.is-new { border-style: dashed; }   /* T: added or changed by this round's request, acts with the next list */
+.text-request-count { color: var(--muted); font-weight: 700; }
 .text-request-remove { border: 0; background: transparent; color: var(--faint); font-size: 15px; line-height: 1; padding: 0 5px; border-radius: 10px; cursor: pointer; }
 .text-request-remove:hover { color: var(--danger); background: var(--danger-tint); }
 .text-steering-label { font-size: 13px; font-weight: 600; color: var(--ink); margin: 14px 0 6px; }

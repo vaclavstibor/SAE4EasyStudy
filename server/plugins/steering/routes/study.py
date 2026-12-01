@@ -163,7 +163,7 @@ def questionnaire_continuation():
 
 PREVIEW_FRESH_KEYS = (
     "participation_id", "uuid", "approach_order", "approach_order_logged", "approach_labels", "assignment_slot",
-    "user_study_id", "user_study_guid", "current_phase", "iteration", "goals_by_phase", "last_text_steering",
+    "user_study_id", "user_study_guid", "current_phase", "iteration", "goals_by_phase", "last_text_steering", "text_requests",
     "PROLIFIC_PID", "PROLIFIC_STUDY_ID", "PROLIFIC_SESSION_ID", "channel", "participant_code",
 )
 
@@ -360,6 +360,7 @@ def show_features():
     # Fresh study start — drop any text-steering payload from a previous
     # study so the (guid, phase) scope guard doesn't have to do any work.
     session.pop("last_text_steering", None)
+    session.pop("text_requests", None)  # condition T: the block's requests start empty
     session.pop("last_example_steering", None)
 
     conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
@@ -479,6 +480,7 @@ def _do_advance_phase(next_phase_idx):
     # Drop it anyway so the session payload doesn't carry dead bytes
     # forward across N phases.
     session.pop("last_text_steering", None)
+    session.pop("text_requests", None)  # condition T: the block's requests start empty
     session.pop("example_marks", None)  # condition C: marks never act in another block (scoped anyway)
     if session.get("participation_id"):
         conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))

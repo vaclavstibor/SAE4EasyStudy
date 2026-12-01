@@ -110,6 +110,7 @@ PATH_EVENT = {
     "/sae_steering/log-movie-feedback": "movie-feedback",
     "/sae_steering/parse-text-steering": "text-steering-parsed",
     "/sae_steering/clear-text-steering": "global-reset",
+    "/sae_steering/remove-text-clause": "text-clause-removed",
     "/sae_steering/reset": "global-reset",
     "/utils/selected-item": "elicitation-pick",
     "/utils/deselected-item": "elicitation-pick",
@@ -266,6 +267,9 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
             parts.append("controls %s" % "; ".join("%s %r %s -> %s%s" % (
                 s.get("id"), s.get("label"), _num(s.get("before"), 2), _num(s.get("after"), 2),
                 " (found by search)" if s.get("source") == "search" else "") for s in state))
+        acted = p.get("text_requests") if isinstance(p.get("text_requests"), dict) else {}
+        if acted.get("acted_text"):
+            parts.append("text clauses acting: %s" % acted["acted_text"])
         changed = p.get("steering_changed")
         parts.append("nothing changed" if changed is False else "steering changed" if changed else "")
         return "Get Recommendations", "", "; ".join(x for x in parts if x)
@@ -289,6 +293,11 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
             value.append("concepts %s" % ", ".join("%s %s" % (f.get("label"), _num(f.get("weight"), 2))
                                                   for f in p.get("features")))
         return "text request applied (%s)" % how, repr(p.get("query")), "; ".join(value)
+    if t == "text-clause-removed":
+        gone = "; ".join("%s %r x%s" % ("+" if (c.get("sign") or 0) > 0 else "-", c.get("query"), c.get("count", 1))
+                         for c in p.get("removed") or [])
+        return "text clause removed", gone, "acts with the next list; then: %s" % (
+            (p.get("requests") or {}).get("acting_text") or "no clause")
     if t == "global-reset":
         if p.get("scope") == "text-request":
             return "text request removed (%s)" % p.get("trigger"), "", ""

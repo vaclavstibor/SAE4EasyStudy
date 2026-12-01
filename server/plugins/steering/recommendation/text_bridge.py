@@ -333,8 +333,14 @@ def request_step(
     item_rows: Optional[np.ndarray],
     cfg: dict,
     step_norm: float,
+    clauses: Optional[Sequence[dict]] = None,
 ) -> dict:
     """The request's step in ELSA space and everything logged about it.
+
+    ``clauses`` (the block's active clauses, service/text_requests.py) replaces ``text``: each entry is a clause as
+    ``parse_clauses`` returns it (``phrase``, ``query``, ``sign``) plus a ``count`` (>= 1, default 1) that repeats its
+    step: the step is sum_k count_k s_k step_norm unit(D a_k). With one request (count 1 everywhere) the result is
+    bit-identical to ``text``'s: the same clauses in the same order, ``1 * x == x``.
 
     ``embed(clause)`` returns the sentence embedding (query prompt or not, as ``art.query_prompt`` says; the
     caller decides). Each clause is bridged, coded on its own and moves h by ``step_norm`` along its coded
@@ -352,11 +358,12 @@ def request_step(
     t_embed = t_bridge = t_omp = 0.0
     f = np.zeros(art.atoms.shape[1], dtype=np.float64)
     step = np.zeros_like(f)
-    clauses, code, residuals = [], [], []
+    out_clauses, code, residuals = [], [], []
     # Exploratory (OFF in the study): every clause after the first attends within the first clause's pool.
     conditional = bool(cfg.get("conditional_pool")) and form == "kernel"
     w_pool = None
-    for idx, p in enumerate(parse_clauses(text, cfg.get("stoplist", ()))):
+    for idx, p in enumerate(parse_clauses(text, cfg.get("stoplist", ())) if clauses is None else clauses):
+        count = int(p.get("count", 1) or 1)
         t0 = time.perf_counter()
         q = centre_query(embed(p["query"]), art.neutral)
         t1 = time.perf_counter()
@@ -381,17 +388,19 @@ def request_step(
             dk, ck, rk = code_direction(art, fk, k, nonneg, p["sign"])
         t3 = time.perf_counter()
         t_embed, t_bridge, t_omp = t_embed + t1 - t0, t_bridge + t2 - t1, t_omp + t3 - t2
-        f += p["sign"] * fk  # intensity words are ignored: every clause has weight 1
+        f += count * (p["sign"] * fk)  # intensity words are ignored: every clause has weight 1 (times its count)
         dn = float(np.linalg.norm(dk))
         if dn > 1e-12:
-            step += p["sign"] * float(step_norm) * dk / dn
+            step += count * (p["sign"] * float(step_norm) * dk / dn)
+        if count != 1:  # a repeated clause: the bars show the repeated step
+            ck = [{**c, "coef": c["coef"] * count, "coef_raw": c["coef_raw"] * count} for c in ck]
         code += ck
         residuals.append(rk)
-        clauses.append({"clause": p["phrase"], "query": p["query"], "sign": int(p["sign"]), "residual": rk,
-                        "code": ck, "pool": pool})
+        out_clauses.append({"clause": p["phrase"], "query": p["query"], "sign": int(p["sign"]), "residual": rk,
+                            "code": ck, "pool": pool, "count": count})
     s_norm = float(np.linalg.norm(step))
     return {
-        "f": f, "D": step / float(step_norm) if step_norm else step, "step": step, "clauses": clauses, "code": code,
+        "f": f, "D": step / float(step_norm) if step_norm else step, "step": step, "clauses": out_clauses, "code": code,
         "residual": float(np.median(residuals)) if residuals else 0.0, "step_norm": s_norm,
         "step_norm_clause": float(step_norm),
         "beta": float(cfg.get("beta") or art.beta) if form == "kernel" else None, "k": k, "nonneg": nonneg,
@@ -410,7 +419,8 @@ def top_shown(code: Sequence[dict], n: int) -> List[dict]:
         m["coef"] += float(c["coef"])
         if c.get("atom_id") not in m["atoms"]:
             m["atoms"].append(c.get("atom_id"))
-    return sorted(merged.values(), key=lambda c: -abs(c["coef"]))[: int(n)]
+    kept = [m for m in merged.values() if abs(m["coef"]) > 1e-12]  # a concept that cancelled out is not a bar
+    return sorted(kept, key=lambda c: -abs(c["coef"]))[: int(n)]
 
 
 def default_step_norm(centroids: np.ndarray, beta: float) -> float:

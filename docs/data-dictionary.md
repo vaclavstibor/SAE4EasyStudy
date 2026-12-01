@@ -280,6 +280,7 @@ A steering step was applied (sliders, toggles, text, examples).
 | `modality` | str | no |  | Control that produced the step (sliders, text, examples, ...). |
 | `source` | str | no |  | Where the values came from (e.g. slider, text, suggestion). |
 | `steering_changed` | bool | no |  | False when nothing that acts changed since the previous list (slider values, the text request in force, the example marks): the page then says why the list changed little. |
+| `text_requests` | any | no | **in** `phrase`, `query`, `acted_text` | Text bridge, from 2026-12-01: acted = the block's active clauses ({phrase, query, sign, count}) that acted on this list (after this round's draft was committed), acted_text their readable form and draft_committed the draft clauses merged in by this request. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `feature-search`  (source: server, schema v1, contains free text)
@@ -313,9 +314,20 @@ The participant approved the current selection.
 | `is_final_confirmation` | bool | yes |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
+#### `text-clause-removed`  (source: server, schema v1, contains free text)
+
+Condition T (text bridge): the participant removed a clause chip. Added 2026-12-01.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `removed` | list | yes | **in** `phrase`, `query` | The clause removed with the chip's x (phrase, query, sign, count); every count of it leaves the block's active clauses and this round's draft. |
+| `requests` | any | yes | **in** `phrase`, `query` | The state after the removal: active_before (before it), draft, acting_after, acting_text. The removal acts with the next Get Recommendations. |
+| `trigger` | str | no |  |  |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
+
 #### `text-steering-parsed`  (source: server, schema v1, contains free text)
 
-A text request was parsed into concept adjustments.
+A text request was parsed into concept adjustments (text bridge: into this round's draft).
 
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
@@ -330,7 +342,8 @@ A text request was parsed into concept adjustments.
 | `text_centroid` | any | no | **in** `query` | Design A (text-centroid) only: source, k, weights, whether the read-back values act (snap_to_sliders), the read-back values, its fidelity and per phrase the coefficient and evidence movie ids. |
 | `text_bridge` | any | no | **in** `query` | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, conditional_pool (exploratory switch, off in the study), per clause the query, sign, residual, code (atom id, label, coefficient) and pool ('all', or 'clause 1' when it attended within the first clause's pool), the relative residual (the part of the request vector the code cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), and the latency in ms of embedding, bridge and OMP. |
 | `features` | list | no |  | Matched concepts: id, label, weight, match_score. |
-| `shown` | list | no |  | Text bridge: the read-only bars the page showed after this request (id, label, coef, atoms = the SAE units merged into the bar); the units and weights behind them are in text_bridge.code. Added 2026-11-28. |
+| `shown` | list | no |  | Text bridge: the read-only bars the page showed after this request (id, label, coef, atoms = the SAE units merged into the bar); the units and weights behind them are in text_bridge.code. Added 2026-11-28. From 2026-12-01 the bars are those of the whole acting state (the block's active clauses and this draft). |
+| `requests` | any | no | **in** `phrase`, `query` | Text bridge, from 2026-12-01 (the block's requests add up): active_before = the block's active clauses before this apply, draft = the clauses of the request just typed (it replaces the round's earlier draft), acting_after = the state that will act with the next list (active merged with the draft; each clause {phrase, query, sign, count}) and acting_text, its readable form. In this event text_bridge.clauses, text_bridge.code and segments are the draft's own (one request = one count of 'a request holds the concept'); text_bridge.step_norm and acting_step_norm are the norm of the whole acting step. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Recommendation lists and feedback

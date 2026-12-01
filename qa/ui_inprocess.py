@@ -473,12 +473,16 @@ def realistic(app, real_load, real_clusters):
             query = str(data.get("query", ""))
             shown = {}
             matched = 0
-            for clause in re.split(r",|;|\bbut\b|\band\b", query.lower()):
-                ws = words(clause)
+            # the block's clauses with their counts (the page's accumulating requests), or one request's clauses
+            if data.get("text_clauses") is not None:
+                parts = [(words(e["query"]), float(e["sign"]), int(e.get("count", 1))) for e in data["text_clauses"]]
+            else:
+                parts = [(words(clause), -1.0 if re.search(r"\b(less|no|fewer|without|not|avoid)\b", clause) else 1.0, 1)
+                         for clause in re.split(r",|;|\bbut\b|\band\b", query.lower())]
+            for ws, sign, count in parts:
                 if not ws:
                     continue
                 matched += 1
-                sign = -1.0 if re.search(r"\b(less|no|fewer|without|not|avoid)\b", clause) else 1.0
                 scored = []
                 for c in clusters:
                     hay = " ".join(words(c.get("label", "") + " " + c.get("description", "")))
@@ -487,7 +491,8 @@ def realistic(app, real_load, real_clusters):
                         scored.append((score, c["label"]))
                 scored.sort(key=lambda t: -t[0])
                 for rank, (_, label) in enumerate(scored[:3]):
-                    shown[label] = shown.get(label, 0.0) + sign * (1.0, 0.55, 0.3)[rank]
+                    shown[label] = shown.get(label, 0.0) + count * sign * (1.0, 0.55, 0.3)[rank]
+            shown = {k: v for k, v in shown.items() if abs(v) > 1e-9}
             top = sorted(shown.items(), key=lambda kv: -abs(kv[1]))[:5]
             meta = {"matched": matched if top else 0, "segments": [], "method": "text-bridge",
                     "text_evidence": "text-bridge", "display_only": True, "display_adjustments": {},

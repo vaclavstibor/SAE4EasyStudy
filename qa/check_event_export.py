@@ -26,6 +26,7 @@ def check_export(
     example_marks=0,
     c_requests=0,
     no_change_lists=None,
+    text_clause_removals=None,
 ):
     """Return ``(counts_by_type, problems)`` for a one-participant export.
 
@@ -73,6 +74,17 @@ def check_export(
     if text_requests:
         expect("text-steering-parsed", counts["text-steering-parsed"] >= text_requests,
                "got %d, the walk made %d requests" % (counts["text-steering-parsed"], text_requests))
+    if text_clause_removals is not None:
+        expect("text-clause-removed", counts["text-clause-removed"] == text_clause_removals,
+               "got %d, the walk removed %d clause chips" % (counts["text-clause-removed"], text_clause_removals))
+    # text bridge (2026-12-01): every apply carries the block's state after it, every list the clauses that acted
+    for e in events:
+        p = e.get("payload") or {}
+        if e["type"] == "text-steering-parsed" and p.get("changed") is not False and p.get("text_bridge"):
+            expect("text request state", isinstance(p.get("requests"), dict) and "acting_after" in p["requests"],
+                   "seq %s" % e.get("seq"))
+        if e["type"] == "feature-adjustment" and p.get("text_requests") is not None:
+            expect("clauses that acted", isinstance(p["text_requests"].get("acted"), list), "seq %s" % e.get("seq"))
     if forced_choices:
         finals = [e for e in events if e["type"] == "final-questionnaire"]
         payload = finals[0]["payload"] if finals else {}

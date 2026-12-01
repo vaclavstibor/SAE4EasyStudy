@@ -178,6 +178,9 @@ class _Words:
             else:
                 parts = ["%s %s" % (labels.get(str(k)) or k, _num(v))
                          for k, v in sorted((p.get("raw_cluster_adjustments") or {}).items()) if _nonzero(v)]
+            acted = (p.get("text_requests") or {}).get("acted_text") if isinstance(p.get("text_requests"), dict) else None
+            if acted:
+                parts.append("text clauses acting: %s" % acted)
             if p.get("steering_changed") is False:
                 parts.append("nothing changed: the next list followed the same settings")
             detail = " · ".join(parts) or None
@@ -192,6 +195,9 @@ class _Words:
                     detail = " · ".join("%s %s" % (b.get("label"), _num(b.get("coef"))) for b in bars)
                 elif tb.get("code"):
                     detail = " · ".join("%s %s" % (c.get("label"), _num(c.get("coef"))) for c in tb["code"][:6])
+        elif t == "text-clause-removed":
+            text = "Removed a text clause"
+            detail = "acts with the next list: %s" % ((p.get("requests") or {}).get("acting_text") or "no clause left")
         elif t == "global-reset":
             text = "Removed the text request" if p.get("scope") == "text-request" else "Reset all controls"
         elif t == "example-mark":

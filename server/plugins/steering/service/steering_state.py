@@ -27,9 +27,12 @@ def block_scope() -> str:
     return "%s:%d" % (guid, int(session.get("current_phase", 0) or 0))
 
 
-def steering_state(adjustments: Optional[dict] = None, text_query: str = "", example_rounds: Iterable = ()) -> dict:
+def steering_state(adjustments: Optional[dict] = None, text_query: str = "", example_rounds: Iterable = (),
+                   text_clauses: Optional[Iterable] = None) -> dict:
     """The acting state in a comparable form: non-zero slider values (4 decimals), the text in force and the
-    marks of every non-empty example round (movie id, direction)."""
+    marks of every non-empty example round (movie id, direction). Text bridge: ``text_clauses`` (the block's active
+    clauses with counts) is kept as ``clauses`` too, so the vector at the previous list can be recomputed from the
+    clauses instead of from a re-parsed string; ``text`` is then their readable form."""
     values = {}
     for key, value in (adjustments or {}).items():
         v = round(float(value), 4)
@@ -40,7 +43,11 @@ def steering_state(adjustments: Optional[dict] = None, text_query: str = "", exa
         pairs = sorted((int(m["movie_id"]), int(m["direction"])) for m in marks or () if int(m.get("direction", 0)))
         if pairs:
             rounds.append([list(p) for p in pairs])
-    return {"adjustments": values, "text": str(text_query or "").strip(), "examples": rounds}
+    state = {"adjustments": values, "text": str(text_query or "").strip(), "examples": rounds}
+    if text_clauses:
+        state["clauses"] = [{"phrase": str(c.get("phrase") or ""), "query": str(c.get("query") or ""),
+                             "sign": int(c["sign"]), "count": int(c.get("count", 1))} for c in text_clauses]
+    return state
 
 
 EMPTY_STATE = steering_state()

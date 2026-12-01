@@ -170,6 +170,41 @@ def check_threeway_analysis(g, people, files, started, load):
           "they finish in seconds)" % counts["valid"])
 
 
+def check_text_requests_add_up(events):
+    """5i condition T (2026-12-01): the requests of a block add up. The export withholds the clause texts, so the
+    replay uses what the merge rule keeps: the sum of sign x count over the clauses that acted. At every list it must
+    be the sum at the previous list plus the signs of the draft that was committed (a repeat adds one, an opposite
+    sign takes one back, a new clause is appended: each moves the sum by the clause's sign), the committed draft must
+    be the last request applied before the list, and the first list of a block starts from nothing."""
+    from collections import defaultdict
+
+    per = defaultdict(list)
+    for e in events:
+        if e["type"] in ("text-steering-parsed", "feature-adjustment"):
+            per[(e["participant_code"], e["approach_index"])].append(e)
+    lists = bad = repeats = 0
+    for evs in per.values():
+        net, draft = 0, []
+        for e in sorted(evs, key=lambda x: int(x["seq"])):
+            pay = json.loads(e["payload"])
+            if e["type"] == "text-steering-parsed":
+                if pay.get("changed") is not False and pay.get("requests"):
+                    draft = [c["sign"] for c in pay["requests"]["draft"]]
+            elif pay.get("text_requests") is not None:
+                acted = pay["text_requests"]["acted"]
+                committed = [c["sign"] for c in pay["text_requests"]["draft_committed"]]
+                now = sum(c["sign"] * c["count"] for c in acted)
+                lists += 1
+                repeats += any(c["count"] > 1 for c in acted)
+                if committed != draft or now != net + sum(committed):
+                    bad += 1
+                net, draft = now, []
+    check("5i condition T: the clauses that acted at each list add up (sum of sign x count = the previous list's + the "
+          "committed request's signs; the committed request is the last one applied)",
+          lists > 0 and bad == 0 and repeats > 0,
+          "%d lists replayed, %d differ, %d lists with a repeated clause" % (lists, bad, repeats))
+
+
 def check_slider_pool(g, files, events, adjust):
     """5h: the sliders the simulated participants saw (every screen of every slider block, from the session) and
     moved (the logged feature-adjustment requests) against the study's slider pool; the option in every session."""
@@ -337,6 +372,8 @@ def main(argv=None):
           "share of the list not in list_without_step", not r11_bad and n_r11 == acts["adjust"],
           "%d lists carry it, %d requests; inconsistent %s" % (n_r11, acts["adjust"], r11_bad[:5]))
     check_slider_pool(g, files, events, adjust)
+    if "t" in model_ids:
+        check_text_requests_add_up(events)
     if "c" in model_ids:
         steps = [json.loads(e["payload"]) for e in events if e["type"] == "example-steering-applied"]
         marked = sum(len(x.get("more_movie_ids") or []) + len(x.get("less_movie_ids") or []) for x in steps)

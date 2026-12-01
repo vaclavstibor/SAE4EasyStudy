@@ -160,9 +160,31 @@ register(
         F("features", "list", required=False, doc="Matched concepts: id, label, weight, match_score."),
         F("shown", "list", required=False,
           doc="Text bridge: the read-only bars the page showed after this request (id, label, coef, atoms = the SAE "
-          "units merged into the bar); the units and weights behind them are in text_bridge.code. Added 2026-11-28."),
+          "units merged into the bar); the units and weights behind them are in text_bridge.code. Added 2026-11-28. "
+          "From 2026-12-01 the bars are those of the whole acting state (the block's active clauses and this draft)."),
+        F("requests", "any", required=False, free_text_keys=("phrase", "query"),
+          doc="Text bridge, from 2026-12-01 (the block's requests add up): active_before = the block's active clauses "
+          "before this apply, draft = the clauses of the request just typed (it replaces the round's earlier draft), "
+          "acting_after = the state that will act with the next list (active merged with the draft; each clause "
+          "{phrase, query, sign, count}) and acting_text, its readable form. In this event text_bridge.clauses, "
+          "text_bridge.code and segments are the draft's own (one request = one count of 'a request holds the "
+          "concept'); text_bridge.step_norm and acting_step_norm are the norm of the whole acting step."),
     ],
-    description="A text request was parsed into concept adjustments.",
+    description="A text request was parsed into concept adjustments (text bridge: into this round's draft).",
+    group="steering",
+)
+register(
+    "text-clause-removed",
+    [
+        F("removed", "list", free_text_keys=("phrase", "query"),
+          doc="The clause removed with the chip's x (phrase, query, sign, count); every count of it leaves the block's "
+          "active clauses and this round's draft."),
+        F("requests", "any", free_text_keys=("phrase", "query"),
+          doc="The state after the removal: active_before (before it), draft, acting_after, acting_text. The removal "
+          "acts with the next Get Recommendations."),
+        F("trigger", "str", required=False),
+    ],
+    description="Condition T (text bridge): the participant removed a clause chip. Added 2026-12-01.",
     group="steering",
 )
 register(
@@ -254,6 +276,10 @@ register(
         F("steering_changed", "bool", required=False,
           doc="False when nothing that acts changed since the previous list (slider values, the text request in "
           "force, the example marks): the page then says why the list changed little."),
+        F("text_requests", "any", required=False, free_text_keys=("phrase", "query", "acted_text"),
+          doc="Text bridge, from 2026-12-01: acted = the block's active clauses ({phrase, query, sign, count}) that "
+          "acted on this list (after this round's draft was committed), acted_text their readable form and "
+          "draft_committed the draft clauses merged in by this request."),
     ],
     description="A steering step was applied (sliders, toggles, text, examples).",
     group="steering",

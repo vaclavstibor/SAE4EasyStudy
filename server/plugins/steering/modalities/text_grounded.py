@@ -117,17 +117,18 @@ def apply_text_centroid(query: str, *, active_model: dict, conf: dict) -> Steeri
     )
 
 
-def apply_text_bridge(query: str, *, active_model: dict, conf: dict) -> SteeringResult:
+def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=None) -> SteeringResult:
     """Text -> vector bridge -> SAE steering (docs/equations.md §17). The code's atoms are shown read-only
     (``metadata["text_bridge"]``); the sliders are NOT set and no adjustments are returned: the step acts as a
-    vector (``text_centroid_acts_as_vector``, applied in the iteration controller)."""
+    vector (``text_centroid_acts_as_vector``, applied in the iteration controller). ``clauses``: the block's clauses
+    to bridge instead of ``query`` (the active ones with their counts and the draft; service/text_requests.py)."""
     if not text_centroid_acts_as_vector(conf, active_model):
         raise ValueError("text-bridge needs reranking_strategy latent-centroid or latent-encoder (a step in ELSA space)")
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
     runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
     cfg = active_model.get("text_bridge") or DEFAULT_TEXT_BRIDGE
     strategy = str(conf.get("reranking_strategy") or "").strip().lower()
-    out = runtime.text_bridge(query, cfg, default_latent_beta(strategy))
+    out = runtime.text_bridge(query, cfg, default_latent_beta(strategy), clauses=clauses)
     shown = [
         {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4), "atoms": list(c.get("atoms", []))}
         for c in out["shown"]
@@ -172,9 +173,9 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict) -> Steering
     )
 
 
-def apply_grounded_text(query: str, *, active_model: dict, conf: dict = None) -> SteeringResult:
+def apply_grounded_text(query: str, *, active_model: dict, conf: dict = None, clauses=None) -> SteeringResult:
     if active_model.get("text_evidence") == TEXT_BRIDGE_KIND:
-        return apply_text_bridge(query, active_model=active_model, conf=conf or {})
+        return apply_text_bridge(query, active_model=active_model, conf=conf or {}, clauses=clauses)
     if active_model.get("text_evidence") == TEXT_CENTROID_KIND:
         return apply_text_centroid(query, active_model=active_model, conf=conf or {})
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)

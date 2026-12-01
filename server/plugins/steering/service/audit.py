@@ -571,6 +571,7 @@ def record_text_steering(
             "text_evidence": resolved.metadata.get("text_evidence"),
             "text_centroid": resolved.metadata.get("text_centroid"),
             "text_bridge": resolved.metadata.get("text_bridge"),
+            **({"requests": resolved.metadata["requests"]} if resolved.metadata.get("requests") else {}),
             **({"trigger": trigger} if trigger else {}),
             **({"changed": bool(changed)} if changed is not None else {}),
         },
@@ -583,6 +584,8 @@ def record_text_steering(
             "text_evidence": resolved.metadata.get("text_evidence"),
             "text_centroid": resolved.metadata.get("text_centroid"),
             "text_bridge": resolved.metadata.get("text_bridge"),
+            # the block's requests: the active clauses before, this request's draft, the acting state after it
+            **({"requests": resolved.metadata["requests"]} if resolved.metadata.get("requests") else {}),
             **({"trigger": trigger} if trigger else {}),
             **({"changed": bool(changed)} if changed is not None else {}),
             # the read-only bars the page shows for this request (text bridge; 2026-11-28)
@@ -782,6 +785,30 @@ def _bars(shown) -> list:
     ]
 
 
+def record_text_clause_removed(
+    *,
+    participation_id: int,
+    approach_index: int,
+    iteration: int,
+    active_model: dict,
+    removed: list,
+    requests: dict,
+    trigger: str = "remove",
+) -> SaeSteeringEvent:
+    """Condition T (text bridge): the participant removed a clause chip (all its counts); it acts with the next list."""
+    payload = {"removed": removed, "requests": requests, "trigger": str(trigger)}
+    return record_event(
+        "text-clause-removed",
+        participation_id=participation_id,
+        approach_index=approach_index,
+        iteration=iteration,
+        modality="text",
+        steering_mode=(active_model or {}).get("steering_mode"),
+        source=str(trigger),
+        raw_payload=payload,
+    )
+
+
 def record_example_mark(
     *,
     participation_id: int,
@@ -943,6 +970,7 @@ def record_feature_adjustment(
     example_metadata: dict,
     cluster_map: Optional[dict] = None,
     steering_changed: Optional[bool] = None,
+    text_requests_acted: Optional[dict] = None,
 ) -> SaeSteeringEvent:
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
     searched_feature_ids = {
@@ -1013,6 +1041,8 @@ def record_feature_adjustment(
             source=event_source,
             strategy=_conf(_participation(participation_id)).get("reranking_strategy"),
             **({"steering_changed": bool(steering_changed)} if steering_changed is not None else {}),
+            # text bridge: the block's active clauses (with counts) that acted on this list
+            **({"text_requests": text_requests_acted} if text_requests_acted is not None else {}),
         ),
     )
     now = utcnow()

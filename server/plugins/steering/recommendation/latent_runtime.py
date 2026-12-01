@@ -533,10 +533,11 @@ class LatentRuntime:
             self._text_bridge = (art, rows)
         return self._text_bridge
 
-    def text_bridge(self, text: str, cfg: dict, beta: float) -> dict:
+    def text_bridge(self, text: str, cfg: dict, beta: float, clauses=None) -> dict:
         """Text -> vector bridge -> SAE steering (docs/equations.md §17): the request's step in ELSA space
         (``out["step"]``, norm ``step_norm``), the code and everything logged. ``beta`` is the operator's beta,
-        used only for the default step norm (one full slider step)."""
+        used only for the default step norm (one full slider step). ``clauses`` (the block's active clauses with their
+        counts, service/text_requests.py) is bridged clause by clause instead of ``text``."""
         art, item_rows = self._text_bridge_artifact()
         query_prefix, doc_prefix = encoder_prefixes(self.text_encoder)
         if not art.query_prompt:  # the frozen bridge embeds the clause like a document (no query prompt)
@@ -546,7 +547,8 @@ class LatentRuntime:
         if step_norm is None:
             step_norm = art.step_norm or text_bridge_default_step_norm(self.steering.centroids, beta)
         out = text_bridge_request_step(
-            text, lambda q: embed([q], query_prefix)[0], art, self.steering.items, item_rows, cfg, step_norm
+            text, lambda q: embed([q], query_prefix)[0], art, self.steering.items, item_rows, cfg, step_norm,
+            clauses=clauses,
         )
         out["shown"] = text_bridge_top_shown(out["code"], int(cfg.get("top_n", 5)))
         out["atom_kind"] = art.atom_kind

@@ -133,16 +133,27 @@
             <!-- Text Steering -->
             {% if 'text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both' %}
             <div class="text-steering">
+                {% set accumulate = text_requests_state is defined and text_requests_state %}
+                {% if accumulate %}
+                {# text bridge: the requests of this part add up; each clause is a chip (more / less), x2 when asked twice #}
+                <div class="text-requests" id="text-requests" aria-live="polite"
+                     {% if not text_requests_state.acting %}style="display:none"{% endif %}>
+                    <span class="text-requests-label">Your requests in this part:</span>
+                    <span id="text-requests-list">{% for e in text_requests_state.acting %}<span class="text-request-chip{% if e.new %} is-new{% endif %}">{{ 'more' if e.sign > 0 else 'less' }}: {{ e.query or e.phrase }}{% if e.count > 1 %} <b class="text-request-count">x{{ e.count }}</b>{% endif %}<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-key="{{ e.key }}">&times;</button></span>{% endfor %}</span>
+                    <span class="text-requests-note">A new request adds to these. Applying again before you get recommendations replaces it.</span>
+                </div>
+                {% else %}
                 <div class="text-requests" id="text-requests" aria-live="polite"
                      {% if not previous_text_query %}style="display:none"{% endif %}>
                     <span class="text-requests-label">Your request in force:</span>
                     <span id="text-requests-list">{% if previous_text_query %}<span class="text-request-chip">“{{ previous_text_query }}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>{% endif %}</span>
                     <span class="text-requests-note">A new request replaces it.</span>
                 </div>
+                {% endif %}
                 <label class="text-steering-label" for="text-input">Describe what you want</label>
                 <textarea id="text-input" rows="2"
                           maxlength="{{ text_steering_max_chars|default(200) }}"
-                          placeholder="Type what you want more or less of"></textarea>
+                          placeholder="Type what you want more or less of">{% if accumulate %}{{ text_requests_state.draft_text }}{% endif %}</textarea>
                 <div class="text-steering-hint">
                     Not sure what to write? Start from your goal, or say what you want more or less of.
                     {# study option text_examples (default on; the three-way study turns the examples off: author 2026-11-28, Q2) #}
@@ -336,6 +347,7 @@
             steeringSuggestions: '{{ url_for("sae_steering.steering_suggestions") }}',
             resetSteering: '{{ url_for("sae_steering.reset_steering") }}',
             clearTextSteering: '{{ url_for("sae_steering.clear_text_steering") }}',
+            removeTextClause: '{{ url_for("sae_steering.remove_text_clause") }}',
             exampleMark: '{{ url_for("sae_steering.example_mark") }}'
         };
         const TEXT_STEERING_MAX_CHARS = {{ text_steering_max_chars|default(200) }};
@@ -347,6 +359,24 @@
         const controlHistory = [];
         const sliderCommitted = {};   // per slider: its value after the last completed move
         let requestInForce = {{ previous_text_query|default('')|tojson }};  // the text request acting now
+        // Text bridge (condition T): the requests of this part add up. ``reqState``: ``active`` the clauses already
+        // committed by a list, ``acting`` them merged with this round's draft (what acts with the next list), the
+        // draft's text and the bars. In this mode ``requestInForce`` is the draft's text (what the box was applied as).
+        const TEXT_ACCUMULATES = {{ 'true' if (text_requests_state is defined and text_requests_state) else 'false' }};
+        let reqState = {{ (text_requests_state if (text_requests_state is defined and text_requests_state) else {'active': [], 'acting': [], 'draft_text': '', 'shown': []}) | tojson }};
+        if (TEXT_ACCUMULATES) requestInForce = reqState.draft_text || '';
+        let listRequestsKey = '';        // T: the active clauses the list on screen followed ('' at load: a reloaded page shows the starting list)
+        const removedSinceList = new Set();   // T: keys of list-time clauses removed since the last list (changes waiting)
+        function requestsKey(entries) {
+            return (entries || []).map(e => `${e.sign}|${e.key || e.query}|${e.count}`).join(';');
+        }
+        function requestChipHtml(e, removable) {
+            const name = escapeText(e.query || e.phrase || '');
+            return `<span class="text-request-chip${e.new ? ' is-new' : ''}">${e.sign > 0 ? 'more' : 'less'}: ${name}`
+                + `${e.count > 1 ? ` <b class="text-request-count">x${e.count}</b>` : ''}`
+                + (removable ? `<button type="button" class="text-request-remove" aria-label="Remove ${e.sign > 0 ? 'more' : 'less'}: ${name}" data-remove-key="${escapeText(e.key || '')}">&times;</button>` : '')
+                + '</span>';
+        }
         let busy = false;             // a request is in flight: buttons do nothing (no double submits)
         let currentIteration = {{ iteration|default(1) }};
         document.addEventListener('DOMContentLoaded', () => {
@@ -500,7 +530,11 @@
             let n = resetPending ? 1 : 0;
             if (CONFIG.exampleMode) n += exampleMarksPayload(exampleMarks).length;
             const input = document.getElementById('text-input');
-            if (input) {
+            if (input && TEXT_ACCUMULATES) {
+                // a request typed or applied this round is one change; each clause removed from the list's state another
+                if (pendingTextToApply(input.value, appliedTextQuery) || (reqState.draft_text || '')) n += 1;
+                n += removedSinceList.size;
+            } else if (input) {
                 if (pendingTextToApply(input.value, appliedTextQuery)
                     || (listTextQuery !== null && (requestInForce || '') !== (listTextQuery || ''))) n += 1;
             }
@@ -517,7 +551,7 @@
         function somethingToReset() {
             if (loadedMidBlock) return true;
             if (CONFIG.exampleMode && (exampleMarksPayload(exampleMarks).length || blockMarks.more + blockMarks.less)) return true;
-            if (requestInForce) return true;
+            if (requestInForce || (TEXT_ACCUMULATES && (reqState.active.length || reqState.acting.length))) return true;
             return Object.keys(featureAdjustments).concat(Object.keys(sentAdjustments))
                 .some(k => Math.abs(Number(featureAdjustments[k] || 0)) > 0.001 || Math.abs(Number(sentAdjustments[k] || 0)) > 0.001);
         }
@@ -545,6 +579,11 @@
                     ? `your marks in this part: <span class="basis-chip more">${tri(1)}${blockMarks.more} more like this</span>`
                       + `<span class="basis-chip less">${tri(-1)}${blockMarks.less} less like this</span>`
                     : 'no marks (all were reset)';
+            } else if (TEXT_ACCUMULATES && document.getElementById('text-input')) {
+                what = reqState.active.length
+                    ? 'your requests ' + reqState.active.map(e => `<span class="basis-chip ${e.sign > 0 ? 'more' : 'less'}">${tri(e.sign)}`
+                        + `${escapeText(e.query || e.phrase)}${e.count > 1 ? ' x' + e.count : ''}</span>`).join('')
+                    : 'no request';
             } else if (document.getElementById('text-input')) {
                 what = requestInForce ? `your request <q class="basis-request">${escapeText(requestInForce)}</q>` : 'no request';
             } else {
@@ -1054,11 +1093,48 @@
             const box = document.getElementById('text-requests');
             const list = document.getElementById('text-requests-list');
             if (!box || !list) return;
+            if (TEXT_ACCUMULATES) {
+                box.style.display = reqState.acting.length ? '' : 'none';
+                list.innerHTML = reqState.acting.map(e => requestChipHtml(e, true)).join('');
+                renderControlState();
+                return;
+            }
             box.style.display = requestInForce ? '' : 'none';
             list.innerHTML = requestInForce
                 ? `<span class="text-request-chip">“${escapeText(requestInForce)}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>`
                 : '';
             renderControlState();
+        }
+
+        // T: the bars of the whole acting state (the active clauses and this round's draft), under their heading
+        function reqBarsHtml(shown) {
+            const bars = conceptBarsHtml(shown, 'Concepts moved by your requests (read-only)');
+            return bars ? '<div class="text-steering-label bars-heading">What your text changes</div>' + bars : '';
+        }
+
+        // T: the x on a clause chip. Every count of the clause goes from the active clauses and this round's draft; it
+        // acts with the next Get Recommendations (the footer counts it as a change waiting).
+        async function removeClause(key) {
+            const entry = reqState.acting.find(e => e.key === key);
+            if (!entry) return false;
+            const wasActive = reqState.active.some(e => e.key === key);
+            const response = await fetch(ROUTES.removeTextClause, {
+                method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS,
+                body: JSON.stringify({ key, trigger: 'remove' })
+            });
+            if (!response.ok) {
+                showToast('Could not remove the request. Please try again.');
+                return false;
+            }
+            const body = await response.json();
+            reqState = body.requests || reqState;
+            if (wasActive) removedSinceList.add(key);
+            if (!reqState.draft_text) { requestInForce = ''; appliedTextQuery = ''; }
+            const container = document.getElementById('detected-tags-container');
+            if (container) container.innerHTML = reqBarsHtml(reqState.shown);
+            renderRequestsInForce();
+            showToast('The request was removed. It stops acting with the next list.');
+            return true;
         }
 
         async function runBusy(fn) {
@@ -1089,7 +1165,12 @@
             appliedTextQuery = '';
             if (record) pushControlChange(textChange(before, ''));
             const container = document.getElementById('detected-tags-container');
-            if (container) container.innerHTML = '';
+            if (TEXT_ACCUMULATES) {
+                // the draft goes (an undo of the apply); the bars show what the earlier requests still act as
+                const body = await response.json();
+                reqState = body.requests || reqState;
+                if (container) container.innerHTML = reqBarsHtml(reqState.shown);
+            } else if (container) container.innerHTML = '';
             renderRequestsInForce();
             showToast(trigger === 'undo' ? 'Your last change was undone.' : 'The request was removed.');
             return true;
@@ -1241,7 +1322,7 @@
                         `;
                         }).join('');
                     // Text bridge: the concepts the sentence moved, read-only signed bars (no slider is set).
-                    const bridgeBars = conceptBarsHtml(data.text_bridge_shown, 'Concepts moved by your sentence (read-only)');
+                    const bridgeBars = conceptBarsHtml(data.text_bridge_shown, 'Concepts moved by your sentence (read-only)');   // T: by all your requests
                     const barsHeading = bridgeBars ? '<div class="text-steering-label bars-heading">What your text changes</div>' : '';
                     container.innerHTML = features.map(feature => `
                         <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1"
@@ -1257,6 +1338,7 @@
                 appliedTextQuery = query;
                 if (record) pushControlChange(textChange(requestInForce, query));
                 requestInForce = query;
+                if (TEXT_ACCUMULATES && data.requests) reqState = data.requests;
                 renderRequestsInForce();
                 // no "applied" toast: the list has not changed yet; the footer line says when the request acts
                 if (trigger === 'undo') showToast('Your last change was undone.');
@@ -1273,12 +1355,17 @@
         async function resetAllControls() {
             // the footer line: a reset of something the list on screen followed is a change for the next list
             resetPending = resetPending || Object.values(sentAdjustments).some(v => Math.abs(Number(v)) > 0.001)
-                || !!listTextQuery || (blockMarks.more + blockMarks.less) > 0;
+                || !!listTextQuery || (blockMarks.more + blockMarks.less) > 0
+                || (TEXT_ACCUMULATES && listRequestsKey !== '');
             blockMarks.more = 0;
             blockMarks.less = 0;
             textSetValues = {};
             requestInForce = '';
             appliedTextQuery = '';
+            if (TEXT_ACCUMULATES) {
+                reqState = { active: [], acting: [], draft_text: '', shown: [] };
+                removedSinceList.clear();
+            }
             controlHistory.length = 0;
             Object.keys(sliderCommitted).forEach(fid => { sliderCommitted[fid] = 0; });
             refreshUndoButton();
@@ -1449,6 +1536,14 @@
                     controlHistory.length = 0;  // undo works within a round
                     refreshUndoButton();
                     listTextQuery = requestInForce;   // the footer line: what the new list was made with
+                    if (TEXT_ACCUMULATES && data.text_requests) {
+                        // the draft is committed: the list followed the active clauses, there is no draft any more
+                        reqState = data.text_requests;
+                        listRequestsKey = requestsKey(reqState.active);
+                        removedSinceList.clear();
+                        requestInForce = '';
+                        renderRequestsInForce();
+                    }
                     resetPending = false;
 
                     recordActivity();
@@ -1542,7 +1637,11 @@
         document.getElementById('reset-all-btn')?.addEventListener('click', () => runBusy(resetAllControls));
         document.getElementById('undo-btn')?.addEventListener('click', () => runBusy(undoLastChange));
         document.getElementById('text-requests')?.addEventListener('click', event => {
-            if (event.target && event.target.dataset && event.target.dataset.removeRequest) {
+            if (event.target && event.target.dataset && event.target.dataset.removeKey) {
+                logUiEvent('ui-event', { action: 'remove-request', source: 'text' });
+                const key = event.target.dataset.removeKey;
+                runBusy(() => removeClause(key));
+            } else if (event.target && event.target.dataset && event.target.dataset.removeRequest) {
                 logUiEvent('ui-event', { action: 'remove-request', source: 'text' });
                 runBusy(() => removeRequestInForce('remove', true));
             }
@@ -1572,6 +1671,13 @@
             document.getElementById('apply-btn').style.display = 'none';
         }
         listTextQuery = requestInForce;   // the list on screen was made with the request in force
+        if (TEXT_ACCUMULATES) {
+            // a reload restores the draft's text and the bars from the server's state (the chips are in the markup)
+            appliedTextQuery = requestInForce;
+            const container = document.getElementById('detected-tags-container');
+            if (container && reqState.shown && reqState.shown.length) container.innerHTML = reqBarsHtml(reqState.shown);
+            renderRequestsInForce();
+        }
         controlStateReady = true;
         updateApprovalUI();
 

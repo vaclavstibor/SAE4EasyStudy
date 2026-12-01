@@ -14,13 +14,14 @@ from ...constants import (
     DEFAULT_TEXT_COMPOSITION_MODE,
     DEFAULT_TOPK_SAE_MODEL_ID,
     SUPPORTED_TEXT_COMPOSITION_MODES,
+    TEXT_BRIDGE_KIND,
     TEXT_STEERING_MAX_QUERY_CHARS,
     is_latent_strategy,
 )
 from ...modalities.registry import get_modality_strategy
 from ...plugin import bp
 from ...recommendation.semantic_registry import load_semantic_clusters
-from ...service import audit
+from ...service import audit, text_requests
 from ...service.audit import AuditContractError
 from ...service.engine import update_elsa_seed_with_likes
 from ...service.iteration_controller import apply_feature_adjustment_iteration
@@ -109,6 +110,30 @@ def _read_scoped_text_steering() -> dict:
     return raw if raw.get("scope") == _text_steering_scope() else {}
 
 
+def _draft_only(resolved, matched, active_before, draft_clauses, acting_after):
+    """The logged result of a text-bridge apply: the clauses and the code of the request just typed (so a request is
+    counted as one request), with the whole state after it in ``requests`` (the bars shown are those of the state)."""
+    from ...modalities.base import SteeringResult
+
+    meta = dict(resolved.metadata or {})
+    tb = dict(meta.get("text_bridge") or {})
+    if matched:
+        tb["clauses"] = list(tb.get("clauses") or [])[-matched:]
+        tb["code"] = [c for cl in tb["clauses"] for c in cl.get("code") or []]
+        meta["segments"] = list(meta.get("segments") or [])[-matched:]
+    else:
+        tb["clauses"], tb["code"], meta["segments"] = [], [], []
+    tb["acting_step_norm"] = tb.get("step_norm")  # the norm of the whole acting step
+    meta["text_bridge"] = tb
+    meta["requests"] = {
+        "active_before": text_requests.logged(active_before),
+        "draft": text_requests.logged(draft_clauses),
+        "acting_after": text_requests.logged(acting_after),
+        "acting_text": text_requests.canonical(acting_after),
+    }
+    return SteeringResult(features=resolved.features, adjustments=resolved.adjustments, metadata=meta)
+
+
 @bp.route("/parse-text-steering", methods=["POST"])
 def parse_text_steering():
     data = request.get_json(force=True) or {}
@@ -135,7 +160,20 @@ def parse_text_steering():
         )
 
     active_model = get_active_model_config(conf)
-    resolved = get_modality_strategy("text").apply(data, conf=conf, active_model=active_model)
+    # Text bridge (condition T): the block's requests add up, so the bars show the whole acting state (the active
+    # clauses and this round's draft) and the draft is the request just typed (service/text_requests.py).
+    bridge = active_model.get("text_evidence") == TEXT_BRIDGE_KIND
+    draft_clauses = []
+    if bridge:
+        from ...recommendation.text_bridge import parse_clauses
+
+        cfg = active_model.get("text_bridge") or {}
+        draft_clauses = text_requests.logged(parse_clauses(query, cfg.get("stoplist", ())))
+        entries = text_requests.active_clauses() + [dict(c, count=1) for c in draft_clauses]
+        resolved = get_modality_strategy("text").apply(
+            {**data, "text_clauses": entries}, conf=conf, active_model=active_model)
+    else:
+        resolved = get_modality_strategy("text").apply(data, conf=conf, active_model=active_model)
 
     composition_mode = (
         active_model.get("text_composition_mode")
@@ -145,6 +183,8 @@ def parse_text_steering():
     composition_mode = str(composition_mode).strip().lower()
     if composition_mode not in SUPPORTED_TEXT_COMPOSITION_MODES:
         composition_mode = DEFAULT_TEXT_COMPOSITION_MODE
+    if bridge:
+        composition_mode = "accumulate"  # the block's requests add up (not one of the old composition modes)
     # A-19: True when the text was applied by "Get Recommendations" instead of
     # an explicit "Apply Text Preferences" click.
     implicit = data.get("implicit") is True
@@ -157,6 +197,13 @@ def parse_text_steering():
     )
     meta = resolved.metadata or {}
     matched = int(meta.get("matched", len(resolved.adjustments or {})))
+    logged_result = resolved
+    if bridge:
+        matched = len(draft_clauses)
+        active_before = text_requests.active_clauses()
+        acting_after = text_requests.acting(active_before, draft_clauses) if matched else text_requests.acting(
+            active_before, text_requests.draft_state()["clauses"])
+        logged_result = _draft_only(resolved, matched, active_before, draft_clauses, acting_after)
 
     participation_id = session.get("participation_id")
     if participation_id:
@@ -166,7 +213,7 @@ def parse_text_steering():
         for ai in get_audit_approach_indices(conf, session.get("current_phase", 0)):
             audit.record_text_steering(
                 query,
-                resolved,
+                logged_result,
                 participation_id=participation_id,
                 approach_index=int(ai),
                 active_model=active_model,
@@ -176,7 +223,11 @@ def parse_text_steering():
                 trigger=trigger,
                 changed=matched > 0,
             )
-    if matched > 0:
+    if bridge and matched > 0:
+        # the draft replaces the earlier draft of this round; the active clauses wait for Get Recommendations
+        text_requests.save(draft_state={"text": query, "clauses": draft_clauses},
+                           shown_bars=meta.get("text_bridge_shown") or [])
+    elif matched > 0:
         # A request that found nothing changes nothing: the request in force stays (app session 2026-11-19).
         session["last_text_steering"] = {
             "scope": _text_steering_scope(),
@@ -198,10 +249,14 @@ def parse_text_steering():
         # Text bridge: the concepts the sentence moved, read-only (the sliders are not touched).
         "text_bridge_shown": meta.get("text_bridge_shown"),
     }
+    if bridge:
+        response["requests"] = text_requests.page_state()
     if matched == 0:
         # NFR-12: ambiguous input degrades gracefully; UI shows a hint, audit row is written.
         response["status"] = "no-match"
         response["adjustments"] = previous
+        if bridge:
+            response["text_bridge_shown"] = text_requests.shown()
         response["message"] = (
             "Nothing found for \u201c%s\u201d, so nothing changed. Name what you want more or less of, "
             "for example: less violence, more romance." % query
@@ -235,9 +290,66 @@ def clear_text_steering():
                     active_model=active_model,
                 )
         session["last_text_steering"] = {}
+        if active_model.get("text_evidence") == TEXT_BRIDGE_KIND:
+            # text bridge: this round's draft goes (an undo of the apply); the active clauses stay
+            text_requests.save(draft_state={"text": "", "clauses": []},
+                               shown_bars=_acting_bars(conf, active_model, text_requests.active_clauses()))
+            return jsonify({"status": "ok", "trigger": trigger, "requests": text_requests.page_state()})
         return jsonify({"status": "ok", "trigger": trigger})
     except Exception as exc:
         return _audit_error_response("clear-text-steering", exc)
+
+
+def _acting_bars(conf, active_model, entries) -> list:
+    """The read-only bars (id, label, coef, atoms) of a clause list with counts: the bridge's code of the sum of
+    the clauses' steps. Nothing to read for an empty list."""
+    if not entries:
+        return []
+    resolved = get_modality_strategy("text").apply({"query": "", "text_clauses": entries}, conf=conf,
+                                                   active_model=active_model)
+    return (resolved.metadata or {}).get("text_bridge_shown") or []
+
+
+@bp.route("/remove-text-clause", methods=["POST"])
+def remove_text_clause():
+    """Text bridge: the x on a clause chip. Every count of the clause leaves the active clauses and this round's
+    draft; the change acts with the next Get Recommendations (the page counts it as a change waiting). Its own event."""
+    try:
+        data = request.get_json(force=True) or {}
+        key = text_requests.clause_key({"query": data.get("key")})
+        conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+        active_model = get_active_model_config(conf)
+        if active_model.get("text_evidence") != TEXT_BRIDGE_KIND or not key:
+            return jsonify({"status": "error", "message": "Nothing to remove."}), 400
+        active_before, draft = text_requests.active_clauses(), text_requests.draft_state()
+        removed = [e for e in active_before + draft["clauses"] if text_requests.clause_key(e) == key]
+        if not removed:
+            return jsonify({"status": "ok", "removed": False, "requests": text_requests.page_state()})
+        active_after, draft_clauses = text_requests.remove_clause(active_before, draft["clauses"], key)
+        bars = _acting_bars(conf, active_model, text_requests.commit(active_after, draft_clauses))
+        text_requests.save(active_after, {"text": draft["text"] if draft_clauses else "", "clauses": draft_clauses}, bars)
+        participation_id = session.get("participation_id")
+        if participation_id:
+            acting_after = text_requests.acting(active_after, draft_clauses)
+            for ai in get_audit_approach_indices(conf, session.get("current_phase", 0)):
+                audit.record_text_clause_removed(
+                    participation_id=participation_id,
+                    approach_index=int(ai),
+                    iteration=int(session.get("iteration", 1)),
+                    active_model=active_model,
+                    removed=text_requests.logged(removed[:1]),
+                    requests={
+                        "active_before": text_requests.logged(active_before),
+                        "draft": text_requests.logged(draft_clauses),
+                        "acting_after": text_requests.logged(acting_after),
+                        "acting_text": text_requests.canonical(acting_after),
+                    },
+                    trigger=str(data.get("trigger") or "remove"),
+                )
+        return jsonify({"status": "ok", "removed": True, "text_bridge_shown": bars,
+                        "requests": text_requests.page_state()})
+    except Exception as exc:
+        return _audit_error_response("remove-text-clause", exc)
 
 
 @bp.route("/steering-suggestions", methods=["POST"])
@@ -581,6 +693,7 @@ def reset_steering():
         from ...service import example_marks
 
         example_marks.clear()  # condition C: the block's marks are steering too
+        text_requests.clear()  # condition T: the block's requests (active clauses and draft) are steering too
         session["boosted_liked_ids"] = []
         current_phase = int(session.get("current_phase", 0))
         set_approach_movie_set("persistent_liked_by_phase", current_phase, set())

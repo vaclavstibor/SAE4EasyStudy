@@ -22,7 +22,7 @@ from server.platform.eventlog.models import StudyEvent
 BLOCK_TYPES = (
     "approach-started", "approach-complete", "recommendations-shown", "preferences-approved", "movie-feedback",
     "feature-adjustment", "feature-search", "global-reset", "text-steering-parsed", "example-mark",
-    "example-steering-applied",
+    "example-steering-applied", "text-clause-removed",
 )
 
 
@@ -89,6 +89,8 @@ def block_activity(events: List[StudyEvent]) -> Dict[str, float]:
             c["searches"] += 1
         elif t == "global-reset":
             c["requests_removed" if p.get("scope") == "text-request" else "resets"] += 1
+        elif t == "text-clause-removed":
+            c["requests_removed"] += 1
         elif t == "text-steering-parsed":
             c["text_found_nothing" if p.get("changed") is False else "text_applied"] += 1
         elif t == "example-mark":

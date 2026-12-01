@@ -183,6 +183,7 @@ class Walkthrough:
         self.label_to_condition = {}   # neutral label shown ("A") -> config approach id
         self.current_label = ""
         self.text_requests = 0
+        self.clause_removals = 0
         self.example_marks = 0         # marks clicked in the click block (C), undo included
         self.c_requests = 0            # Get Recommendations in the click block
         self.no_change_lists = 0       # lists that followed a round without change (the note must show)
@@ -699,7 +700,7 @@ class Walkthrough:
                     self.check_marks_cleared(page, label)
 
         with self.step(f"{label} remaining iterations"):
-            for _ in range(MAX_ITERATIONS):
+            for it in range(MAX_ITERATIONS):
                 if self.final_pending(page):
                     break
                 self.like(page, 1)
@@ -707,12 +708,21 @@ class Walkthrough:
                 shown |= self.list_ids(page)
                 if clicks:
                     self.c_requests += 1
+                changed = False
+                if bridge and it == 0:
+                    self.check_requests_add_up(page, label)  # round 2: the same clause again, a new one: they add
+                    changed = True
+                elif bridge and it == 1:
+                    self.check_remove_chip_and_reload(page, label)  # round 3: a chip's x, a reload mid-block
+                    changed = True
                 if not self.apply(page):
                     break
+                if bridge and it == 0:
+                    self.check_chips_after_list(page, label, ["more: drama", "less: horror", "more: feel good"], ["x2"])
                 # nothing was changed in this round (no slider, no new request, no mark): the note says so (K4)
-                self.check_no_change_note(page, label, expected=True)
+                self.check_no_change_note(page, label, expected=not changed)
                 self.check_list_is_new(page, label, shown)
-                self.shoot(page, f"{label}_no_change")
+                self.shoot(page, f"{label}_no_change" if not changed else f"{label}_it{it + 3}")
 
         with self.step(f"{label} complete"):
             self.like(page, 1)
@@ -1003,11 +1013,85 @@ class Walkthrough:
         self.api("undo slider", None, {"change": moved, "after_undo": now})
         self.shoot(page, f"{label}_it1_undo")
 
+    def chips(self, page):
+        """The clause chips of the text box ("more: drama", "x2" included), in order."""
+        return page.evaluate(r"""() => Array.from(document.querySelectorAll('#text-requests-list .text-request-chip'))
+            .map(c => c.textContent.replace(/\u00d7/g, '').replace(/\s+/g, ' ').trim())""")
+
     def check_request_in_force(self, page, label, expected):
-        chip = page.inner_text("#text-requests-list").strip() if page.locator("#text-requests-list").count() else ""
-        if expected not in chip:
-            self.issue("the request in force is not the latest request", f"{chip!r} vs {expected!r}")
-        self.api("request in force", None, {"shown": chip})
+        """The chips are the clauses of the latest apply (this round's draft replaces the earlier draft)."""
+        chips = self.chips(page)
+        words = [w for w in re.findall(r"[a-z]+", expected.lower()) if w not in ("a", "bit", "more", "less", "no", "at", "all")]
+        if not words or not all(any(w in c for c in chips) for w in words):
+            self.issue("the request in force is not the latest request", f"{chips!r} vs {expected!r}")
+        self.api("request in force", None, {"shown": chips})
+
+    def check_requests_add_up(self, page, label):
+        """Round 2: asking for a clause again adds a step (x2), a new clause is appended, the earlier ones keep acting;
+        applying again in the same round replaces the draft only."""
+        before = self.chips(page)
+        if before != ["more: drama", "less: horror"]:
+            self.issue("the chips after round 1 are not the clauses of its request", repr(before))
+        self.text_request(page, label, "more drama, more feel-good", False, shot="add1", via_enter=True)
+        self.text_request(page, label, "more drama, more feel-good, less horror", False, shot="add2", via_enter=True)
+        # "less horror" cancels nothing here (the clause is "less horror", the same sign): it makes x2
+        got = self.chips(page)
+        if got != ["more: drama x2", "less: horror x2", "more: feel good"]:
+            self.issue("the requests did not add up", repr(got))
+        self.text_request(page, label, "more drama, more feel-good", False, shot="add3", via_enter=True)  # replaces the draft
+        got = self.chips(page)
+        if got != ["more: drama x2", "less: horror", "more: feel good"]:
+            self.issue("applying again in the same round did not replace the draft", repr(got))
+        bars = page.locator("#detected-tags-container .text-bridge-row").count()
+        self.api("requests add up", None, {"chips": got, "bars": bars})
+        pending = page.inner_text("#control-state").strip()
+        if "wait" not in pending:
+            self.issue("the footer does not say that changes wait", pending)
+        self.shoot(page, f"{label}_it2_requests_add_up")
+
+    def check_chips_after_list(self, page, label, expected, counts):
+        got = self.chips(page)
+        for e in expected:
+            if not any(c.startswith(e) for c in got):
+                self.issue("a clause chip is missing after the list", f"{e!r} not in {got!r}")
+        basis = page.inner_text("#list-basis").strip() if page.locator("#list-basis").is_visible() else ""
+        if "drama" not in basis:
+            self.issue("the line above the list does not name the active requests", basis)
+        self.api("chips after list", None, {"chips": got, "basis": basis})
+
+    def check_remove_chip_and_reload(self, page, label):
+        """Round 3: a chip's x is a change that waits for Get Recommendations; a new request is one more; a reload keeps
+        the chips, the draft and the bars (restored from the server)."""
+        before = self.chips(page)
+        with page.expect_response(lambda r: "/remove-text-clause" in r.url, timeout=self.slow_ms):
+            page.click("#text-requests-list .text-request-chip:has-text('feel good') .text-request-remove")
+        self.clause_removals += 1
+        page.wait_for_function("() => !Array.from(document.querySelectorAll('#text-requests-list .text-request-chip')).some(c => c.textContent.includes('feel good'))")
+        after = self.chips(page)
+        if len(after) != len(before) - 1:
+            self.issue("the x did not remove one clause", f"{before!r} -> {after!r}")
+        state = page.inner_text("#control-state").strip()
+        if "1 change waits" not in state:
+            self.issue("a removed chip is not counted as a change waiting", state)
+        self.text_request(page, label, "less drama", False, shot="add4", via_enter=True)  # draft cancels one step of drama
+        chips = self.chips(page)
+        bars = page.evaluate("() => document.querySelector('#detected-tags-container')?.innerHTML || ''")
+        page.reload()
+        page.wait_for_selector(".rec-card", timeout=self.slow_ms)
+        self.settle(page)
+        again = self.chips(page)
+        box = page.input_value("#text-input")
+        bars_again = page.evaluate("() => document.querySelector('#detected-tags-container')?.innerHTML || ''")
+        if again != chips:
+            self.issue("a reload did not restore the chips", f"{chips!r} -> {again!r}")
+        if box != "less drama":
+            self.issue("a reload did not restore the draft in the box", repr(box))
+        if bars.count("text-bridge-row") != bars_again.count("text-bridge-row") or not bars_again:
+            self.issue("a reload did not restore the bars")
+        self.api("remove and reload", None, {"before": before, "after": after, "chips": chips, "restored": again})
+        self.shoot(page, f"{label}_it3_reloaded")
+        if not page.evaluate("() => typeof preferencesApproved !== 'undefined' && preferencesApproved"):
+            self.approve(page)
 
     def check_nothing_found(self, page, label):
         """A request with no clause says so and changes nothing."""
@@ -1028,15 +1112,19 @@ class Walkthrough:
         self.shoot(page, f"{label}_it1_nothing_found")
 
     def check_undo_and_remove_request(self, page, label):
-        """Undo brings back the previous request; the x removes the request in force; then the latest is applied again."""
+        """Undo brings back the previous draft; each chip's x removes its clause (its own event); then the latest request
+        is applied again."""
         with page.expect_response(lambda r: "/parse-text-steering" in r.url, timeout=self.slow_ms):
             page.click("#undo-btn")
         self.text_requests += 1
         self.check_request_in_force(page, label, TEXT_REQUEST)
-        with page.expect_response(lambda r: "/clear-text-steering" in r.url, timeout=self.slow_ms):
-            page.click("#text-requests-list .text-request-remove")
+        while page.locator("#text-requests-list .text-request-remove").count():
+            with page.expect_response(lambda r: "/remove-text-clause" in r.url, timeout=self.slow_ms):
+                page.click("#text-requests-list .text-request-remove >> nth=0")
+            self.clause_removals += 1
+            page.wait_for_timeout(100)
         if page.locator("#text-requests").is_visible():
-            self.issue("the request is still shown after its x")
+            self.issue("the request is still shown after every x")
         self.shoot(page, f"{label}_it1_request_removed")
         self.text_request(page, label, TEXT_REQUEST_2, False, shot="text3", via_enter=True)
         self.check_request_in_force(page, label, TEXT_REQUEST_2)
@@ -1310,6 +1398,7 @@ class Walkthrough:
                     iterations=int(conf.get("num_iterations") or 3),
                     goals=self.require_goal,
                     text_requests=self.text_requests,
+                    text_clause_removals=self.clause_removals,
                     forced_choices=(
                         {"choices": FORCED_CHOICES, "label_to_condition": self.label_to_condition}
                         if final_expected and n_models == 2 else None

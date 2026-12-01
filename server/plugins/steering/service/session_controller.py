@@ -39,7 +39,7 @@ from ..study_config import (
     normalize_study_config,
     slider_pool_of,
 )
-from . import audit, example_marks, goals, steering_state
+from . import audit, example_marks, goals, steering_state, text_requests
 from .participation import get_effective_models, phase_display_name
 
 
@@ -393,6 +393,10 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
             text_cfg.get("max_query_chars") or TEXT_STEERING_MAX_QUERY_CHARS
         ),
         "previous_text_query": previous_text_query,
+        # Text bridge (condition T): the block's requests add up; the page restores its chips, this round's draft and
+        # the bars from here after a reload (service/text_requests.py). None for the other text modes.
+        "text_requests_state": text_requests.page_state()
+        if (active_model if is_sequential else active_model_cfg).get("text_evidence") == "text-bridge" else None,
         # Grounded text + steering suggestions belong to the latent backend; an approach can switch the
         # personalised suggestion chips off (text_suggestions: false; off in the interface study, where every
         # participant sees the same static example instead).

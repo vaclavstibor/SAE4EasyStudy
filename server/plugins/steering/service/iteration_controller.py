@@ -17,6 +17,7 @@ from ..constants import (
     DEFAULT_STEERING_MODE,
     DEFAULT_TOPK_SAE_MODEL_ID,
     SLIDER_AMPLIFICATION,
+    TEXT_BRIDGE_KIND,
     Modalities,
     get_default_models,
 )
@@ -39,7 +40,7 @@ from ..study_config import (
     selections_feed_recommendations,
     slider_pool_of,
 )
-from . import audit, example_marks, steering_state
+from . import audit, example_marks, steering_state, text_requests
 from .engine import update_elsa_seed_with_likes
 from .participation import get_effective_models
 
@@ -79,10 +80,12 @@ def _text_query_for_vector() -> str:
     return str(_read_scoped_text_steering().get("query") or "").strip()
 
 
-def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str) -> dict:
+def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str, clauses=None) -> dict:
     """Design A (docs/equations.md §16): ``params`` plus the request's vector, recomputed from the
     stored query (the vector is a function of the text, so no state beyond the query is kept) when
-    the approach uses ``text-centroid`` as a vector and the text modality is on."""
+    the approach uses ``text-centroid`` as a vector and the text modality is on. Text bridge: ``clauses`` (the block's
+    active clauses with their counts, service/text_requests.py) are bridged one by one, their steps added; ``query``
+    is then only their readable form."""
     if not query:
         return params
     from ..modalities.text_grounded import text_centroid_acts_as_vector
@@ -106,7 +109,7 @@ def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str) -> 
         beta = latent_beta(conf.get("reranking_strategy"), params)
         if not beta or beta <= 0:
             raise ValueError("text-bridge needs a step operator with beta > 0 (latent-centroid or latent-encoder)")
-        out = runtime.text_bridge(query, model_cfg.get("text_bridge") or DEFAULT_TEXT_BRIDGE, beta)
+        out = runtime.text_bridge(query, model_cfg.get("text_bridge") or DEFAULT_TEXT_BRIDGE, beta, clauses=clauses)
         return {**params, "text_vector": [float(x) / beta for x in out["step"]]}
     out = runtime.text_centroid(query, model_cfg.get("text_centroid") or DEFAULT_TEXT_CENTROID)
     return {**params, "text_vector": [float(x) for x in out["vector"]]}
@@ -160,7 +163,9 @@ def _replaced_share(recommendations, steering_changed, without_step, *, loader, 
         suppressed_genres=suppressed_genres,
         reranking_strategy=reranking_strategy,
         reranking_params=_with_example_vector(
-            _with_text_vector(reranking_params, conf, model_config, without_step["text"]), without_step["example_vector"]
+            _with_text_vector(reranking_params, conf, model_config, without_step["text"],
+                              **({"clauses": without_step["text_clauses"]} if without_step.get("text_clauses") else {})),
+            without_step["example_vector"]
         ),
     )
     other = _list_ids(unwrap_recommendation_payload(payload)[0])
@@ -270,6 +275,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     if is_reset_iteration:
         session.pop("last_text_steering", None)
         session.pop("last_example_steering", None)
+        text_requests.clear()
 
     previous_adjustments_before = dict(previous_adjustments)
     for key, val in (raw_adjustments or {}).items():
@@ -364,6 +370,13 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     session["seed_genres"] = list(seed_genres)
 
     text_query = _text_query_for_vector()  # after the reset above: a reset drops the request
+    # Text bridge (condition T): this round's draft joins the block's active clauses; they act as a sum of steps.
+    text_clauses, text_draft = None, []
+    if active_model_cfg.get("text_evidence") == TEXT_BRIDGE_KIND:
+        text_draft = text_requests.draft_state()["clauses"]
+        text_clauses = text_requests.commit_draft()
+        text_query = text_requests.canonical(text_clauses)
+    text_kw = {} if text_clauses is None else {"clauses": text_clauses}
 
     # Condition C ("clicks"): this request's marks join the block's; the accumulated step acts as a vector.
     example_out, example_marks_now, example_rounds, example_vector = None, [], [], None
@@ -380,7 +393,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
 
     # A round that changed nothing: the page says why the list changed little (the list itself skips every
     # movie already shown in the block, as every list does).
-    state_now = steering_state.steering_state(model_adjustments, text_query, example_rounds)
+    state_now = steering_state.steering_state(model_adjustments, text_query, example_rounds, text_clauses)
     state_before = steering_state.state_at_last_list()
     steering_changed = state_now != state_before
     steering_state.remember(state_now)
@@ -409,6 +422,10 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 example_metadata=example_metadata,
                 cluster_map=cluster_map,
                 steering_changed=steering_changed,
+                text_requests_acted=(
+                    {"acted": text_requests.logged(text_clauses), "acted_text": text_query,
+                     "draft_committed": text_requests.logged(text_draft)}
+                    if text_clauses is not None else None),
             )
         if example_out is not None:
             audit.record_example_step(
@@ -460,6 +477,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             {k: v for k, v in previous_adjustments_before.items() if abs(float(v)) > 0.001}, example_adjustments
         ),
         "text": str(state_before.get("text") or ""),
+        "text_clauses": state_before.get("clauses"),
         "example_vector": _example_vector_at(state_before.get("examples"), conf, active_model_cfg),
     }
 
@@ -476,7 +494,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             suppressed_genres=suppressed_genres,
             reranking_strategy=reranking_strategy,
             reranking_params=_with_example_vector(
-                _with_text_vector(reranking_params, conf, active_model, text_query), example_vector
+                _with_text_vector(reranking_params, conf, active_model, text_query, **text_kw), example_vector
             ),
         )
         recommendations, debug_insights = unwrap_recommendation_payload(payload)
@@ -518,7 +536,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             k=num_recommendations,
             suppressed_genres=suppressed_genres,
             reranking_strategy=reranking_strategy,
-            reranking_params=_with_text_vector(reranking_params, conf, models[0], text_query),
+            reranking_params=_with_text_vector(reranking_params, conf, models[0], text_query, **text_kw),
         )
         payload_b = generate_steered_recommendations_for_model(
             loader=loader,
@@ -534,7 +552,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             k=num_recommendations,
             suppressed_genres=suppressed_genres,
             reranking_strategy=reranking_strategy,
-            reranking_params=_with_text_vector(reranking_params, conf, models[1], text_query),
+            reranking_params=_with_text_vector(reranking_params, conf, models[1], text_query, **text_kw),
         )
         recommendations_a, debug_a = unwrap_recommendation_payload(payload_a)
         recommendations_b, debug_b = unwrap_recommendation_payload(payload_b)
@@ -587,7 +605,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 suppressed_genres=suppressed_genres,
                 reranking_strategy=reranking_strategy,
                 reranking_params=_with_example_vector(
-                    _with_text_vector(reranking_params, conf, models[0], text_query), example_vector
+                    _with_text_vector(reranking_params, conf, models[0], text_query, **text_kw), example_vector
                 ),
             )
             recommendations, debug_insights = unwrap_recommendation_payload(recommendations_payload)
@@ -627,6 +645,8 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
 
         response_data["example_shown"] = shown_bars(example_out.get("shown"))
         response_data["example_step_norm"] = float(example_out.get("step_norm", 0.0))
+    if text_clauses is not None:
+        response_data["text_requests"] = text_requests.page_state()
     if steering_mode_for_iteration in (Modalities.TEXT, Modalities.EXAMPLES):
         response_data["updated_features"] = []
     elif steering_mode_for_iteration in (Modalities.SLIDERS, Modalities.HYBRID, Modalities.TOGGLES):

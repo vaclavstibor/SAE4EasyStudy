@@ -162,7 +162,7 @@ def patch_fakes():
     sc.load_semantic_clusters = lambda model_id=None: clusters
     ic.load_ml_dataset = lambda *a, **kw: Loader()
     ic.update_elsa_seed_with_likes = lambda *a, **kw: None
-    ic._with_text_vector = lambda params, conf, model_cfg, query: params
+    ic._with_text_vector = lambda params, conf, model_cfg, query, clauses=None: params
     ic.compute_updated_sliders = lambda current_features=None, **kw: current_features
     actions.get_modality_strategy = lambda name: Text()
     actions.update_elsa_seed_with_likes = lambda *a, **kw: None
@@ -283,7 +283,7 @@ class Sim:
         sliders = model["steering_mode"] == "sliders"
         shown = self.slider_screen(client) if sliders else []
         iterations = int(conf.get("num_iterations", 3))
-        in_force = ""  # T: the request in force (the no-steering rule compares it round to round)
+        first_query = ""
         selected = []  # the movies selected in the block so far (the page sends all of them with every request)
 
         def list_on_screen():
@@ -329,12 +329,16 @@ class Sim:
                 changed = True
             else:
                 query = TEXT_REQUESTS[(p["number"] + it) % len(TEXT_REQUESTS)]
+                if it == 1:
+                    first_query = query
+                elif it == 3 and p["number"] % 3 == 0 and first_query != "please":
+                    query = first_query  # asking again: the same clauses once more (count 2)
                 res = self.post_json(client, "/sae_steering/parse-text-steering", {"query": query, "trigger": "enter"})
                 self.count("text-requests")
                 if res.get("status") == "no-match":
                     self.count("text-no-match")
                 else:
-                    changed, in_force = query != in_force, query
+                    changed = True  # the requests of a block add up: even the same request again adds a step
             if model["steering_mode"] == "examples":
                 self.count("c-requests")
             if not changed:
