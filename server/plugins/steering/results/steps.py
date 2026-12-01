@@ -318,8 +318,15 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
         if p.get("shown"):
             value.append("bars %s" % _bars(p.get("shown")))
         return "marks sent with Get Recommendations", p.get("kind") or "", "; ".join(value)
+    if t == "block-finished-early":
+        waiting = ("%s change(s) waiting were dropped" % p.get("pending_count") if p.get("pending_count")
+                   else "changes waiting were dropped" if p.get("pending_changes") else "nothing was waiting")
+        return "finished the block early with the list on screen", "round %s of %s" % (p.get("round"), p.get("max_rounds")), \
+            "%s list request(s) sent; %s" % (p.get("rounds_used"), waiting)
     if t == "approach-complete":
-        return "block finished", e.get("approach_id") or "", ""
+        how = ("finished early after %s list request(s)" % p.get("rounds_used")) if p.get("finished_early") else (
+            "%s list request(s)" % p.get("rounds_used") if p.get("rounds_used") is not None else "")
+        return "block finished", e.get("approach_id") or "", how
     if t == "approach-questionnaire":
         att = p.get("attention_check_passed")
         return "block questionnaire", "attention check %s" % ("passed" if att else "failed" if att is False else "-"), \

@@ -120,6 +120,8 @@ def where_now(events: List[dict], conf: dict, order: Optional[List[int]]) -> dic
     if "approach-complete" in block:
         return part(idx, "questionnaire")
     lists = block.count("recommendations-shown")
+    if "block-finished-early" in block:  # ended with the list on screen: the way on is the questionnaire
+        return part(idx, "final-list", lists)
     if lists == 0:
         return part(idx, "goal")
     if lists <= rounds:

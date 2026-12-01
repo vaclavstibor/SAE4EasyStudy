@@ -91,6 +91,8 @@ The participant finished an approach (summary of the run).
 |---|---|---|---|---|
 | `approach_name` | str | no |  |  |
 | `iterations_used` | int | no |  |  |
+| `finished_early` | bool | no |  | True when the participant finished the block before its last round (block-finished-early). Added 2026-12-01. |
+| `rounds_used` | int | no |  | List requests sent in the block (iterations_used - 1; num_iterations when the block ran to its final list). |
 | `final_liked_count` | int | no |  | Movies selected in the block as confirmed at its last confirmation, the final list's included (the set of the block's last preferences-approved; before 2026-11-28 the final list's selections were missing). |
 | `final_liked_movie_ids` | list | no |  | Those movies (ids, sorted). |
 | `total_slider_changes` | int | no |  |  |
@@ -212,6 +214,21 @@ The participant searched for a movie while stating initial preferences.
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Steering actions
+
+#### `block-finished-early`  (source: server, schema v1, contains free text)
+
+The participant finished a block early, with the list on screen as its final list (its already confirmed selection is the final selection; no new list is fetched). Added 2026-12-01.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `round` | int | yes |  | The round (list number) on screen when the participant finished: 2 .. num_iterations. |
+| `rounds_used` | int | yes |  | List requests sent in the block (round - 1). |
+| `max_rounds` | int | no |  | num_iterations of the study (the block's planned list requests). |
+| `pending_changes` | bool | yes |  | True when changes not yet sent with Get Recommendations were waiting and were discarded (slider values, text typed or applied this round, chip removals, marks). |
+| `pending_count` | int | no |  | How many changes the footer counted as waiting. |
+| `discarded_text_clauses` | list | no | **in** `phrase`, `query` | Text bridge: this round's draft clauses that were discarded. |
+| `recommendation_set_id` | int | no |  | The list on screen (the block's final list): its recommendation set. |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `example-mark`  (source: server, schema v1)
 

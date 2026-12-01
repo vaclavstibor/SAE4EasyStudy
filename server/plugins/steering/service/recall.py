@@ -1,4 +1,5 @@
-"""Recall aid of the final page: each block's label, goal and a thumbnail of its last list.
+"""Recall aid of the final page: each block's label, goal and a thumbnail of its last list (the list on screen at the
+finish when the block ended early, 2026-12-01).
 
 The two blocks are some minutes apart by the time the participant compares them; the aid
 shows what they asked for and what they got in each. ``render_recall_html`` is pure (it
@@ -11,7 +12,7 @@ import html
 import re
 from typing import Dict, List
 
-from ..persistence.models import SaeRecommendationItem, SaeRecommendationSet
+from ..persistence.models import SaeRecommendationItem, SaeRecommendationSet, SaeSteeringEvent
 
 THUMBNAILS_PER_BLOCK = 10
 
@@ -31,13 +32,24 @@ def steering_line(control: str) -> str:
 
 def last_list(participation_id: int, approach_index: int, limit: int = THUMBNAILS_PER_BLOCK) -> List[dict]:
     """Title and image url of the first ``limit`` movies of the block's last shown list."""
-    rec_set = (
-        SaeRecommendationSet.query.filter_by(
-            participation_id=participation_id, approach_index=int(approach_index)
-        )
-        .order_by(SaeRecommendationSet.iteration.desc(), SaeRecommendationSet.id.desc())
-        .first()
+    rec_set = None
+    # a block finished early (2026-12-01): its final list is the one on screen at the finish, which the event names
+    finished = (
+        SaeSteeringEvent.query.filter_by(
+            participation_id=participation_id, approach_index=int(approach_index), event_type="block-finished-early")
+        .order_by(SaeSteeringEvent.id.desc()).first()
     )
+    set_id = ((finished.raw_payload or {}).get("recommendation_set_id") if finished is not None else None)
+    if set_id:
+        rec_set = SaeRecommendationSet.query.filter_by(id=int(set_id), participation_id=participation_id).first()
+    if rec_set is None:
+        rec_set = (
+            SaeRecommendationSet.query.filter_by(
+                participation_id=participation_id, approach_index=int(approach_index)
+            )
+            .order_by(SaeRecommendationSet.iteration.desc(), SaeRecommendationSet.id.desc())
+            .first()
+        )
     if rec_set is None:
         return []
     items = (

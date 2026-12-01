@@ -809,6 +809,42 @@ def record_text_clause_removed(
     )
 
 
+def record_block_finished_early(
+    *,
+    participation_id: int,
+    approach_index: int,
+    iteration: int,
+    active_model: dict,
+    round_number: int,
+    rounds_used: int,
+    max_rounds: int,
+    pending_changes: bool,
+    pending_count: int,
+    discarded_text: Optional[list] = None,
+    recommendation_set_id: Optional[int] = None,
+) -> SaeSteeringEvent:
+    """The participant finished the block with the list on screen (round 2 on, selection confirmed): the list is the
+    block's final list; changes not yet sent are discarded (``pending_changes``, ``pending_count``)."""
+    payload = {
+        "round": int(round_number),
+        "rounds_used": int(rounds_used),
+        "max_rounds": int(max_rounds),
+        "pending_changes": bool(pending_changes),
+        "pending_count": int(pending_count),
+        "discarded_text_clauses": discarded_text or [],
+        "recommendation_set_id": recommendation_set_id,
+    }
+    return record_event(
+        "block-finished-early",
+        participation_id=participation_id,
+        approach_index=approach_index,
+        iteration=iteration,
+        modality="approval",
+        steering_mode=(active_model or {}).get("steering_mode"),
+        raw_payload=payload,
+    )
+
+
 def record_example_mark(
     *,
     participation_id: int,

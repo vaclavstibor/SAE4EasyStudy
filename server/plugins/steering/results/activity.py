@@ -22,7 +22,7 @@ from server.platform.eventlog.models import StudyEvent
 BLOCK_TYPES = (
     "approach-started", "approach-complete", "recommendations-shown", "preferences-approved", "movie-feedback",
     "feature-adjustment", "feature-search", "global-reset", "text-steering-parsed", "example-mark",
-    "example-steering-applied", "text-clause-removed",
+    "example-steering-applied", "text-clause-removed", "block-finished-early",
 )
 
 
@@ -67,6 +67,11 @@ def block_activity(events: List[StudyEvent]) -> Dict[str, float]:
             c["started"] = 1
         elif t == "approach-complete":
             c["finished"] = 1
+            # 2026-12-01: a block can end before its last round; rounds_used = the list requests it sent
+            c["early_finished"] = int(bool(p.get("finished_early")))
+            if p.get("rounds_used") is not None:
+                c["rounds_used"] = int(p["rounds_used"])
+                c["rounds_used_blocks"] = 1
         elif t == "recommendations-shown":
             c["lists"] += 1
             on_screen = [it.get("movie_id") for it in p.get("items") or [] if isinstance(it, dict)]
@@ -150,6 +155,8 @@ def per_condition(user_study_id: int, config_models: List[dict], excluded: List[
             "lists": a.get("lists", 0),
             "lists_per_finished_block": _mean(lists_in_finished.get(approach_id, [])),
             "expected_lists_per_block": int(num_iterations) + 1,
+            "early_finished": a.get("early_finished", 0),
+            "rounds_used_per_finished_block": _ratio(a.get("rounds_used", 0), a.get("rounds_used_blocks", 0)),
             "selected_per_list": _ratio(a.get("selected_confirmed", 0), a.get("confirmations", 0)),
             "selections": a.get("selections", 0),
             "selections_undone": a.get("selections_undone", 0),

@@ -68,6 +68,7 @@ STAGE_OF_DROPOUT = {  # what study/analysis' dropout_stage() must report for eac
 TWO_TABS = {5}          # participant number (per channel) that runs block 1 in two concurrent tabs
 DB_ERROR_AT = (1, 9)    # (channel index, participant number): its first goal write fails once
 SHARES = {"f3_more_control": 0.7, "f4_easier": 0.5, "f2_better_recs": 0.3, "f1_preference": 0.5}
+EARLY_EVERY = 5         # one block in five is finished early (2026-12-01): (participant number + block position) % 5 == 0
 NO_STEER_ROUND = 2      # in every second participant (even number), iteration 2 of every block changes nothing
 LIKERT = ("p1a_accuracy", "p1b_novelty", "p1c_diversity", "g1_goal_met", "p2a_control", "p2b_convergence",
           "p2d_correction_ease", "e1_easy_to_use", "e2_quick_understanding", "e3_capabilities",
@@ -231,6 +232,15 @@ def plan_participants(per_channel, seed, model_ids=("s", "t")):
     return people, len(finishers)
 
 
+def early_round(p, pos, iterations):
+    """The round (list number, 2 .. iterations) at which this participant finishes block ``pos`` early, or None. A
+    deterministic share (one block in five, rounds 2 and 3 alternating) of the participants who finish the study, one
+    tab at a time, so the check stays reproducible."""
+    if p["dropout"] is not None or p["two_tabs"] or (p["number"] + pos) % EARLY_EVERY != 0:
+        return None
+    return 2 + (p["number"] % 2) if iterations >= 3 else 2
+
+
 # ---- one participant ---------------------------------------------------------------------------------
 
 class Sim:
@@ -292,6 +302,7 @@ class Sim:
                 return list((s.get("last_shown_movies_per_phase") or {}).get(str(pos)) or [])
 
         final_only = p.get("select") == "final-only"
+        early = early_round(p, pos, iterations)
         for it in range(1, iterations + 1):
             # selections (2026-11-28): "every-list" selects the first movie of each list, "final-only" selects nothing
             # until the final list (the block's summary must still report that selection)
@@ -299,8 +310,25 @@ class Sim:
             if it > 1:
                 if not final_only:
                     selected.append(list_on_screen()[0])
+                if final_only and early == it:
+                    selected.append(list_on_screen()[1])  # a participant who selects only once selects on the list they finish with
                 self.post_json(client, "/sae_steering/approve-preferences", {"liked_movies": list(selected)})
                 self.count("approve")
+                if early == it:
+                    # "Finish with this list": the list on screen is the final list. A T participant with an even number
+                    # has applied a request this round that is dropped (a change that was waiting).
+                    waiting = 0
+                    if model["steering_mode"] == "text" and p["number"] % 2 == 0:
+                        self.post_json(client, "/sae_steering/parse-text-steering", {"query": TEXT_REQUESTS[0], "trigger": "enter"})
+                        self.count("text-requests")
+                        waiting = 1
+                    res = self.post_json(client, "/sae_steering/finish-block-early", {
+                        "pending_changes": bool(waiting), "pending_count": waiting})
+                    if res.get("status") != "ok" or res.get("round") != it:
+                        raise RuntimeError("finish-block-early -> %s" % res)
+                    self.count("early-finish")
+                    self.person.setdefault("early", {})[str(pos)] = {"round": it, "pending": bool(waiting)}
+                    return True
             liked = list(selected)
             adjustments, marks = {}, []
             idle = p["number"] % 2 == 0 and it == NO_STEER_ROUND  # a round without any change

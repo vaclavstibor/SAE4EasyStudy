@@ -39,7 +39,7 @@ from ..study_config import (
     normalize_study_config,
     slider_pool_of,
 )
-from . import audit, example_marks, goals, steering_state, text_requests
+from . import audit, block_finish, example_marks, goals, steering_state, text_requests
 from .participation import get_effective_models, phase_display_name
 
 
@@ -375,6 +375,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         ),
         "preferences_approved": bool(session.get("iteration_preferences_approved", False)),
         "iteration_locked_final": bool(session.get("iteration_locked_final", False)),
+        # the participant ended this block with the list on screen (round 2 on): the page is the final-list page
+        "finished_early": block_finish.finished_early(),
         "num_recommendations": num_recommendations,
         "header_subtitle": get_steering_subtitle(steering_mode),
         "header_guidance": get_steering_guidance(steering_mode),

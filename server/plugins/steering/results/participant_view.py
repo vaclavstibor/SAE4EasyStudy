@@ -225,8 +225,12 @@ class _Words:
                 if bars:
                     bits.append(" · ".join("%s %s" % (b.get("label"), _num(b.get("coef"))) for b in bars))
                 detail = " · ".join(bits)
+        elif t == "block-finished-early":
+            text = "Finished the part early with the list on screen (round %s of %s)" % (p.get("round"), p.get("max_rounds"))
+            detail = "%s list request(s) sent · %s" % (p.get("rounds_used"), (
+                "changes that were waiting were dropped" if p.get("pending_changes") else "nothing was waiting"))
         elif t == "approach-complete":
-            text = "Finished the part"
+            text = "Finished the part" + (" (finished early)" if p.get("finished_early") else "")
         elif t == "approach-questionnaire":
             n = p.get("answer_count", len(p.get("answers") or {}))
             att = p.get("attention_check_passed")

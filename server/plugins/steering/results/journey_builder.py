@@ -247,6 +247,8 @@ def build_journey(participant: dict, include_noise: bool = False) -> dict[str, A
                 "phase": approach_index,
                 "models": [approach_name],
                 "iterations": iterations_used,
+                "finished_early": bool(approach_summary.get("finished_early")),
+                "rounds_used": approach_summary.get("rounds_used"),
                 "likes": likes,
                 "dislikes": dislikes,
                 "slider_adjustments": slider_adjustments,

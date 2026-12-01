@@ -184,6 +184,7 @@ class Walkthrough:
         self.current_label = ""
         self.text_requests = 0
         self.clause_removals = 0
+        self.early_finishes = 0
         self.example_marks = 0         # marks clicked in the click block (C), undo included
         self.c_requests = 0            # Get Recommendations in the click block
         self.no_change_lists = 0       # lists that followed a round without change (the note must show)
@@ -697,6 +698,7 @@ class Walkthrough:
                 if clicks:
                     self.check_marks_cleared(page, label)
 
+        finished_early = False
         with self.step(f"{label} remaining iterations"):
             for it in range(MAX_ITERATIONS):
                 if self.final_pending(page):
@@ -704,6 +706,11 @@ class Walkthrough:
                 self.like(page, 1)
                 self.approve(page)
                 shown |= self.list_ids(page)
+                if self.args.early_finish == "all" and it == 0:
+                    # round 2: "Finish with this list" instead of another round (with a change waiting, to be dropped)
+                    self.finish_early(page, label, clicks, bridge)
+                    finished_early = True
+                    break
                 if clicks:
                     self.c_requests += 1
                 changed = False
@@ -723,8 +730,9 @@ class Walkthrough:
                 self.shoot(page, f"{label}_no_change" if not changed else f"{label}_it{it + 3}")
 
         with self.step(f"{label} complete"):
-            self.like(page, 1)
-            self.approve(page)
+            if not finished_early:
+                self.like(page, 1)
+                self.approve(page)
             page.wait_for_selector("#steering-lock-message.visible")
             self.shoot(page, f"{label}_complete")
             link = page.locator(".lock-msg-btn:visible").first
@@ -874,6 +882,66 @@ class Walkthrough:
         self.api("starting list", None, {"title": title, "copy": copy})
         self.shoot(page, f"{label}_it1_starting_list")
 
+    def finish_early(self, page, label, clicks, bridge):
+        """Round 2, selection confirmed: 'Finish with this list' is offered next to Get Recommendations; a change that is
+        waiting is dropped; the page asks once in itself (no dialog), 'Keep going' backs out, 'Yes, finish' ends the block
+        with the list on screen as its final list (the lock message, no new list)."""
+        button = page.locator("#finish-early-btn")
+        if not button.is_visible() or button.is_disabled():
+            self.issue("'Finish with this list' is not offered in round 2 after the selection is confirmed")
+            return
+        text = button.inner_text().strip()
+        box = button.bounding_box() or {}
+        apply_box = page.locator("#apply-btn").bounding_box() or {}
+        if not box or not apply_box or abs(box["y"] - apply_box["y"]) > 2 or box["height"] > 48:
+            self.issue("the finish button is not on the row of Get Recommendations", f"{box} vs {apply_box}")
+        self.shoot(page, f"{label}_it2_finish_offered")
+        # a change that waits (dropped by the finish)
+        if clicks:
+            self.mark(page, 3, 1)
+        elif bridge:
+            self.text_request(page, label, "more comedy", False, shot="finish_pending", via_enter=True)
+        else:
+            slider = page.locator("#sliders-container input.slider-control").first
+            slider.scroll_into_view_if_needed()
+            slider.focus()
+            for _ in range(4):
+                slider.press("ArrowRight")
+        waiting = page.inner_text("#control-state").strip()
+        if "wait" not in waiting:
+            self.issue("a change is waiting but the footer does not say so", waiting)
+        before = self.list_ids(page)
+        dialogs_before = len(self.log["dialogs"])   # the walk's own handler records any native dialog (and fails the walk)
+        button.click()
+        page.wait_for_selector("#finish-confirm:not([hidden])", timeout=5000)
+        if page.locator("#apply-btn").is_visible() or page.locator("#finish-yes-btn").inner_text().strip() != "Yes, finish":
+            self.issue("the in-page confirmation does not replace the buttons")
+        self.shoot(page, f"{label}_it2_finish_confirm")
+        page.click("#finish-no-btn")
+        if page.locator("#finish-confirm").is_visible() or not page.locator("#apply-btn").is_visible():
+            self.issue("'Keep going' did not bring the buttons back")
+        button.click()
+        with page.expect_response(lambda r: "/finish-block-early" in r.url, timeout=self.slow_ms) as info:
+            page.click("#finish-yes-btn")
+        data = safe_json(info.value)
+        self.api("finish-block-early", info.value.status, {"label": text, "response": data})
+        if data.get("status") != "ok" or data.get("round") != 2 or data.get("pending_changes") is not True:
+            self.issue("finish-block-early did not answer as expected", json.dumps(data))
+        if len(self.log["dialogs"]) != dialogs_before:
+            self.issue("a browser dialog was used for the confirmation", str(self.log["dialogs"][dialogs_before:]))
+        page.wait_for_selector("#steering-lock-message.visible", timeout=self.slow_ms)
+        badge = page.inner_text("#iteration-badge").strip()
+        if badge != "Final list":
+            self.issue("the badge does not say Final list after the finish", badge)
+        if self.list_ids(page) != before:
+            self.issue("the list on screen changed at the finish")
+        if page.locator("#apply-btn").is_visible() or page.locator("#finish-early-btn").is_visible():
+            self.issue("the request buttons are still shown after the finish")
+        if bridge and page.input_value("#text-input"):
+            self.issue("the dropped request is still in the box")
+        self.early_finishes += 1
+        self.shoot(page, f"{label}_it2_finished_early")
+
     def check_selection_step_back(self, page, label, clicks):
         """From round 2 on step 1 (select, confirm) comes first and the panel waits for the confirmation."""
         title = page.inner_text("#approval-title").strip()
@@ -885,6 +953,8 @@ class Walkthrough:
             self.issue("the panel is open in round 2 before the selection is confirmed")
         if not page.locator("#step2-label").is_visible():
             self.issue("the panel does not say Step 2 in round 2")
+        if page.locator("#finish-early-btn").is_visible():
+            self.issue("'Finish with this list' is offered before the selection is confirmed")
         if clicks:
             self.check_marks_locked(page, label)
 
@@ -1450,6 +1520,8 @@ class Walkthrough:
                     example_marks=self.example_marks,
                     c_requests=self.c_requests,
                     no_change_lists=self.no_change_lists,
+                    early_finishes=self.early_finishes,
+                    max_rounds_run=2 if self.early_finishes else None,
                 )
                 self.log["event_counts"] = counts
                 print("[qa] event counts: %s" % dict(counts), flush=True)
@@ -1612,6 +1684,11 @@ def main():
         "(no torch, no port); --base-url is ignored. Checks that need the real models are skipped with a reason",
     )
     parser.add_argument("--work", help="--inprocess: folder for the test databases (default: a new temp folder)")
+    parser.add_argument(
+        "--early-finish", choices=("none", "all"), default="none",
+        help="'all': every block ends in round 2 with 'Finish with this list' (a change waiting is dropped); 'none' (default): "
+        "every block runs to its final list. Run both: the two entry channels of the README use one each",
+    )
     args = parser.parse_args()
 
     walk = Walkthrough(args)

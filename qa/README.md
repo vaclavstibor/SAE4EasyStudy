@@ -71,6 +71,7 @@ Useful options:
 | `--movies 5` | Movies picked in the elicitation (the page asks for at least 5). |
 | `--show-resolution-gate` | Keep the "minimum screen resolution" overlay in narrow shots. |
 | `--timeout 300` | Seconds for slow server steps (model load, first recommendations). |
+| `--early-finish all` | Every block ends in round 2 with "Finish with this list" (default `none`: every block runs to its final list). |
 
 ## Check the event log (full walk)
 
@@ -195,10 +196,19 @@ rounds, model latency) still needs the Mac run of section 3.
      In the text-only approach it then checks that the read-only sliders show exactly the values
      that act (`featureAdjustments`, the value labels, the knob positions) and that these are
      the parsed text values, all on the 0.05 grid; it types a second request
-     (`a bit more drama, no horror at all`) and checks that it replaced the first;
+     (`a bit more drama, no horror at all`) and checks that it replaced the first (the draft of the round; from
+     round 2 on the requests of the block add up, see below);
    - **Get Recommendations**;
    - the remaining iterations: selects one movie, approves, gets recommendations;
    - final iteration: approves, clicks the **Continue** button on the lock message.
+
+   Since 2026-12-01 round 1 shows the starting list (no selection step; the walk checks the heading, the open panel and
+   that a poster click selects nothing), and in T the requests of a block add up: the walk checks the chips (`more:
+   drama x2`), that applying again in the same round replaces the draft, that a chip's x is a change waiting, that a
+   reload restores chips, draft and bars, and that the line above the list names the active requests. With
+   `--early-finish all` every block ends in round 2 with **Finish with this list** (a change waiting is dropped, the
+   confirmation is in the page, no dialog); the default runs every block to its final list. Use both: the README's
+   two channel walks use one each.
 5. After-block questionnaire: checks the neutral label in the heading, that the goal typed before
    the block is shown again above item G1 and that E1, E2 and G1 are 7-point items. Likert items
    get the middle option, selects the first option (the attention check fails; that is expected).

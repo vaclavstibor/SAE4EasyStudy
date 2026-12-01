@@ -27,6 +27,8 @@ def check_export(
     c_requests=0,
     no_change_lists=None,
     text_clause_removals=None,
+    early_finishes=None,
+    max_rounds_run=None,
 ):
     """Return ``(counts_by_type, problems)`` for a one-participant export.
 
@@ -40,6 +42,10 @@ def check_export(
     ``example-mark`` per mark, one ``example-steering-applied`` per request). ``no_change_lists``: lists that followed
     a round without change (exactly that many ``recommendations-shown`` with ``no_steering`` true); then every list
     with ``replaced_share`` must agree with its ``list_without_step`` (R11) and be 0.0 after a round without change.
+    ``early_finishes``: blocks the walk finished early (2026-12-01): one ``block-finished-early`` each, in round 2 with
+    one list request behind it, a block summary with ``finished_early`` true and ``rounds_used`` 1, and every other
+    block's summary says false and the study's rounds. ``max_rounds_run``: the rounds the walk ran at most (the lists
+    owed by ``recommendations-shown`` then follow it).
     Always (2026-11-28): every block's summary (``approach-complete``: final_liked_count, final_liked_movie_ids) is the
     selection confirmed last in the block, the final list's included; the order stored at the start (``study-started``)
     is the order of ``approach-order-assigned`` and of the blocks run.
@@ -60,10 +66,11 @@ def check_export(
     expect("elicitation-completed", counts["elicitation-completed"] == 1)
     expect("approach-started", counts["approach-started"] == approaches, "got %d" % counts["approach-started"])
     expect("approach-complete", counts["approach-complete"] == approaches, "got %d" % counts["approach-complete"])
+    owed = approaches * (int(max_rounds_run) if max_rounds_run else iterations)
     expect(
         "recommendations-shown",
-        counts["recommendations-shown"] >= approaches * iterations,
-        "got %d, need >= %d" % (counts["recommendations-shown"], approaches * iterations),
+        counts["recommendations-shown"] >= owed,
+        "got %d, need >= %d" % (counts["recommendations-shown"], owed),
     )
     if approach_questionnaires:
         expect("approach-questionnaire", counts["approach-questionnaire"] == approaches)
@@ -85,6 +92,19 @@ def check_export(
                    "seq %s" % e.get("seq"))
         if e["type"] == "feature-adjustment" and p.get("text_requests") is not None:
             expect("clauses that acted", isinstance(p["text_requests"].get("acted"), list), "seq %s" % e.get("seq"))
+    if early_finishes is not None:
+        expect("block-finished-early", counts["block-finished-early"] == early_finishes,
+               "got %d, the walk finished %d blocks early" % (counts["block-finished-early"], early_finishes))
+        for e in events:
+            p = e.get("payload") or {}
+            if e["type"] == "block-finished-early":
+                expect("early finish round", p.get("round") == 2 and p.get("rounds_used") == 1 and p.get("max_rounds") == iterations,
+                       "seq %s: %s" % (e.get("seq"), p))
+            if e["type"] == "approach-complete":
+                early = any(x["type"] == "block-finished-early" and x.get("approach_index") == e.get("approach_index")
+                            for x in events)
+                expect("approach-complete finished_early", p.get("finished_early") is early and p.get("rounds_used") == (
+                    1 if early else iterations), "block %s: %s" % (e.get("approach_index"), p))
     if forced_choices:
         finals = [e for e in events if e["type"] == "final-questionnaire"]
         payload = finals[0]["payload"] if finals else {}

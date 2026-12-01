@@ -21,9 +21,10 @@ from ...constants import (
 from ...modalities.registry import get_modality_strategy
 from ...plugin import bp
 from ...recommendation.semantic_registry import load_semantic_clusters
-from ...service import audit, text_requests
+from ...service import audit, block_finish, text_requests
 from ...service.audit import AuditContractError
 from ...service.engine import update_elsa_seed_with_likes
+from ...service.participation import get_effective_models
 from ...service.iteration_controller import apply_feature_adjustment_iteration
 from ...study_config import (
     get_active_model_config,
@@ -611,6 +612,63 @@ def approve_preferences():
             },
         )
     return jsonify({"status": "ok", "approved": True})
+
+
+@bp.route("/finish-block-early", methods=["POST"])
+def finish_block_early():
+    """"Finish with this list" (2026-12-01): from round 2 on, with the selection on the list on screen confirmed, the
+    participant ends the block here. That list is the block's final list: its confirmed selection is the final selection,
+    no list is fetched, changes not yet sent are discarded (logged), and the page goes on as after the normal final list.
+    Refused (nothing changes, nothing is logged) in round 1, on the final list and before the selection is confirmed."""
+    try:
+        data = request.get_json(force=True) or {}
+        conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+        active_model = get_active_model_config(conf)
+        iteration = int(session.get("iteration", 1) or 1)
+        max_iterations = int(conf.get("num_iterations", 3))
+        why = block_finish.refusal(
+            iteration, max_iterations, bool(session.get("iteration_locked_final", False)),
+            bool(session.get("iteration_preferences_approved", False)), block_finish.finished_early())
+        if why:
+            return jsonify({"status": "error", "message": why}), 400
+        # a draft request of this round (text bridge) is one of the changes that are discarded
+        draft = text_requests.draft_state() if active_model.get("text_evidence") == TEXT_BRIDGE_KIND else {"clauses": []}
+        discarded = text_requests.logged(draft["clauses"])
+        pending_count = max(0, int(data.get("pending_count") or 0))
+        pending_changes = bool(data.get("pending_changes")) or pending_count > 0 or bool(discarded)
+        participation_id = session.get("participation_id")
+        if participation_id:
+            from ...persistence.models import SaeRecommendationSet
+
+            current_phase = int(session.get("current_phase", 0) or 0)
+            rec_set = (SaeRecommendationSet.query.filter_by(participation_id=participation_id, approach_index=current_phase)
+                       .order_by(SaeRecommendationSet.iteration.desc(), SaeRecommendationSet.id.desc()).first())
+            for ai in get_audit_approach_indices(conf, current_phase):
+                audit.record_block_finished_early(
+                    participation_id=participation_id,
+                    approach_index=int(ai),
+                    iteration=iteration,
+                    active_model=active_model,
+                    round_number=iteration,
+                    rounds_used=iteration - 1,
+                    max_rounds=max_iterations,
+                    pending_changes=pending_changes,
+                    pending_count=pending_count,
+                    discarded_text=discarded,
+                    recommendation_set_id=rec_set.id if rec_set is not None else None,
+                )
+        if discarded:
+            text_requests.save(draft_state={"text": "", "clauses": []})
+        block_finish.mark(iteration, pending_changes)
+        session["iteration_locked_final"] = True  # as after the final list: nothing but the way on
+        models = get_effective_models(conf)
+        sequential = conf.get("comparison_mode", "side_by_side") == "sequential" and len(models) >= 2
+        current_phase = int(session.get("current_phase", 0) or 0)
+        return jsonify({"status": "ok", "finished": True, "round": iteration, "rounds_used": iteration - 1,
+                        "pending_changes": pending_changes, "is_sequential": bool(sequential),
+                        "is_final_of_study": (current_phase + 1 >= len(models)) if sequential else True})
+    except Exception as exc:
+        return _audit_error_response("finish-block-early", exc)
 
 
 @bp.route("/log-movie-feedback", methods=["POST"])

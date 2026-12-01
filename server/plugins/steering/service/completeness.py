@@ -27,7 +27,7 @@ from ..study_config import normalize_study_config
 from . import event_types  # noqa: F401  (registers the event schemas)
 
 LOG = logging.getLogger(__name__)
-RULES_VERSION = 2  # 2: condition C logs its applied step on every request (example-steering-applied)
+RULES_VERSION = 3  # 2: condition C logs its applied step on every request (example-steering-applied); 3: a block finished early owes its lists up to rounds_used
 DEFAULT_ITERATIONS = 3
 
 
@@ -39,7 +39,7 @@ def _phase_questionnaire(conf: dict, phase: int) -> Optional[str]:
 
 def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict[str, object]:
     """Pure rule check. ``events``: dicts with type, approach_index, iteration, seq (``approach-started`` rows also
-    carry the block's ``steering_mode``)."""
+    carry the block's ``steering_mode``, ``block-finished-early`` rows its ``rounds_used``)."""
     conf = normalize_study_config(conf)
     models = conf.get("models") or []
     n_models = max(len(models), 1)
@@ -58,6 +58,9 @@ def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict
     # the block's interface, as the participant met it (the config order is not the participant's order)
     mode_of = {e.get("approach_index"): e.get("steering_mode") for e in events if e["type"] == "approach-started"}
 
+    # a block the participant finished early (2026-12-01) owes the lists of the requests it made (rounds_used), not all
+    owed = {e.get("approach_index"): max(1, int(e.get("rounds_used") or 1)) for e in events if e["type"] == "block-finished-early"}
+
     missing: List[str] = []
     if not have("study-started"):
         missing.append("study-started")
@@ -69,7 +72,7 @@ def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict
         for ai in audited(phase):
             if not have("approach-started", approach_index=ai):
                 missing.append("approach %d: approach-started" % ai)
-            for k in range(1, iterations + 1):
+            for k in range(1, min(iterations, owed.get(ai, iterations)) + 1):
                 if not have("recommendations-shown", approach_index=ai, iteration=k):
                     missing.append("approach %d iteration %d: recommendations-shown" % (ai, k))
                 # condition C: every request logs the step it applied (also with no marks), so a lost write shows
@@ -108,9 +111,17 @@ def _load_events(participation_id: int) -> List[dict]:
         .filter(StudyEvent.participation_id == participation_id, StudyEvent.type == "approach-started")
         .all()
     }
+    rounds = {
+        seq: (payload or {}).get("rounds_used")
+        for seq, payload in db.session.query(StudyEvent.seq, StudyEvent.payload)
+        .filter(StudyEvent.participation_id == participation_id, StudyEvent.type == "block-finished-early")
+        .all()
+    }
     for e in events:
         if e["type"] == "approach-started":
             e["steering_mode"] = modes.get(e["seq"])
+        elif e["type"] == "block-finished-early":
+            e["rounds_used"] = rounds.get(e["seq"])
     return events
 
 

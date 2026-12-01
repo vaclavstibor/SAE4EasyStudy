@@ -30,7 +30,7 @@ SECONDS = {
     "goal": 45,               # write the goal of a block (<= 200 characters)
     "steering-page": 30,      # read the block's instructions once
     "list": 45,               # look at a list of 20 posters and select (each list of a block)
-    "approve": 3,             # "I'm done with the selection" (each list)
+    "approve": 3,             # "I'm done with the selection" (each list but the starting list; none in round 1)
     "slider-step": 40,        # S: find and move sliders in a round (search included)
     "text-request": 45,       # T: write a request and read its bars
     "mark": 8,                # C: decide on and click one "more / less like this"
@@ -87,6 +87,7 @@ def estimate(sim_dir: Path) -> dict:
     parts = {k: statistics.median(x[k] for x in per) for k in per[0]}
     return {"config": g.get("config"), "blocks": n_blocks, "completers": len(done), "median_s": median,
             "min_s": totals[0], "max_s": totals[-1], "parts_s": parts, "steps_example": done[0],
+            "early_finishes": sum(len(s.get("early") or {}) for s in done),
             "stated": conf.get("time_estimate")}
 
 
@@ -105,6 +106,8 @@ def main(argv=None):
         print("  session (median): %.1f min; band x%.2f-x%.2f: %.0f-%.0f min; range over completers %.1f-%.1f min"
               % (m, BANDS[0], BANDS[1], m * BANDS[0], m * BANDS[1], e["min_s"] / 60, e["max_s"] / 60))
         print("  one completer's step counts: %s" % json.dumps(e["steps_example"], sort_keys=True))
+        print("  early finishes (2026-12-01): %d blocks of %d completers finished early; round 1 has no confirmation, so "
+              "'approve' counts one per list from round 2 on" % (e["early_finishes"], e["completers"]))
     return 0
 
 

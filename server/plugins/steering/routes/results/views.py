@@ -561,6 +561,8 @@ def _csv_response(study_run_ids: list[int], participation_ids: list[int]) -> dic
             "iterations_used",
             "final_liked_count",
             "total_slider_changes",
+            "finished_early",
+            "rounds_used",
         ],
         [
             [
@@ -582,6 +584,8 @@ def _csv_response(study_run_ids: list[int], participation_ids: list[int]) -> dic
                 r.iterations_used,
                 r.final_liked_count,
                 r.total_slider_changes,
+                (r.summary or {}).get("finished_early"),
+                (r.summary or {}).get("rounds_used"),
             ]
             for r in SaeApproachRun.query.filter(
                 SaeApproachRun.study_run_id.in_(study_run_ids)

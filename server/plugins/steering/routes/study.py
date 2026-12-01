@@ -15,7 +15,7 @@ from server.platform.shared.common import (
 from ..constants import PLUGIN_NAME
 from ..paths import ensure_questionnaire_cached
 from ..plugin import bp, get_lang, languages
-from ..service import assignment, audit, channel, goals, ranking, recall
+from ..service import assignment, audit, block_finish, channel, goals, ranking, recall
 from ..service.participation import (
     ensure_participation_for_guid,
     get_approach_labels,
@@ -529,6 +529,7 @@ def next_phase():
             summary={
                 "approach_name": approach_name,
                 "iterations_used": session.get("iteration", 1),
+                **block_finish.summary_fields(session.get("iteration", 1)),  # finished_early, rounds_used
                 "final_liked_count": len(current_liked or []),
                 "final_liked_movie_ids": current_liked or [],
                 "total_slider_changes": int(approach_run.total_slider_changes or 0),

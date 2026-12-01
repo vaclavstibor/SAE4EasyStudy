@@ -111,7 +111,9 @@ def check_block_summaries_and_order(people, files, id_map, model_ids, iterations
                 n_blocks += 1
                 n_final_only += p.get("select") == "final-only"
                 confirmed = last.get(e["approach_index"], [])
-                want_n = 1 if p.get("select") == "final-only" else iterations  # round 1 has no selection step
+                # round 1 has no selection step; a block finished early at round k confirmed rounds 2 .. k
+                early = (r.get("steps", {}).get("early") or {}).get(str(e["approach_index"]))
+                want_n = 1 if p.get("select") == "final-only" else (early["round"] - 1 if early else iterations)
                 if (pay.get("final_liked_count") != len(confirmed) or sorted(pay.get("final_liked_movie_ids") or [])
                         != confirmed or pay.get("final_liked_count") != want_n):
                     bad_sel.append("%s block %s: %s vs confirmed %d, planned %d" % (
@@ -168,6 +170,51 @@ def check_threeway_analysis(g, people, files, started, load):
           not diff and len(rows3) == len(finishers), "n = %d; differences %s" % (len(rows3), dict(list(diff.items())[:4])))
     print("INFO  valid participants in the primary population: %d (the time rule excludes simulated participants: "
           "they finish in seconds)" % counts["valid"])
+
+
+def check_early_finish(people, id_map, events, iterations):
+    """5k a block finished early (2026-12-01): one block-finished-early per planned early finish, at the planned round, with
+    round - 1 list requests behind it and no list after it; its approach-complete says finished_early and rounds_used,
+    and every other finished block says False and num_iterations; the changes that were waiting are logged."""
+    from collections import defaultdict
+
+    by_pid = {r["prolific_pid"]: r["participant_code"] for r in id_map if r["prolific_pid"]}
+    by_direct = {r["direct_code"]: r["participant_code"] for r in id_map if r["direct_code"]}
+    planned = {}
+    for p in people:
+        r = p.get("result") or {}
+        code = by_pid.get(p["pid"]) if p["channel"] == "prolific" else by_direct.get(r.get("participant_code"))
+        for pos, info in ((r.get("steps") or {}).get("early") or {}).items():
+            planned[(code, int(pos))] = info
+    per = defaultdict(list)
+    for e in events:
+        if e["type"] in ("block-finished-early", "feature-adjustment", "recommendations-shown", "approach-complete",
+                         "preferences-approved"):
+            per[(e["participant_code"], int(e["approach_index"]))].append(e)
+    finished = early_seen = bad = 0
+    for key, evs in per.items():
+        evs.sort(key=lambda x: int(x["seq"]))
+        types = [e["type"] for e in evs]
+        done = [json.loads(e["payload"]) for e in evs if e["type"] == "approach-complete"]
+        if not done:
+            continue
+        finished += 1
+        fin = [json.loads(e["payload"]) for e in evs if e["type"] == "block-finished-early"]
+        want = planned.get(key)
+        if want is None:
+            ok = not fin and done[0].get("finished_early") is False and done[0].get("rounds_used") == iterations
+        else:
+            early_seen += 1
+            after = types[types.index("block-finished-early") + 1:] if fin else ["?"]
+            ok = (len(fin) == 1 and fin[0]["round"] == want["round"] and fin[0]["rounds_used"] == want["round"] - 1
+                  and fin[0]["pending_changes"] is want["pending"] and types.count("feature-adjustment") == want["round"] - 1
+                  and "recommendations-shown" not in after and "preferences-approved" not in after
+                  and done[0].get("finished_early") is True and done[0].get("rounds_used") == want["round"] - 1)
+        bad += not ok
+    check("5k blocks finished early: the event, the round, the requests behind it, no list after it, the block summary "
+          "(finished_early, rounds_used); every other block ran its %d rounds" % iterations,
+          early_seen > 0 and bad == 0 and early_seen == len(planned),
+          "%d finished blocks, %d finished early (planned %d), %d wrong" % (finished, early_seen, len(planned), bad))
 
 
 def check_starting_list(events):
@@ -342,6 +389,7 @@ def main(argv=None):
         "goal-text": acts["goal"],
         "recommendations-shown": acts["steering-page"] + acts["adjust"],
         "preferences-approved": acts["approve"],
+        "block-finished-early": acts["early-finish"],
         "feature-adjustment": acts["adjust"],
         "text-steering-parsed": acts["text-requests"],
         "approach-complete": acts["next-phase"],
@@ -397,6 +445,7 @@ def main(argv=None):
           "%d lists carry it, %d requests; inconsistent %s" % (n_r11, acts["adjust"], r11_bad[:5]))
     check_slider_pool(g, files, events, adjust)
     check_starting_list(events)
+    check_early_finish(people, id_map, events, int(g.get("num_iterations") or 3))
     if "t" in model_ids:
         check_text_requests_add_up(events)
     if "c" in model_ids:

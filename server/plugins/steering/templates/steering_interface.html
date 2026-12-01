@@ -10,7 +10,8 @@
 </head>
 <body class="steer-page">
     <div class="toast-container" id="toast-container"></div>
-    {% set final_list = iteration > max_iterations %}
+    {# a block the participant finished early shows its last list as the final list (the same page as after the last round) #}
+    {% set final_list = iteration > max_iterations or (finished_early is defined and finished_early) %}
     {# round 1: the starting list comes from the picked movies only, before any steering, so there is no selection step:
        the panel is open from the start and the posters are not selectable (the author, 2026-12-01) #}
     {% set starting_list = iteration == 1 and not final_list %}
@@ -260,8 +261,17 @@
                 </div>
                 {% endif %}
 
-                <div class="action-buttons">
+                <div class="action-buttons" id="action-buttons">
                     <button class="btn primary big" id="apply-btn">Get Recommendations</button>
+                    {# from round 2 on, once the selection is confirmed: the list on screen can be the final list #}
+                    <button type="button" class="btn big" id="finish-early-btn" hidden>Finish with this list</button>
+                </div>
+                <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-text" hidden>
+                    <p id="finish-confirm-text">Finish this part with this list? It becomes your final list and you get no new recommendations. Changes you have not sent are dropped.</p>
+                    <div class="finish-confirm-buttons">
+                        <button type="button" class="btn primary" id="finish-yes-btn">Yes, finish</button>
+                        <button type="button" class="btn" id="finish-no-btn">Keep going</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -351,7 +361,8 @@
             resetSteering: '{{ url_for("sae_steering.reset_steering") }}',
             clearTextSteering: '{{ url_for("sae_steering.clear_text_steering") }}',
             removeTextClause: '{{ url_for("sae_steering.remove_text_clause") }}',
-            exampleMark: '{{ url_for("sae_steering.example_mark") }}'
+            exampleMark: '{{ url_for("sae_steering.example_mark") }}',
+            finishBlockEarly: '{{ url_for("sae_steering.finish_block_early") }}'
         };
         const TEXT_STEERING_MAX_CHARS = {{ text_steering_max_chars|default(200) }};
         const TEXT_STEERING_COMPOSITION_MODE = '{{ text_steering_composition_mode|default("replace") }}';
@@ -629,7 +640,74 @@
             box.style.display = '';
         }
 
+        // "Finish with this list": offered from round 2 on, once the selection on the list on screen is confirmed, never on
+        // the starting list or the final list. Display only: the server refuses the request in the other states too.
+        function refreshFinishOffer() {
+            const btn = document.getElementById('finish-early-btn');
+            if (!btn) return;
+            const offer = !startingList && preferencesApproved && !isStudyLocked && !isFinalIterationPending
+                && currentIteration >= 2 && currentIteration <= CONFIG.maxIterations;
+            btn.hidden = !offer;
+            document.getElementById('action-buttons')?.classList.toggle('has-finish', offer);
+            if (!offer) hideFinishConfirm();
+        }
+        function showFinishConfirm() {
+            document.getElementById('action-buttons').hidden = true;
+            document.getElementById('finish-confirm').hidden = false;
+            document.getElementById('finish-no-btn')?.focus();
+        }
+        function hideFinishConfirm() {
+            const box = document.getElementById('finish-confirm');
+            if (!box || box.hidden) return;
+            box.hidden = true;
+            document.getElementById('action-buttons').hidden = false;
+        }
+        // The page's own confirmation (no dialog): the list on screen becomes the block's final list. Its confirmed
+        // selection counts as the final selection, nothing is fetched, changes not yet sent are dropped (and logged).
+        async function finishBlockEarly() {
+            if (!refreshResolutionGate(true)) return false;
+            const waiting = pendingChangeCount();
+            const response = await fetch(ROUTES.finishBlockEarly, {
+                method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS,
+                body: JSON.stringify({ pending_changes: waiting > 0, pending_count: waiting })
+            });
+            let data = {};
+            try { data = await response.json(); } catch (error) { /* shown below */ }
+            if (!response.ok || data.status !== 'ok') {
+                showToast(data.message || 'Could not finish this part. Please try again.');
+                hideFinishConfirm();
+                return false;
+            }
+            // what was waiting is dropped: marks, the text box, slider values back to what was sent
+            Object.keys(exampleMarks).forEach(movieId => { delete exampleMarks[movieId]; syncMarkUI(movieId); });
+            const box = document.getElementById('text-input');
+            if (box) box.value = '';
+            Object.keys(featureAdjustments).forEach(fid => {
+                featureAdjustments[fid] = sentAdjustments[fid] || 0;
+                syncSlider(fid, featureAdjustments[fid]);
+            });
+            controlHistory.length = 0;
+            refreshUndoButton();
+            isStudyLocked = true;
+            isFinalIterationPending = false;
+            preferencesApproved = true;
+            const phaseDiv = document.getElementById('phase-complete-content');
+            const studyDiv = document.getElementById('study-complete-content');
+            if (phaseDiv && studyDiv) {
+                phaseDiv.style.display = data.is_final_of_study ? 'none' : 'block';
+                studyDiv.style.display = data.is_final_of_study ? 'block' : 'none';
+            }
+            const badge = document.getElementById('iteration-badge');
+            if (badge) badge.textContent = 'Final list';
+            renderRoundMarks(CONFIG.maxIterations + 1, CONFIG.maxIterations);
+            document.getElementById('apply-btn').style.display = 'none';
+            hideFinishConfirm();
+            updateApprovalUI();
+            return true;
+        }
+
         function updateApprovalUI() {
+            refreshFinishOffer();
             const approvalCard = document.getElementById('approval-card');
             const approvalBtn = document.getElementById('approve-preferences-btn');
             const applyBtn = document.getElementById('apply-btn');
@@ -1654,6 +1732,10 @@
 
         document.getElementById('apply-btn').addEventListener('click', () => runBusy(fetchAndRender));
         document.getElementById('approve-preferences-btn')?.addEventListener('click', approvePreferences);
+        document.getElementById('finish-early-btn')?.addEventListener('click', showFinishConfirm);
+        document.getElementById('finish-no-btn')?.addEventListener('click', hideFinishConfirm);
+        document.getElementById('finish-yes-btn')?.addEventListener('click', () => runBusy(finishBlockEarly));
+        document.getElementById('finish-confirm')?.addEventListener('keydown', event => { if (event.key === 'Escape') hideFinishConfirm(); });
         document.getElementById('parse-text-btn')?.addEventListener('click', () => runBusy(() => applyTextSteering({ trigger: 'button' })));
         document.getElementById('reset-all-btn')?.addEventListener('click', () => runBusy(resetAllControls));
         document.getElementById('undo-btn')?.addEventListener('click', () => runBusy(undoLastChange));

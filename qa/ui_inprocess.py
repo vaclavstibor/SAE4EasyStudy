@@ -111,6 +111,29 @@ METRICS_JS = r"""() => {
           boxes};
 }"""
 
+FOOTER_JS = r"""() => {
+  const apply = document.getElementById('apply-btn'), fin = document.getElementById('finish-early-btn');
+  const footer = document.getElementById('control-footer'), box = document.getElementById('finish-confirm');
+  const r = e => { const b = e.getBoundingClientRect(); return {l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right),
+                                                                b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height)}; };
+  const out = {};
+  const fr = r(footer), single = e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().height <= 48;
+  if (!fin.hidden && apply && !apply.hidden && apply.offsetParent) {
+    const a = r(apply), f = r(fin);
+    out.apply = a; out.finish = f;
+    out.ok = Math.abs(a.t - f.t) <= 2 && a.r <= f.l + 1 && f.r <= fr.r + 1 && a.l >= fr.l - 1 && single(apply) && single(fin)
+             && footer.scrollWidth <= footer.clientWidth + 1 && a.b <= innerHeight && f.b <= innerHeight
+             && document.documentElement.scrollWidth <= innerWidth;
+  } else out.ok = false;
+  if (box && !box.hidden) {
+    const y = document.getElementById('finish-yes-btn'), n = document.getElementById('finish-no-btn');
+    const yr = r(y), nr = r(n), br = r(box);
+    out.confirm = {yes: yr, no: nr, box: br, text: document.getElementById('finish-confirm-text').innerText.length};
+    out.confirm_ok = yr.b <= innerHeight && nr.b <= innerHeight && yr.r <= fr.r + 1 && nr.r <= fr.r + 1 && br.t >= 0
+                     && single(y) && single(n) && footer.scrollWidth <= footer.clientWidth + 1;
+  }
+  return out; }"""
+
 TAB_ORDER_JS = r"""() => { const e = document.activeElement; if (!e) return null;
   const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
   return {tag: e.tagName.toLowerCase(), id: e.id || null, cls: (e.className || '').toString().slice(0, 60),
@@ -905,6 +928,11 @@ def block(w: Walk, pos: int):
                                                                  "iteration", "is_final_iteration")}
     w.settle()
     w.shoot("%s_it2_after_first_change" % tag, widths=STEER + (NARROW,) + WINDOWS)
+    if c == "T":  # the requests of the block are now the active clauses (chips) and their bars stay
+        m = page.evaluate("""() => ({chips: Array.from(document.querySelectorAll('#text-requests-list .text-request-chip')).map(x => x.textContent.replace(/\u00d7/g, '').trim()),
+            bars: document.querySelectorAll('#detected-tags-container .text-bridge-row').length})""")
+        record("T after the first list: the request's two clauses are chips and their bars stay", tag + "_it2",
+               len(m["chips"]) == 2 and m["bars"] > 0, str(m))
     if page.locator("#activity-history-panel").count():
         page.click("#activity-history-panel .activity-header")
         page.wait_for_timeout(300)
@@ -929,7 +957,30 @@ def block(w: Walk, pos: int):
     w.shoot("%s_it2_two_selected" % tag, widths=(1440,))
     approve(page)
     w.shoot("%s_it2_approved" % tag, widths=STEER + WINDOWS)
+    if c == "T":  # the active clauses as chips (top of the panel), then their bars: the panel is open after the confirmation
+        w.shoot("%s_it2_chips_and_bars" % tag, widths=((1440, 900), (1280, 600)))
+        w.shoot("%s_it2_bars_in_view" % tag, widths=((1280, 600),), prep=T_IN_VIEW)
     w.tab_order(c + "_unlocked")
+    # "Finish with this list" (2026-12-01): next to Get Recommendations from round 2 on, once the selection is confirmed;
+    # one in-page confirmation; at 1440x900 and 1280x600 the footer must not wrap or overflow with the extra button
+    for size in ((1440, 900), (1280, 600)):
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+        page.wait_for_timeout(150)
+        m = page.evaluate(FOOTER_JS)
+        record("round 2: 'Finish with this list' beside Get Recommendations; the footer does not wrap or overflow",
+               "%s_it2_%dx%d" % (tag, size[0], size[1]), m["ok"], str(m))
+        page.click("#finish-early-btn")
+        page.wait_for_selector("#finish-confirm:not([hidden])")
+        m = page.evaluate(FOOTER_JS)
+        record("round 2: the in-page confirmation fits the panel, both buttons in the window",
+               "%s_it2_confirm_%dx%d" % (tag, size[0], size[1]), m["confirm_ok"], str(m))
+        page.click("#finish-no-btn")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    w.shoot("%s_it2_finish_offered" % tag, widths=WINDOWS)
+    page.click("#finish-early-btn")
+    page.wait_for_selector("#finish-confirm:not([hidden])")
+    w.shoot("%s_it2_finish_confirm" % tag, widths=((1440, 900), (1280, 600)), viewport_only=True)
+    page.click("#finish-no-btn")
     if c == "T":
         page.fill("#text-input", TEXT_NOTHING)
         with page.expect_response(lambda r: "/parse-text-steering" in r.url):

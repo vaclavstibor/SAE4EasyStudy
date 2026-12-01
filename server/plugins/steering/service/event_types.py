@@ -54,6 +54,10 @@ register(
     [
         F("approach_name", "str", required=False),
         F("iterations_used", "int", required=False),
+        F("finished_early", "bool", required=False,
+          doc="True when the participant finished the block before its last round (block-finished-early). Added 2026-12-01."),
+        F("rounds_used", "int", required=False,
+          doc="List requests sent in the block (iterations_used - 1; num_iterations when the block ran to its final list)."),
         F("final_liked_count", "int", required=False,
           doc="Movies selected in the block as confirmed at its last confirmation, the final list's included (the "
           "set of the block's last preferences-approved; before 2026-11-28 the final list's selections were missing)."),
@@ -282,6 +286,24 @@ register(
           "draft_committed the draft clauses merged in by this request."),
     ],
     description="A steering step was applied (sliders, toggles, text, examples).",
+    group="steering",
+)
+register(
+    "block-finished-early",
+    [
+        F("round", "int", doc="The round (list number) on screen when the participant finished: 2 .. num_iterations."),
+        F("rounds_used", "int", doc="List requests sent in the block (round - 1)."),
+        F("max_rounds", "int", required=False, doc="num_iterations of the study (the block's planned list requests)."),
+        F("pending_changes", "bool", doc="True when changes not yet sent with Get Recommendations were waiting and "
+          "were discarded (slider values, text typed or applied this round, chip removals, marks)."),
+        F("pending_count", "int", required=False, doc="How many changes the footer counted as waiting."),
+        F("discarded_text_clauses", "list", required=False, free_text_keys=("phrase", "query"),
+          doc="Text bridge: this round's draft clauses that were discarded."),
+        F("recommendation_set_id", "int", required=False,
+          doc="The list on screen (the block's final list): its recommendation set."),
+    ],
+    description="The participant finished a block early, with the list on screen as its final list (its already "
+    "confirmed selection is the final selection; no new list is fetched). Added 2026-12-01.",
     group="steering",
 )
 register(

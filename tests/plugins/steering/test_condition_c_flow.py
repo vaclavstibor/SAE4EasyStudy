@@ -164,4 +164,4 @@ def test_completeness_expects_the_applied_step_of_every_c_request():
     add("study-complete")
     verdict = completeness.evaluate(conf, events)
     assert verdict["missing"] == ["approach 2 iteration 2: example-steering-applied"]
-    assert completeness.RULES_VERSION == 2
+    assert completeness.RULES_VERSION == 3  # 3: a block finished early owes its lists up to rounds_used

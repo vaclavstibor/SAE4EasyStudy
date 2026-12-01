@@ -451,6 +451,16 @@ html:has(.sticky-foot) { scroll-padding-bottom: 96px; }
 .control-state:empty { display: none; }
 .control-bar { display: flex; gap: 6px; margin: 8px 0 10px -8px; }
 .action-buttons { display: block; }
+/* from round 2 on, once the selection is confirmed: Get Recommendations and "Finish with this list" side by side */
+.action-buttons.has-finish { display: flex; gap: 8px; }
+.action-buttons.has-finish .btn { flex: 1 1 0; width: auto; min-width: 0; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+.action-buttons.has-finish #apply-btn { flex-grow: 1.25; font-size: 14px; }
+.action-buttons.has-finish #finish-early-btn { font-size: 14px; }
+.action-buttons[hidden], .finish-confirm[hidden], #finish-early-btn[hidden] { display: none; }
+/* the page's own confirmation (no dialog) takes the place of the buttons */
+.finish-confirm p { margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: var(--ink); }
+.finish-confirm-buttons { display: flex; gap: 8px; }
+.finish-confirm-buttons .btn { flex: 1 1 0; height: 40px; }
 /* before step 1 is confirmed the panel is readable and does nothing; Get Recommendations is not a second primary */
 .steering-lock-overlay { display: none; }
 .steering-panel.locked .steering-lock-overlay { display: block; position: absolute; inset: 0; z-index: 3; background: transparent; }

@@ -40,7 +40,7 @@ from ..study_config import (
     selections_feed_recommendations,
     slider_pool_of,
 )
-from . import audit, example_marks, steering_state, text_requests
+from . import audit, block_finish, example_marks, steering_state, text_requests
 from .engine import update_elsa_seed_with_likes
 from .participation import get_effective_models
 
@@ -240,6 +240,9 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     )
     reranking_strategy, reranking_params = get_reranking_settings(conf, active_model_cfg)
 
+    if block_finish.finished_early():  # the participant ended this block with the list on screen
+        return {"status": "error", "message": block_finish.ALREADY_FINAL, "recommendations": [],
+                "recommendations_a": [], "recommendations_b": []}
     # Round 1 shows the starting list (built from the picked movies, before any steering): there is no selection step,
     # so the first list request needs no confirmation; from round 2 on every request still does.
     if not preferences_approved and int(session.get("iteration", 1) or 1) >= 2:

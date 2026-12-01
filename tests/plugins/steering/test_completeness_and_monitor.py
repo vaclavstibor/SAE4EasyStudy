@@ -55,6 +55,45 @@ def _full_events(conf=CONF):
     return ev
 
 
+def _events_with_lists(conf, lists, early=None):
+    """A complete two-block participation whose block ``ai`` shows the lists of iterations 1..lists[ai]; ``early``:
+    {block: rounds_used} for blocks finished early."""
+    ev = []
+
+    def add(t, **kw):
+        ev.append(dict(type=t, approach_index=kw.get("approach_index"), iteration=kw.get("iteration"), **(
+            {"rounds_used": kw["rounds_used"]} if "rounds_used" in kw else {})))
+
+    add("study-started")
+    add("approach-order-assigned")
+    add("elicitation-completed")
+    for ai in (0, 1):
+        add("approach-started", approach_index=ai)
+        for k in range(1, lists[ai] + 1):
+            add("recommendations-shown", approach_index=ai, iteration=k)
+        if early and ai in early:
+            add("block-finished-early", approach_index=ai, iteration=early[ai] + 1, rounds_used=early[ai])
+        add("approach-complete", approach_index=ai)
+        add("approach-questionnaire", approach_index=ai)
+    add("final-questionnaire")
+    add("study-complete")
+    for i, e in enumerate(ev, start=1):
+        e["seq"] = i
+    return ev
+
+
+def test_a_block_finished_early_owes_only_the_lists_of_its_requests():
+    """2026-12-01: finishing at round 2 means one list request (iteration 1); the block's later lists are not missing."""
+    conf = dict(CONF, num_iterations=3)
+    assert completeness.evaluate(conf, _events_with_lists(conf, (3, 3)))["complete"]
+    short = completeness.evaluate(conf, _events_with_lists(conf, (1, 3)))
+    assert short["missing"] == ["approach 0 iteration 2: recommendations-shown", "approach 0 iteration 3: recommendations-shown"]
+    assert completeness.evaluate(conf, _events_with_lists(conf, (1, 3), early={0: 1}))["complete"]
+    # a lost list is still missing: finished at round 3 (two requests) but only iteration 1 was logged
+    lost = completeness.evaluate(conf, _events_with_lists(conf, (1, 3), early={0: 2}))
+    assert lost["missing"] == ["approach 0 iteration 2: recommendations-shown"]
+
+
 def test_evaluate_complete_participation():
     v = completeness.evaluate(CONF, _full_events())
     assert v["complete"] and v["missing"] == []
