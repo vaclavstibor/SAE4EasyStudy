@@ -42,7 +42,7 @@
             <div class="list-head approval-card{% if preferences_approved %} approved{% endif %}{% if not preferences_approved and not final_list %} has-sub{% endif %}{% if starting_list %} is-starting{% endif %}" id="approval-card">
                 <div class="list-head-text">
                     <h2 class="approval-title" id="approval-title">{% if final_list %}<span class="step">Final list:</span>select movies you would consider watching in the near future{% elif starting_list %}<span class="step">Starting list:</span>this is where you begin{% else %}<span class="step">Step 1</span>Select movies you would consider watching in the near future{% endif %}</h2>
-                    <div class="approval-copy" id="approval-copy"{% if (preferences_approved and not starting_list) or final_list %} style="display:none"{% endif %}>{% if starting_list %}These movies are based only on the movies you picked. Steer them with the panel on the right, then click Get Recommendations.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button on the right.{% endif %}</div>
+                    <div class="approval-copy" id="approval-copy"{% if (preferences_approved and not starting_list) or final_list %} style="display:none"{% endif %}>{% if starting_list %}These movies are based only on the movies you picked. Steer them with the controls below the list, then click Get Recommendations.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button on the right.{% endif %}</div>
                     {# what the list on screen follows (display only, filled from the page's own state after each new list) #}
                     <div class="list-basis" id="list-basis" style="display:none">
                         <div class="list-basis-body" id="list-basis-body"></div>
@@ -1119,7 +1119,7 @@
             const button = (dir, cls, text) => `<button type="button" class="mark-btn ${cls}${mark === dir ? ' active' : ''}"
                 aria-pressed="${mark === dir}" ${locked ? 'disabled' : ''}
                 onclick="event.stopPropagation(); markFromButton(this, ${dir})"
-                onkeydown="event.stopPropagation()">${text}</button>`;
+                onkeydown="event.stopPropagation()" aria-label="${text}"><span class="mark-full" aria-hidden="true">${text}</span><span class="mark-short" aria-hidden="true">${text.split(' ')[0]}</span></button>`;
             return `<div class="rec-mark-bar" role="group" aria-label="Steer with this movie">
                 ${button(1, 'mark-more', 'More like this')}${button(-1, 'mark-less', 'Less like this')}</div>`;
         }
@@ -1880,6 +1880,54 @@
             const n = container.querySelectorAll('.rec-card').length;
             if (!n || !container.clientWidth) return;
             container.style.setProperty('--cols', String(gridColumns(n, container.clientWidth)));
+            fitLayout();
+        }
+        // "fit" layout (study.css section 12, from 1100 px wide): the list on top, the control as a dock at the bottom.
+        // The dock gets the height its content needs (at least), as much as the free height allows (at most 260 px);
+        // the cards take what is left: the 20 cards fit without a page scroll. Below a poster width of 84 px the
+        // cards stop shrinking and the page scrolls (the dock stays at the bottom). Display only.
+        const FIT = { posterFloor: 84, dockMax: 260, gap: 8, chrome: 4 };
+        function fitLayout() {
+            const wide = window.matchMedia('(min-width: 1100px)').matches;
+            const column = document.querySelector('.control-column');
+            const box = Array.from(document.querySelectorAll('.recommendations-scroll')).find(b => b.offsetParent !== null && b.querySelector('.rec-card'));
+            if (!column) return;
+            if (!wide) { column.style.removeProperty('height'); if (box) box.style.removeProperty('--card-w'); return; }
+            column.classList.add('fit-measure');
+            column.style.height = 'auto';                       // its natural height = the least the control needs
+            const dockMin = column.offsetHeight;
+            column.classList.remove('fit-measure');
+            if (!box) return;
+            const cards = box.querySelectorAll('.rec-card');
+            const poster = cards[0].querySelector('.rec-poster');
+            const vh = window.innerHeight;
+            const header = document.querySelector('.page-header');
+            const head = document.getElementById('approval-card');
+            const cols = parseInt(getComputedStyle(box).getPropertyValue('--cols')) || 10;
+            const rows = Math.ceil(cards.length / cols);
+            const overhead = cards[0].offsetHeight - poster.offsetHeight;
+            const cardCap = (box.clientWidth - (cols - 1) * FIT.gap) / cols;
+            const cardPad = cards[0].offsetWidth - poster.offsetWidth;
+            const posterCap = cardCap - cardPad;
+            const free = vh - header.offsetHeight - (head ? head.offsetHeight : 0) - FIT.chrome;
+            const listAtCap = rows * (posterCap * 1.5 + overhead) + (rows - 1) * FIT.gap;
+            const dock = Math.max(dockMin, Math.min(FIT.dockMax, free - listAtCap));
+            const avail = free - dock;
+            let pw = (avail - (rows - 1) * FIT.gap - rows * overhead) / (rows * 1.5);
+            pw = Math.floor(Math.max(FIT.posterFloor, Math.min(posterCap, pw)));
+            column.style.height = dock + 'px';
+            box.style.setProperty('--card-w', (pw + cardPad) + 'px');
+            // rounding and margins the sums above miss: take a leftover page scroll off the posters, down to the floor
+            const over = document.documentElement.scrollHeight - window.innerHeight;
+            if (over > 0 && pw > FIT.posterFloor) {
+                pw = Math.max(FIT.posterFloor, pw - Math.ceil(over / (rows * 1.5)));
+                box.style.setProperty('--card-w', (pw + cardPad) + 'px');
+            }
+        }
+        window.addEventListener('resize', fitLayout);
+        if (typeof ResizeObserver === 'function') {
+            const headBox = document.getElementById('approval-card');
+            if (headBox) new ResizeObserver(() => fitLayout()).observe(headBox);
         }
         const gridObserver = typeof ResizeObserver === 'function'
             ? new ResizeObserver(entries => entries.forEach(e => layoutGrid(e.target))) : null;
