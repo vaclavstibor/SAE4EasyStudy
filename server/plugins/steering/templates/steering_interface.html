@@ -108,29 +108,34 @@
             <div class="lock-hint" id="lock-hint" role="status">Confirm your selection to steer the next list</div>
             <div class="control-head steering-header">
                 <h3><span class="step" id="step2-label"{% if starting_list %} hidden{% endif %}>Step 2</span>Steer your recommendations</h3>
+            {# one line, the rest behind "How it works" (the narrow column keeps the room for the control) #}
             {% if steering_mode == 'none' %}
-            <p class="steering-instructions">
-                This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.
-            </p>
+            <p class="steering-instructions">Movie selection only.</p>
+            <details class="how-it-works"><summary>How it works</summary>
+                <p>This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.</p>
+            </details>
             {% elif steering_mode == 'examples' %}
-            {# S, T and C: two plain sentences of about the same length; the footer says when a change acts #}
-            <p class="steering-instructions" id="steering-instructions-examples">
-                Mark movies with “More like this” or “Less like this”. The bars show what your marks change.
-            </p>
+            <p class="steering-instructions" id="steering-instructions-examples">Mark movies More or Less.</p>
+            <details class="how-it-works"><summary>How it works</summary>
+                <p>Mark movies with “More like this” or “Less like this”. The bars show what your marks change. They are not sliders and cannot be moved.</p>
+            </details>
             {% elif steering_mode == 'text' and text_bridge_mode %}
-            <p class="steering-instructions" id="steering-instructions-text">
-                Write what you want more or less of, then apply it. The bars show what your text changes.
-            </p>
+            <p class="steering-instructions" id="steering-instructions-text">Describe what you want.</p>
+            <details class="how-it-works"><summary>How it works</summary>
+                <p>Write what you want more or less of, then apply it. The bars show what your text changes. They are not sliders and cannot be moved.</p>
+            </details>
             {% elif steering_mode == 'text' %}
-            <p class="steering-instructions" id="steering-instructions-text">
-                Describe in the box below what you want more or less of in your next recommendations, then apply it.
+            <p class="steering-instructions" id="steering-instructions-text">Describe what you want.</p>
+            <details class="how-it-works"><summary>How it works</summary>
+                <p>Describe in the box below what you want more or less of in your next recommendations, then apply it.
                 The sliders show the values your text set. You cannot move them yourself: to change a value, rephrase
-                your request and apply it again. Then click Get Recommendations.
-            </p>
+                your request and apply it again. Then click Get Recommendations.</p>
+            </details>
             {% else %}
-            <p class="steering-instructions" id="steering-instructions-sliders">
-                Move a concept to the right for more of it, to the left for less. Double-click it to reset.
-            </p>
+            <p class="steering-instructions" id="steering-instructions-sliders">Right for more, left for less.</p>
+            <details class="how-it-works"><summary>How it works</summary>
+                <p>Move a concept to the right for more of it, to the left for less. Double-click it to reset.</p>
+            </details>
             {% endif %}
             </div>
             <div class="steering-lock-target" id="steering-lock-target">
@@ -1117,9 +1122,9 @@
             const mark = exampleMarks[movieId] || 0;
             const locked = steeringIsLocked() || isStudyLocked;
             const button = (dir, cls, text) => `<button type="button" class="mark-btn ${cls}${mark === dir ? ' active' : ''}"
-                aria-pressed="${mark === dir}" ${locked ? 'disabled' : ''}
+                aria-label="${text}" aria-pressed="${mark === dir}" ${locked ? 'disabled' : ''}
                 onclick="event.stopPropagation(); markFromButton(this, ${dir})"
-                onkeydown="event.stopPropagation()">${text}</button>`;
+                onkeydown="event.stopPropagation()">${text.replace(' like this', '<span class="mark-rest"> like this</span>')}</button>`;
             return `<div class="rec-mark-bar" role="group" aria-label="Steer with this movie">
                 ${button(1, 'mark-more', 'More like this')}${button(-1, 'mark-less', 'Less like this')}</div>`;
         }
@@ -1867,7 +1872,7 @@
 
         // Rows are always full: the largest column count that divides the number of movies and still gives each card
         // its minimum width (20 movies: 10 a row from a 1440 px window, else 5). Display only.
-        const MIN_CARD_PX = 88, CARD_GAP_PX = 8;
+        const MIN_CARD_PX = 88, CARD_GAP_PX = 8;   // 10 a row from about 1330 px of window with the 300 px control column
         function gridColumns(n, widthPx) {
             if (!n) return 5;
             for (let d = n; d >= 1; d--) {
@@ -1880,6 +1885,25 @@
             const n = container.querySelectorAll('.rec-card').length;
             if (!n || !container.clientWidth) return;
             container.style.setProperty('--cols', String(gridColumns(n, container.clientWidth)));
+            fitTitles(container);
+        }
+        // A title of more than two lines loses whole words at its end and gets an ellipsis (never cut inside a word);
+        // the full title stays in the card's title attribute and data-title. Display only.
+        function fitTitles(container) {
+            container.querySelectorAll('.rec-title').forEach(el => {
+                const full = el.dataset.full || (el.dataset.full = el.textContent);
+                el.textContent = full;
+                el.style.letterSpacing = '';
+                // one long word: a little tighter (never below 12 px, never cut inside the word)
+                for (const ls of ['-0.03em', '-0.06em']) { if (el.scrollWidth > el.clientWidth + 1) el.style.letterSpacing = ls; }
+                if (el.scrollHeight <= el.clientHeight + 1) return;
+                const words = full.split(/\s+/);
+                while (words.length > 1) {
+                    words.pop();
+                    el.textContent = words.join(' ') + '\u2026';
+                    if (el.scrollHeight <= el.clientHeight + 1) break;
+                }
+            });
         }
         const gridObserver = typeof ResizeObserver === 'function'
             ? new ResizeObserver(entries => entries.forEach(e => layoutGrid(e.target))) : null;
