@@ -434,7 +434,7 @@ def realistic(app, real_load, real_clusters):
     from server.plugins.steering.service import audit
     from server.plugins.steering.service import iteration_controller as ic
     from server.plugins.steering.service import session_controller as sc
-    from server.plugins.steering.study_config import slider_pool_of
+    from server.plugins.steering.study_config import slider_pool_of, slider_registry_of
 
     loader = real_load("ml-32m-filtered")
     img_dir = REPO / "server" / "static" / "datasets" / "ml-32m-filtered" / "img"
@@ -480,11 +480,13 @@ def realistic(app, real_load, real_clusters):
 
     def first_screen(selected_movies=None, conf=None, active_model_cfg=None, num_sliders=16):
         pool = slider_pool_of(conf, active_model_cfg)
-        return get_sae_features(top_k=num_sliders, model_id=(active_model_cfg or {}).get("sae"), pool=pool)
+        return get_sae_features(top_k=num_sliders, model_id=(active_model_cfg or {}).get("sae"), pool=pool,
+                                registry=slider_registry_of(conf))
 
     sc.select_slider_features = first_screen
 
-    clusters = real_clusters()["clusters"]
+    clusters_of = {reg: real_clusters(**({} if reg == "concept" else {"registry": reg}))["clusters"]
+                   for reg in ("concept", "unit")}   # the names of a concept study / of a single-unit study
     stop = set("a an the of and or for with more less no not fewer without please some bit very much movies movie "
                "films film like want lot".split())
 
@@ -507,19 +509,20 @@ def realistic(app, real_load, real_clusters):
                     continue
                 matched += 1
                 scored = []
-                for c in clusters:
+                for c in clusters_of[slider_registry_of(conf)]:
                     hay = " ".join(words(c.get("label", "") + " " + c.get("description", "")))
                     score = sum(2 if w in c.get("label", "").lower() else 1 for w in ws if w[:5] in hay)
                     if score:
-                        scored.append((score, c["label"]))
+                        scored.append((score, c["cluster_id"], c["label"]))
                 scored.sort(key=lambda t: -t[0])
-                for rank, (_, label) in enumerate(scored[:3]):
-                    shown[label] = shown.get(label, 0.0) + count * sign * (1.0, 0.55, 0.3)[rank]
+                for rank, (_, cid, label) in enumerate(scored[:3]):
+                    shown[(cid, label)] = shown.get((cid, label), 0.0) + count * sign * (1.0, 0.55, 0.3)[rank]
             shown = {k: v for k, v in shown.items() if abs(v) > 1e-9}
-            top = sorted(shown.items(), key=lambda kv: -abs(kv[1]))[:5]
+            top = [((cid, label), v) for (cid, label), v in sorted(shown.items(), key=lambda kv: -abs(kv[1]))[:5]]
             meta = {"matched": matched if top else 0, "segments": [], "method": "text-bridge",
                     "text_evidence": "text-bridge", "display_only": True, "display_adjustments": {},
-                    "text_bridge_shown": [{"label": lab, "coef": round(v, 3), "atom_id": lab} for lab, v in top],
+                    "text_bridge_shown": [{"label": lab, "coef": round(v, 3), "atom_id": cid if slider_registry_of(conf) == "unit" else lab}
+                                          for (cid, lab), v in top],
                     "text_bridge": {"form": "kernel", "fake": True}}
             return SteeringResult(features=[], adjustments={}, metadata=meta)
 
@@ -529,7 +532,7 @@ def realistic(app, real_load, real_clusters):
     rng = np.random.default_rng(11)
     items = rng.normal(size=(len(ids), 16))
     items /= np.linalg.norm(items, axis=1, keepdims=True)
-    labels = [c["label"] for c in clusters if c.get("label")][:400]
+    labels = [c["label"] for c in clusters_of["concept"] if c.get("label")][:400]
     atoms = rng.normal(size=(len(labels), 16))
     art = types.SimpleNamespace(atoms=atoms / np.linalg.norm(atoms, axis=1, keepdims=True), atom_kind="decoder",
                                 atom_ids=np.array(["unit_%d" % j for j in range(len(labels))]),
@@ -540,7 +543,13 @@ def realistic(app, real_load, real_clusters):
     def click_step(rounds, conf=None, active_model=None):
         out = example_step.block_step(rounds, items, index_of, centre, art, active_model.get("example_step") or {},
                                       0.264525)
-        out.update(shown=text_bridge.top_shown(out["code"], 5), atom_kind="fake-decoder", beta=2.15)
+        # the real naming of the bars (LatentRuntime._bars): the artifact's labels, or a unit study's registry names
+        from server.plugins.steering.recommendation.latent_runtime import LatentRuntime
+
+        runtime = LatentRuntime.__new__(LatentRuntime)
+        runtime.model_id = "TopKSAE-1024"
+        runtime._bars(out, {"top_n": 5}, slider_registry_of(conf))
+        out.update(atom_kind="fake-decoder", beta=2.15)
         return out
 
     examples.compute_example_step = click_step

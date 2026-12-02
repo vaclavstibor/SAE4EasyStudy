@@ -281,19 +281,20 @@ def check_slider_pool(g, files, events, adjust):
     moved (the logged feature-adjustment requests) against the study's slider pool; the option in every session."""
     conf = json.loads((REPO / g["config"]).read_text(encoding="utf-8"))
     pool_name = str(conf.get("slider_pool") or "all").strip().lower()
-    pool_file = REPO / "server/plugins/steering/slider_pools/not_mixed_TopKSAE-1024.json"
+    pool_file = REPO / "server/plugins/steering/slider_pools" / ("%s_TopKSAE-1024.json" % (
+        pool_name if pool_name in ("not_mixed", "units_all", "units_not_mixed") else "not_mixed"))
     pool = set(json.loads(pool_file.read_text(encoding="utf-8"))["cluster_ids"])
     snapshots = Counter(json.loads(r["config_snapshot"]).get("slider_pool") for r in rows(files["sae_study_run.csv"]))
     sl = g.get("sliders") or {}
     offered = set(sl.get("offered") or [])
     moved = {str(k) for x in adjust for k, v in (x.get("raw_cluster_adjustments") or {}).items() if abs(float(v)) > 0.001}
     ok = sl.get("screens", 0) > 0 and offered and moved and set(snapshots) == {pool_name}
-    if pool_name == "not_mixed":
+    if pool_name in ("not_mixed", "units_all", "units_not_mixed"):
         ok = ok and offered <= pool and moved <= pool and set(sl.get("moved") or []) <= pool
-    check("5h slider pool %r: every slider shown and moved is in the pool (when it is not_mixed); every session "
+    check("5h slider pool %r: every slider shown and moved is in the pool (when the option names one); every session "
           "records the option" % pool_name, bool(ok),
-          "%d slider screens, %d distinct sliders shown, %d moved; outside the not_mixed pool of %d: shown %d, moved "
-          "%d; sessions by slider_pool %s" % (sl.get("screens", 0), len(offered), len(moved), len(pool),
+          "%d slider screens, %d distinct sliders shown, %d moved; outside the %s pool of %d: shown %d, moved "
+          "%d; sessions by slider_pool %s" % (sl.get("screens", 0), len(offered), len(moved), pool_name, len(pool),
                                               len(offered - pool), len(moved - pool), dict(snapshots)))
 
 

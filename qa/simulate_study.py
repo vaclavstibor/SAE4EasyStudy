@@ -140,9 +140,17 @@ def patch_fakes():
                 "clusters": [{"cluster_id": f["id"], "label": f["label"], "neuron_ids": [i], "support": 10}
                              for i, f in enumerate(features)]}
 
+    # a single-unit study (slider_pool units_*): the real unit registry (tracked, torch-free); ids unit_<n>
+    from server.plugins.steering.recommendation import semantic_registry
+    from server.plugins.steering.study_config import slider_registry_of
+
+    unit_features = [{"id": c["cluster_id"], "label": c["label"], "description": c["description"], "movie_count": 10}
+                     for c in semantic_registry.load_unit_clusters()["clusters"]]
+
     def first_screen(selected_movies=None, conf=None, active_model_cfg=None, num_sliders=16):
         pool = slider_pool_of(conf, active_model_cfg)
-        return [dict(f) for f in features if pool is None or f["id"] in pool][:num_sliders]
+        offered = unit_features if slider_registry_of(conf) == "unit" else features
+        return [dict(f) for f in offered if pool is None or f["id"] in pool][:num_sliders]
 
     class Text:
         def apply(self, data, conf=None, active_model=None):
@@ -160,7 +168,8 @@ def patch_fakes():
         mod.generate_steered_recommendations_for_model = recs
         mod.generate_steered_recommendations = lambda *a, **kw: recs(*a, **kw)["recommendations"]
     sc.select_slider_features = first_screen
-    sc.load_semantic_clusters = lambda model_id=None: clusters
+    sc.load_semantic_clusters = lambda model_id=None, registry="concept": (
+        semantic_registry.load_unit_clusters(model_id) if registry == "unit" else clusters)
     ic.load_ml_dataset = lambda *a, **kw: Loader()
     ic.update_elsa_seed_with_likes = lambda *a, **kw: None
     ic._with_text_vector = lambda params, conf, model_cfg, query, clauses=None: params
@@ -187,7 +196,14 @@ def patch_fakes():
     def fake_click_step(rounds, conf=None, active_model=None):
         out = example_step.block_step(rounds, items, index_of, centre, art, active_model.get("example_step") or {},
                                       0.264525)
-        out.update(shown=text_bridge.top_shown(out["code"], 5), atom_kind="fake-decoder", beta=2.15)
+        # the real naming of the bars (LatentRuntime._bars): the artifact's labels, or a unit study's registry names
+        from server.plugins.steering.recommendation.latent_runtime import LatentRuntime
+        from server.plugins.steering.study_config import slider_registry_of
+
+        runtime = LatentRuntime.__new__(LatentRuntime)
+        runtime.model_id = "TopKSAE-1024"
+        runtime._bars(out, {"top_n": 5}, slider_registry_of(conf))
+        out.update(atom_kind="fake-decoder", beta=2.15)
         return out
 
     examples.compute_example_step = fake_click_step
