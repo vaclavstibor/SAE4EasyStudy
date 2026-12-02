@@ -3,13 +3,19 @@
 import numpy as np
 
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID
-from ..study_config import normalize_feature_selection_algorithm, slider_pool_of
+from ..study_config import normalize_feature_selection_algorithm, slider_pool_of, slider_registry_of
 from .semantic_registry import load_semantic_clusters
 
 
-def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None) -> list:
+def _clusters(model_id: str, registry: str) -> dict:
+    """The study's registry; a concept study calls ``load_semantic_clusters`` exactly as before."""
+    return load_semantic_clusters(model_id) if registry == "concept" else load_semantic_clusters(model_id, registry)
+
+
+def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None, registry: str = "concept") -> list:
     """``pool``: the cluster ids that may be offered (the study's slider pool), None = all; every rule below
-    applies unchanged to the pool's concepts."""
+    applies unchanged to the pool's concepts. ``registry``: "concept" (default) or "unit" (single-unit sliders; a unit's
+    selectivity and activation count are its own, the rule is the same)."""
     import re as _re
 
     from .llm_labels import get_llm_labels
@@ -37,7 +43,7 @@ def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None) ->
     }
 
     effective_model_id = model_id or DEFAULT_TOPK_SAE_MODEL_ID
-    semantic_clusters = load_semantic_clusters(effective_model_id)
+    semantic_clusters = _clusters(effective_model_id, registry)
     neuron_stats = get_llm_labels(model_id=effective_model_id)
 
     candidates = []
@@ -107,15 +113,15 @@ def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None) ->
     return features
 
 
-def get_sae_features(top_k: int = 21, model_id: str = None, pool=None) -> list:
+def get_sae_features(top_k: int = 21, model_id: str = None, pool=None, registry: str = "concept") -> list:
     effective_model_id = model_id or DEFAULT_TOPK_SAE_MODEL_ID
-    features = select_cluster_features(model_id=effective_model_id, top_k=top_k, pool=pool)
+    features = select_cluster_features(model_id=effective_model_id, top_k=top_k, pool=pool, registry=registry)
     print(f"[get_sae_features] Selected {len(features)} cluster features")
     return features
 
 
 def personalized_features(
-    selected_movies: list, model_id: str = None, num_sliders: int = 21, pool=None
+    selected_movies: list, model_id: str = None, num_sliders: int = 21, pool=None, registry: str = "concept"
 ) -> list:
     import re as _re
 
@@ -124,14 +130,14 @@ def personalized_features(
     from .sae_recommender import get_sae_recommender
 
     if not selected_movies:
-        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool)
+        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool, registry=registry)
 
     effective_model_id = model_id or DEFAULT_TOPK_SAE_MODEL_ID
     recommender = get_sae_recommender(model_id=effective_model_id)
     recommender.load()
 
     if recommender.item_features is None or recommender.item_ids is None:
-        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool)
+        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool, registry=registry)
 
     id_to_idx = {int(mid): i for i, mid in enumerate(recommender.item_ids)}
     activations = []
@@ -144,12 +150,12 @@ def personalized_features(
             activations.append(activation)
 
     if not activations:
-        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool)
+        return get_sae_features(top_k=num_sliders, model_id=model_id, pool=pool, registry=registry)
 
     mean_act = np.mean(activations, axis=0)
     print(f"[personalized_features] {len(activations)}/{len(selected_movies)} movies matched")
 
-    semantic_clusters = load_semantic_clusters(effective_model_id)
+    semantic_clusters = _clusters(effective_model_id, registry)
     stop_words = {
         "the",
         "and",
@@ -242,11 +248,13 @@ def select_slider_features(
     )
     active_sae_model_id = active_model_cfg.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
     pool = slider_pool_of(conf, active_model_cfg)
+    registry = slider_registry_of(conf)
     if algorithm == "global_label_topk":
-        return get_sae_features(top_k=num_sliders, model_id=active_sae_model_id, pool=pool)
+        return get_sae_features(top_k=num_sliders, model_id=active_sae_model_id, pool=pool, registry=registry)
     return personalized_features(
         selected_movies=selected_movies,
         model_id=active_sae_model_id,
         num_sliders=num_sliders,
         pool=pool,
+        registry=registry,
     )

@@ -11,6 +11,10 @@ from ..recommendation.semantic_registry import is_near_duplicate_label, normaliz
 from .base import SteeringModality, SteeringResult
 
 
+#: A slider's id starts with one of these: "cluster_" (a concept of the first registry) or "unit_" (a single unit).
+CONCEPT_ID_PREFIXES = ("cluster_", "unit_")
+
+
 class SliderSteering(SteeringModality):
     modality_id = Modalities.SLIDERS
 
@@ -34,12 +38,14 @@ def compute_updated_sliders(
     num_sliders: int = 21,
     phase_idx: int = 0,
     pool=None,
+    registry: str = "concept",
 ) -> list:
     """``pool``: the study's slider pool (cluster ids), None = all. Both lists below (the profile list and the
-    global fill) are drawn from it, so every slider returned, the fall-back to shown ones included, is in it."""
+    global fill) are drawn from it, so every slider returned, the fall-back to shown ones included, is in it.
+    ``registry``: "concept" (default) or "unit" (single-unit sliders, ids "unit_<n>")."""
     touched_ids = set()
     for feature_id, value in cumulative_adjustments.items():
-        if feature_id.startswith("cluster_") and abs(float(value)) > 0.001:
+        if feature_id.startswith(CONCEPT_ID_PREFIXES) and abs(float(value)) > 0.001:
             touched_ids.add(feature_id)
 
     shown_ids = get_approach_token_set("shown_sliders_per_phase", phase_idx)
@@ -60,8 +66,11 @@ def compute_updated_sliders(
             model_id=model_id or DEFAULT_TOPK_SAE_MODEL_ID,
             num_sliders=max(num_sliders * 4, num_sliders + 24),
             pool=pool,
+            **({} if registry == "concept" else {"registry": registry}),
         )
-    global_pool = get_sae_features(top_k=num_sliders * 8, model_id=model_id, pool=pool)
+    global_pool = get_sae_features(
+        top_k=num_sliders * 8, model_id=model_id, pool=pool, **({} if registry == "concept" else {"registry": registry})
+    )
 
     selected = []
     used_ids = set()

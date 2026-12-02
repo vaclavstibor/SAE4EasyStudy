@@ -28,6 +28,7 @@ from .constants import (
     SUPPORTED_SLIDER_POOLS,
     SUPPORTED_STEERING_MODES,
     SUPPORTED_TEXT_COMPOSITION_MODES,
+    UNIT_SLIDER_POOLS,
     EXAMPLE_STEP_ACTS,
     TEXT_BRIDGE_DICTIONARIES,
     TEXT_BRIDGE_FORMS,
@@ -132,10 +133,29 @@ def normalize_slider_pool(pool) -> str:
 SLIDER_OFFERING_MODES = (Modalities.SLIDERS, Modalities.TOGGLES, Modalities.HYBRID)
 
 
+def slider_registry_of(conf) -> str:
+    """The cluster registry the study's concepts come from (study option ``slider_pool``): "concept" (the 668 concepts of
+    the first naming round; "all" and "not_mixed") or "unit" (every SAE unit its own concept, named by the second round;
+    "units_all" and "units_not_mixed"). One study uses one registry everywhere: the sliders, the search, the pool check,
+    the step, the bars of T and C, the log."""
+    from .recommendation.semantic_registry import REGISTRY_CONCEPT, REGISTRY_UNIT
+
+    pool = normalize_slider_pool((conf or {}).get("slider_pool"))
+    return REGISTRY_UNIT if pool in UNIT_SLIDER_POOLS else REGISTRY_CONCEPT
+
+
+def registry_kw(conf) -> dict:
+    """``{"registry": "unit"}`` for a single-unit study, ``{}`` otherwise: keyword arguments for ``load_semantic_clusters``
+    and the like, so that every call of a concept study keeps its old form."""
+    registry = slider_registry_of(conf)
+    return {} if registry == "concept" else {"registry": registry}
+
+
 def slider_pool_of(conf, model):
-    """The cluster ids this approach may offer as concept sliders (study option ``slider_pool``), or None = every
-    concept: the default "all", and every approach that offers no concept by hand (text, examples, none; their
-    read-only bars explain a step and may name any concept)."""
+    """The concept ids this approach may offer as sliders (study option ``slider_pool``), or None = every concept
+    of the registry: the default "all", and every approach that offers no concept by hand (text, examples, none; their
+    read-only bars explain a step and may name any concept). A single-unit study always names its ids, "units_all"
+    included (so that a concept id, "cluster_<n>", is refused)."""
     pool = normalize_slider_pool((conf or {}).get("slider_pool"))
     if pool == DEFAULT_SLIDER_POOL:
         return None
@@ -318,6 +338,9 @@ def get_reranking_settings(conf: dict, model_cfg: dict):
         "latent_centroid_beta": knob("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA),
         "latent_encoder_beta": knob("latent_encoder_beta", DEFAULT_LATENT_ENCODER_BETA),
     }
+    registry = slider_registry_of(conf)
+    if registry != "concept":  # single-unit sliders: the recommender reads the sliders' ids as units (rank(registry=))
+        params["slider_registry"] = registry
     return strategy, params
 
 

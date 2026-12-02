@@ -80,10 +80,14 @@
                         <div class="seg" data-input="slider-pool">
                             <button type="button" data-value="all">All{% if slider_pool_sizes.all %} {{ slider_pool_sizes.all }}{% endif %}</button>
                             <button type="button" data-value="not_mixed">The{% if slider_pool_sizes.not_mixed %} {{ slider_pool_sizes.not_mixed }}{% endif %} clear</button>
+                            <button type="button" data-value="units_all">Single units{% if slider_pool_sizes.units_all %} {{ slider_pool_sizes.units_all }}{% endif %}</button>
+                            <button type="button" data-value="units_not_mixed">Single units, not mixed{% if slider_pool_sizes.units_not_mixed %} {{ slider_pool_sizes.units_not_mixed }}{% endif %}</button>
                         </div>
                         <select id="slider-pool" hidden>
                             <option value="not_mixed">The clear concepts only{% if slider_pool_sizes.not_mixed %} ({{ slider_pool_sizes.not_mixed }}){% endif %} (the three-way study)</option>
                             <option value="all">Every concept{% if slider_pool_sizes.all %} ({{ slider_pool_sizes.all }}){% endif %}</option>
+                            <option value="units_all">Every SAE unit as its own slider, whole-set names{% if slider_pool_sizes.units_all %} ({{ slider_pool_sizes.units_all }}){% endif %} (to try)</option>
+                            <option value="units_not_mixed">The units not marked mixed, whole-set names{% if slider_pool_sizes.units_not_mixed %} ({{ slider_pool_sizes.units_not_mixed }}){% endif %} (to try)</option>
                         </select>
                     </div>
                     <div class="opt" id="approach-order-wrapper">
@@ -671,7 +675,11 @@
                 ? `Text (${TEXT_METHOD_NAMES[m.text_evidence || config.text_evidence] || 'text'})`
                 : CONTROL_PHRASES[m.steering_mode] || m.steering_mode);
             const sliders = models.some(m => ['sliders', 'both', 'toggles'].includes(m.steering_mode));
-            const pool = config.slider_pool === 'not_mixed'
+            const pool = config.slider_pool === 'units_all'
+                ? `All ${POOL_SIZES.units_all || ''} SAE units, one slider each, with the whole-set names`.replace('All  ', 'All ')
+                : config.slider_pool === 'units_not_mixed'
+                ? `The ${POOL_SIZES.units_not_mixed || ''} SAE units not marked mixed, one slider each, with the whole-set names`.replace('The  ', 'The ')
+                : config.slider_pool === 'not_mixed'
                 ? `The ${POOL_SIZES.not_mixed || ''} concepts with a clear name${POOL_SIZES.all ? ` (of ${POOL_SIZES.all})` : ''}`.replace('The  ', 'The ')
                 : `All ${POOL_SIZES.all || ''} concepts`.replace('All  ', 'All ');
             const rows = [

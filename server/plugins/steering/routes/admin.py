@@ -58,6 +58,8 @@ def create():
         from ..recommendation.semantic_registry import load_slider_pool
 
         sizes["not_mixed"] = len(load_slider_pool("not_mixed"))
+        sizes["units_all"] = len(load_slider_pool("units_all"))
+        sizes["units_not_mixed"] = len(load_slider_pool("units_not_mixed"))
     except Exception:  # pragma: no cover
         pass
     params["slider_pool_sizes"] = sizes

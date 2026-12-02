@@ -32,9 +32,11 @@ from ...study_config import (
     get_audit_approach_indices,
     get_reranking_settings,
     normalize_study_config,
+    registry_kw,
     selection_signal_weight_of,
     selections_feed_recommendations,
     slider_pool_of,
+    slider_registry_of,
 )
 
 
@@ -366,6 +368,8 @@ def steering_suggestions():
         conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
         if not is_latent_strategy(conf.get("reranking_strategy")):
             return jsonify({"status": "disabled", "suggestions": []})
+        if slider_registry_of(conf) != "concept":  # the chips are built on the concepts and name them: not with single units
+            return jsonify({"status": "disabled", "suggestions": []})
         seed = session.get("elsa_seed")
         if not seed:
             return jsonify({"status": "no-profile", "suggestions": []})
@@ -520,7 +524,7 @@ def search_features():
     conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
     active_sae_id = get_active_sae_model_id(conf)
     try:
-        semantic_clusters = load_semantic_clusters(active_sae_id)
+        semantic_clusters = load_semantic_clusters(active_sae_id, **registry_kw(conf))
     except Exception as exc:
         print(f"[search-features] Error: {exc}")
         return jsonify([])

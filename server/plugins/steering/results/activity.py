@@ -190,6 +190,17 @@ def per_condition(user_study_id: int, config_models: List[dict], excluded: List[
     return out
 
 
+def _unit_row(name, unit_id) -> str:
+    return "%s (%s)" % (name, unit_id)
+
+
+def _code_row(c: dict) -> str:
+    """The table row of a code entry: its label (concepts: the atoms of one concept merge), or, for an entry named by the
+    unit registry (``registry`` == "unit", single-unit sliders), the unit itself, because two units may share a name."""
+    label = str(c.get("label") or c.get("atom_id"))
+    return _unit_row(label, c.get("atom_id")) if c.get("registry") == "unit" else label
+
+
 def concept_tables(user_study_id: int, excluded: List[int]) -> Dict[str, dict]:
     """{approach_id: {"kind", "rows"}}: S the concepts the sliders moved (moves, mean |change|), T the concepts in the
     text requests' SAE codes, C the concepts in the marks' SAE codes (requests, mean weight)."""
@@ -203,14 +214,17 @@ def concept_tables(user_study_id: int, excluded: List[int]) -> Dict[str, dict]:
                 continue
             if e.type == "feature-adjustment":
                 labels = {str(d.get("cluster_id")): d.get("label") for d in p.get("cluster_details") or []}
+                units = {str(d.get("cluster_id")) for d in p.get("cluster_details") or [] if d.get("registry") == "unit"}
                 for cid, v in (p.get("raw_cluster_adjustments") or {}).items():
                     if _nonzero(v):
-                        moves[a][labels.get(str(cid)) or str(cid)].append(abs(float(v)))
+                        # single-unit sliders: names repeat, so a row is a unit ("name (unit_n)"), never a name
+                        name = labels.get(str(cid)) or str(cid)
+                        moves[a][_unit_row(name, cid) if str(cid) in units else name].append(abs(float(v)))
             elif e.type == "text-steering-parsed" and p.get("changed") is not False:
                 tb = p.get("text_bridge") if isinstance(p.get("text_bridge"), dict) else {}
                 per_label: Dict[str, float] = defaultdict(float)
                 for c in tb.get("code") or []:
-                    per_label[str(c.get("label") or c.get("atom_id"))] += float(c.get("coef") or 0.0)
+                    per_label[_code_row(c)] += float(c.get("coef") or 0.0)
                 if not per_label:  # the older text methods: the matched concepts
                     for f in p.get("features") or []:
                         per_label[str(f.get("label") or f.get("id"))] += float(f.get("weight") or 0.0)
@@ -219,7 +233,7 @@ def concept_tables(user_study_id: int, excluded: List[int]) -> Dict[str, dict]:
             elif e.type == "example-steering-applied" and p.get("code"):
                 per_label = defaultdict(float)
                 for c in p.get("code") or []:
-                    per_label[str(c.get("label") or c.get("atom_id"))] += float(c.get("coef") or 0.0)
+                    per_label[_code_row(c)] += float(c.get("coef") or 0.0)
                 for label, w in per_label.items():
                     codes[a][label].append(w)
     out: Dict[str, dict] = {}

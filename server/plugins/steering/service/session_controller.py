@@ -36,6 +36,7 @@ from ..study_config import (
     get_steering_subtitle,
     get_study_dataset_variant,
     model_page_control,
+    registry_kw,
     normalize_study_config,
     slider_pool_of,
 )
@@ -87,7 +88,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         num_sliders=num_sliders,
     )[:num_sliders]
 
-    semantic_clusters = load_semantic_clusters(active_sae_model_id)
+    # the study's registry: the concepts, or (slider_pool units_*) every unit as its own concept
+    semantic_clusters = load_semantic_clusters(active_sae_model_id, **registry_kw(conf))
     cluster_map = semantic_clusters["cluster_map"]
     # what the concept search finds (templates/steering_interface.html, clientSideSearch): the slider pool only
     slider_pool = slider_pool_of(conf, active_model_cfg)

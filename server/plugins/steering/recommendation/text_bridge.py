@@ -409,13 +409,29 @@ def request_step(
     }
 
 
-def top_shown(code: Sequence[dict], n: int) -> List[dict]:
+def name_code(code: Sequence[dict], names: Dict[str, str]) -> List[dict]:
+    """The code with every atom named by ``names`` (atom id -> name) instead of the artifact's label, as copies; the
+    coefficients are untouched. For a study whose sliders are single units (study option ``slider_pool`` units_*): the
+    artifact's atoms are the SAE units ("unit_<n>") and its labels name their concept of the first naming round, so the
+    names are looked up at run time and the artifact is not rebuilt. A missing atom is an error, never a silent label."""
+    out = []
+    for c in code:
+        atom = str(c.get("atom_id"))
+        if atom not in names:
+            raise ValueError(f"atom {atom!r} has no name in the study's unit registry (is the artifact built on SAE units?)")
+        out.append({**c, "label": names[atom], "registry": "unit"})
+    return out
+
+
+def top_shown(code: Sequence[dict], n: int, by_atom: bool = False) -> List[dict]:
     """The ``n`` concepts with the largest |net weight|, for the read-only display. Atoms with the same label (the
     slider concept that holds their SAE units) and atoms coded by several clauses are merged: their clause-signed
-    weights add (so "more X, less X" shows the net, and a concept appears once)."""
+    weights add (so "more X, less X" shows the net, and a concept appears once). ``by_atom``: merge by atom id instead
+    (single-unit sliders: every unit is its own concept, and two units may carry the same name)."""
     merged: Dict[str, dict] = {}
     for c in code:
-        m = merged.setdefault(str(c.get("label", c.get("atom_id"))), {**c, "coef": 0.0, "atoms": []})
+        key = str(c.get("atom_id")) if by_atom else str(c.get("label", c.get("atom_id")))
+        m = merged.setdefault(key, {**c, "coef": 0.0, "atoms": []})
         m["coef"] += float(c["coef"])
         if c.get("atom_id") not in m["atoms"]:
             m["atoms"].append(c.get("atom_id"))

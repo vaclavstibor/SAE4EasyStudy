@@ -27,6 +27,7 @@ from ..constants import (
 from ..recommendation.latent_runtime import get_latent_runtime
 from ..recommendation.latent_steering import snap_to_slider_grid
 from ..recommendation.sae_recommender import get_sae_recommender
+from ..study_config import registry_kw
 from .base import SteeringResult
 
 
@@ -128,7 +129,8 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=Non
     runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
     cfg = active_model.get("text_bridge") or DEFAULT_TEXT_BRIDGE
     strategy = str(conf.get("reranking_strategy") or "").strip().lower()
-    out = runtime.text_bridge(query, cfg, default_latent_beta(strategy), clauses=clauses)
+    # single-unit study: the bars (and the logged code) carry the unit registry's names; the step is the same
+    out = runtime.text_bridge(query, cfg, default_latent_beta(strategy), clauses=clauses, **registry_kw(conf))
     shown = [
         {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4), "atoms": list(c.get("atoms", []))}
         for c in out["shown"]
@@ -162,7 +164,9 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=Non
                 ],
                 "code": [
                     {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"]),
-                     "coef_raw": float(c.get("coef_raw", c["coef"]))} for c in out["code"]
+                     "coef_raw": float(c.get("coef_raw", c["coef"])),
+                     **({"registry": c["registry"]} if c.get("registry") else {})}  # "unit": named by the unit registry
+                    for c in out["code"]
                 ],
                 "residual": round(float(out["residual"]), 6),
                 "step_norm": float(out["step_norm"]),

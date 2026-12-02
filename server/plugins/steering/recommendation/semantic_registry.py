@@ -7,7 +7,13 @@ import re
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, FUZZY_LABEL_JACCARD_THRESHOLD
 
 SEMANTIC_CLUSTERS_CACHE = {}
+UNIT_CLUSTERS_CACHE = {}
 SLIDER_POOL_CACHE = {}
+
+#: The two cluster maps: the concepts of the first naming round ("cluster_<n>", several units each; data/) and the
+#: single units of the second ("unit_<n>", one unit each; slider_pools/units_<sae>.json). A study uses one of them.
+REGISTRY_CONCEPT = "concept"
+REGISTRY_UNIT = "unit"
 
 
 def normalize_label(label: str) -> str:
@@ -81,7 +87,61 @@ def load_slider_pool(pool: str, model_id: str = None) -> frozenset:
     return result
 
 
-def load_semantic_clusters(model_id: str = None) -> dict:
+def units_path(model_id: str = None) -> str:
+    """slider_pools/units_<model>.json: the single-unit registry (tracked in git; bench-taste/k_unit_registry_export.py)."""
+    resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
+    return os.path.join(os.path.dirname(__file__), "..", "slider_pools", f"units_{resolved}.json")
+
+
+def _registry_from_clusters(raw_clusters) -> dict:
+    clusters = []
+    cluster_map = {}
+    neuron_to_cluster = {}
+    for cluster in raw_clusters:
+        cluster_id = cluster["cluster_id"]
+        neuron_ids = [int(n) for n in cluster["neuron_ids"]]
+        row = {
+            "cluster_id": cluster_id,
+            "label": cluster["label"],
+            "description": cluster.get("description", ""),
+            "neuron_ids": neuron_ids,
+            "support": cluster.get("support", len(neuron_ids)),
+        }
+        if "mark" in cluster:  # the single-unit registry: the second round's coherence mark of the unit
+            row["mark"] = cluster["mark"]
+        clusters.append(row)
+        cluster_map[cluster_id] = neuron_ids
+        for neuron_id in neuron_ids:
+            neuron_to_cluster[neuron_id] = cluster_id
+    return {"clusters": clusters, "cluster_map": cluster_map, "neuron_to_cluster": neuron_to_cluster}
+
+
+def load_unit_clusters(model_id: str = None) -> dict:
+    """The second cluster map: every SAE unit its own concept, with the whole-set name, description and mark. Same
+    structure as ``load_semantic_clusters`` (plus ``mark`` per cluster); fails loudly when the file is missing or odd."""
+    resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
+    if resolved in UNIT_CLUSTERS_CACHE:
+        return UNIT_CLUSTERS_CACHE[resolved]
+    path = units_path(resolved)
+    if not os.path.exists(path):
+        raise RuntimeError(f"Unit registry not found: {path} (bench-taste/k_unit_registry_export.py writes it).")
+    with open(path, "r", encoding="utf-8") as f:
+        raw = json.load(f)
+    result = _registry_from_clusters(raw.get("clusters", []))
+    units = sorted(n for ns in result["cluster_map"].values() for n in ns)
+    single = all(len(ns) == 1 and cid == "unit_%d" % ns[0] for cid, ns in result["cluster_map"].items())
+    if raw.get("registry") != REGISTRY_UNIT or raw.get("model_id") != resolved or not single or not units \
+            or units != sorted(set(units)):
+        raise RuntimeError(f"Unit registry {path} does not match its header (registry, model_id, one unit per concept).")
+    UNIT_CLUSTERS_CACHE[resolved] = result
+    print(f"[clusters] Loaded {len(result['clusters'])} single-unit concepts from {path}")
+    return result
+
+
+def load_semantic_clusters(model_id: str = None, registry: str = REGISTRY_CONCEPT) -> dict:
+    """The cluster registry a study uses: the concepts (default) or, with ``registry="unit"``, the single units."""
+    if registry == REGISTRY_UNIT:
+        return load_unit_clusters(model_id)
     resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
     if resolved in SEMANTIC_CLUSTERS_CACHE:
         return SEMANTIC_CLUSTERS_CACHE[resolved]
@@ -94,33 +154,10 @@ def load_semantic_clusters(model_id: str = None) -> dict:
     with open(path, "r", encoding="utf-8") as f:
         raw = json.load(f)
 
-    clusters = []
-    cluster_map = {}
-    neuron_to_cluster = {}
-    for cluster in raw.get("clusters", []):
-        cluster_id = cluster["cluster_id"]
-        neuron_ids = [int(n) for n in cluster["neuron_ids"]]
-        clusters.append(
-            {
-                "cluster_id": cluster_id,
-                "label": cluster["label"],
-                "description": cluster.get("description", ""),
-                "neuron_ids": neuron_ids,
-                "support": cluster.get("support", len(neuron_ids)),
-            }
-        )
-        cluster_map[cluster_id] = neuron_ids
-        for neuron_id in neuron_ids:
-            neuron_to_cluster[neuron_id] = cluster_id
-
-    result = {
-        "clusters": clusters,
-        "cluster_map": cluster_map,
-        "neuron_to_cluster": neuron_to_cluster,
-    }
+    result = _registry_from_clusters(raw.get("clusters", []))
     SEMANTIC_CLUSTERS_CACHE[resolved] = result
     print(
-        f"[clusters] Loaded {len(clusters)} clusters "
-        f"({sum(len(v) for v in cluster_map.values())} neurons) from {path}"
+        f"[clusters] Loaded {len(result['clusters'])} clusters "
+        f"({sum(len(v) for v in result['cluster_map'].values())} neurons) from {path}"
     )
     return result

@@ -435,11 +435,15 @@ def record_event(
 
 
 def _cluster_details(
-    model_id: str, raw_adjustments: dict, *, cluster_map: Optional[dict] = None
+    model_id: str, raw_adjustments: dict, *, cluster_map: Optional[dict] = None, slider_registry: str = "concept"
 ) -> List[dict]:
+    """One row per moved slider. ``slider_registry`` "unit" (study option slider_pool units_*): the rows name the units
+    (ids ``unit_<n>``, the second round's whole-set name) and add ``registry`` and the unit's ``mark``; a concept study's
+    rows are exactly what they were."""
     if not raw_adjustments:
         return []
-    registry = load_semantic_clusters(model_id)
+    registry = (load_semantic_clusters(model_id) if slider_registry == "concept"
+                else load_semantic_clusters(model_id, slider_registry))
     clusters_by_id = {row["cluster_id"]: row for row in registry.get("clusters", [])}
     cluster_map = cluster_map or registry.get("cluster_map", {})
     expanded = expand_feature_adjustments(raw_adjustments, cluster_map)
@@ -450,20 +454,21 @@ def _cluster_details(
         if cluster is None:
             raise AuditContractError(f"Cluster {cid} missing from semantic registry")
         neuron_ids = [int(nid) for nid in cluster.get("neuron_ids", [])]
-        details.append(
-            {
-                "cluster_id": cid,
-                "label": cluster.get("label"),
-                "description": cluster.get("description", ""),
-                "raw_delta": float(raw_value),
-                "neuron_ids": neuron_ids,
-                "expanded_neuron_adjustments": {
-                    str(nid): float(expanded[str(nid)])
-                    for nid in neuron_ids
-                    if str(nid) in expanded
-                },
-            }
-        )
+        row = {
+            "cluster_id": cid,
+            "label": cluster.get("label"),
+            "description": cluster.get("description", ""),
+            "raw_delta": float(raw_value),
+            "neuron_ids": neuron_ids,
+            "expanded_neuron_adjustments": {
+                str(nid): float(expanded[str(nid)])
+                for nid in neuron_ids
+                if str(nid) in expanded
+            },
+        }
+        if slider_registry != "concept":
+            row.update(registry=slider_registry, mark=cluster.get("mark"))
+        details.append(row)
     return details
 
 
@@ -909,7 +914,8 @@ def record_example_step(
         "residual": None if this.get("residual") is None else round(float(this["residual"]), 6),
         "code": [
             {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"]),
-             "coef_raw": float(c.get("coef_raw", c["coef"]))}
+             "coef_raw": float(c.get("coef_raw", c["coef"])),
+             **({"registry": c["registry"]} if c.get("registry") else {})}  # "unit": named by the unit registry
             for c in this.get("code", [])
         ],
         "step": [round(float(x), 6) for x in (this["step"] if this.get("step") is not None else [])],
@@ -1007,6 +1013,7 @@ def record_feature_adjustment(
     cluster_map: Optional[dict] = None,
     steering_changed: Optional[bool] = None,
     text_requests_acted: Optional[dict] = None,
+    slider_registry: str = "concept",
 ) -> SaeSteeringEvent:
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
     searched_feature_ids = {
@@ -1055,7 +1062,7 @@ def record_feature_adjustment(
         "selected_movie_example_neuron_adjustments": example_adjustments,
         "selected_movie_example_metadata": example_metadata,
         "cluster_details": _cluster_details(
-            model_id, raw_adjustments, cluster_map=cluster_map or {}
+            model_id, raw_adjustments, cluster_map=cluster_map or {}, slider_registry=slider_registry
         ),
         "liked_movie_ids": liked_movies,
         "search_context": search_context,

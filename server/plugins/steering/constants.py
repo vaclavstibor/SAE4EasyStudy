@@ -49,7 +49,12 @@ SUPPORTED_FEATURE_SELECTION_ALGORITHMS = {
 #: of the registry (the default); "not_mixed" = only the concepts none of whose SAE units is marked mixed, listed in
 #: slider_pools/not_mixed_<sae>.json (224 of 668 for TopKSAE-1024; the author's decision of 2026-11-28).
 DEFAULT_SLIDER_POOL = "all"
-SUPPORTED_SLIDER_POOLS = {"all", "not_mixed"}
+#: Two more values (2026-12-02, to try before the pilot) offer SINGLE-UNIT sliders instead of concept sliders: every SAE
+#: unit is its own concept (ids "unit_<n>", never "cluster_<n>") with the name of the second naming round, the whole-set
+#: name (slider_pools/units_<sae>.json). "units_all" = every unit (1,024 for TopKSAE-1024); "units_not_mixed" = the units
+#: that round did not mark mixed (343). The registry of a study follows the option everywhere (study_config.slider_registry_of).
+UNIT_SLIDER_POOLS = {"units_all", "units_not_mixed"}
+SUPPORTED_SLIDER_POOLS = {"all", "not_mixed"} | UNIT_SLIDER_POOLS
 
 FUZZY_LABEL_JACCARD_THRESHOLD = 0.65
 PROLIFIC_BASE_URL = "https://app.prolific.com/submissions/complete"

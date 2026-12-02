@@ -222,7 +222,9 @@ class TextSteering(SteeringModality):
         if is_grounded(conf):
             return apply_grounded_text(query, active_model=active_model, conf=conf, clauses=data.get("text_clauses"))
         active_sae_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-        semantic_registry = load_semantic_clusters(active_sae_id)
+        from ..study_config import registry_kw
+
+        semantic_registry = load_semantic_clusters(active_sae_id, **registry_kw(conf))
         resolved = resolve_text_query_to_clusters(
             query,
             clusters=semantic_registry.get("clusters", []),

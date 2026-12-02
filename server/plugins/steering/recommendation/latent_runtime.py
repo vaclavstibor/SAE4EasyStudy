@@ -70,7 +70,7 @@ from .latent_steering import (
     user_concept_gram,
 )
 from .example_step import block_step as example_block_step
-from .semantic_registry import load_semantic_clusters
+from .semantic_registry import REGISTRY_CONCEPT, REGISTRY_UNIT, load_semantic_clusters
 from .text_bridge import (
     ARTIFACT_BUILDER as TEXT_BRIDGE_BUILDER,
     TextBridgeArtifact,
@@ -78,6 +78,7 @@ from .text_bridge import (
     check_artifact as check_text_bridge_artifact,
     default_step_norm as text_bridge_default_step_norm,
     request_step as text_bridge_request_step,
+    name_code as text_bridge_name_code,
     top_shown as text_bridge_top_shown,
 )
 from .text_centroid import (
@@ -188,6 +189,7 @@ class LatentRuntime:
         sae = recommender.sae_model
         weights = {name: p.detach().cpu().numpy() for name, p in sae.named_parameters()}
         registry = load_semantic_clusters(model_id)
+        self.model_id = model_id
         self.cluster_map = registry["cluster_map"]
         self.labels = {c["cluster_id"]: c["label"] for c in registry["clusters"]}
         self.descriptions = {
@@ -198,16 +200,12 @@ class LatentRuntime:
         self.item_codes = recommender.item_features.detach().cpu().numpy()
         self.concepts = concept_matrix(self.item_codes, self.cluster_map)
         self.item_embeddings = recommender.item_embeddings.detach().cpu().numpy()
-        self.steering = ShareSteering(
-            self.item_embeddings,
-            weights["encoder_w"],
-            weights["encoder_b"],
-            weights["decoder_w"],
-            weights["decoder_b"],
-            sae.k,
-            self.item_codes,
-            self.cluster_map,
+        self._steering_args = (
+            self.item_embeddings, weights["encoder_w"], weights["encoder_b"], weights["decoder_w"], weights["decoder_b"],
+            sae.k, self.item_codes,
         )
+        self.steering = ShareSteering(*self._steering_args, self.cluster_map)
+        self._unit_steering: Optional[ShareSteering] = None  # the single-unit registry's, built on first use
         dataset_dir = os.path.join(recommender.server_dir, "static", "datasets", dataset_variant)
         self.tags_csv = os.path.join(dataset_dir, "tags.csv")
         self.movies_csv = os.path.join(dataset_dir, "movies.csv")
@@ -410,16 +408,51 @@ class LatentRuntime:
                 )
             return self._suggestions
 
+    # -- the second registry: every unit its own concept (study option slider_pool units_*) ----------------
+    def steering_for(self, registry: str = REGISTRY_CONCEPT) -> ShareSteering:
+        """The steering of a study's registry. The concept one is ``self.steering`` (unchanged); the unit one is the same
+        class over ``unit_<n>`` -> [n], so a single unit's direction follows the concept's rule (its own activation-weighted
+        centroid of the movies minus the catalogue mean, ...) and nothing else changes."""
+        if registry == REGISTRY_CONCEPT:
+            return self.steering
+        if registry != REGISTRY_UNIT:
+            raise ValueError(f"unknown slider registry: {registry!r}")
+        with self._lock:
+            if self._unit_steering is None:
+                self._unit_steering = ShareSteering(
+                    *self._steering_args, load_semantic_clusters(self.model_id, REGISTRY_UNIT)["cluster_map"]
+                )
+            return self._unit_steering
+
+    def unit_names(self) -> Dict[str, str]:
+        """Atom id ("unit_<n>") -> the whole-set name of the unit (looked up at run time, never baked into the artifact)."""
+        return {c["cluster_id"]: c["label"] for c in load_semantic_clusters(self.model_id, REGISTRY_UNIT)["clusters"]}
+
+    def _bars(self, out: dict, cfg: dict, registry: str) -> None:
+        """``out["shown"]`` (the read-only bars) from ``out["code"]``. Concept study: the artifact's labels, merged by label
+        (as always). Single-unit study: every atom named by the unit registry, merged by unit; the logged code carries the
+        same names (``code`` of the request and of each clause or round), so one study logs one family of names."""
+        n = int(cfg.get("top_n", 5))
+        if registry == REGISTRY_CONCEPT:
+            out["shown"] = text_bridge_top_shown(out["code"], n)
+            return
+        names = self.unit_names()
+        out["code"] = text_bridge_name_code(out["code"], names)
+        for part in list(out.get("clauses") or []) + list(out.get("rounds") or []):
+            part["code"] = text_bridge_name_code(part.get("code") or [], names)
+        out["shown"] = text_bridge_top_shown(out["code"], n, by_atom=True)
+
     # -- slider values ------------------------------------------------------
-    def cluster_values(self, neuron_adjustments: Dict) -> Dict[str, float]:
+    def cluster_values(self, neuron_adjustments: Dict, registry: str = REGISTRY_CONCEPT) -> Dict[str, float]:
         """Neuron map from the iteration controller -> slider value per cluster.
 
         The controller expands a cluster's slider value v to every neuron of the
         cluster as v * SLIDER_AMPLIFICATION (and accumulates across iterations),
         so the cluster value is the mean neuron value divided by that factor."""
         sums, counts = defaultdict(float), defaultdict(int)
+        steering = self.steering_for(registry)
         for nid, value in (neuron_adjustments or {}).items():
-            cluster = self.steering.neuron_to_cluster.get(int(nid))
+            cluster = steering.neuron_to_cluster.get(int(nid))
             if cluster is not None:
                 sums[cluster] += float(value)
                 counts[cluster] += 1
@@ -439,24 +472,27 @@ class LatentRuntime:
         operator: str = "latent-share",
         beta: Optional[float] = None,
         text_vector=None,
+        registry: str = REGISTRY_CONCEPT,
     ) -> dict:
         """Base and steered ELSA scores. ``operator`` is the strategy's edit:
         ``latent-share`` (alpha_max, Section 11.2), ``latent-additive`` (beta,
         Section 12), ``latent-centroid`` (beta, Section 13) or ``latent-encoder``
         (beta, Section 15); beta defaults per operator; with no slider
         value all return the ELSA scores. ``text_vector`` (design A, Section 16) is the
-        request's vector in ELSA space: a step operator adds beta * text_vector to its step."""
+        request's vector in ELSA space: a step operator adds beta * text_vector to its step. ``registry``: whose ids the
+        slider values carry, "concept" (default) or "unit" (study option slider_pool units_*)."""
         if operator not in LATENT_STRATEGIES:
             raise ValueError(f"unknown latent operator: {operator!r}")
         if beta is None:
             beta = default_latent_beta(operator)  # each operator's own default (A-23)
         state = self.steering.user_state(np.asarray(seed, dtype=np.float64))
-        values = self.cluster_values(neuron_adjustments)
+        step = self.steering_for(registry)  # the study's registry: the concepts, or every unit its own concept
+        values = self.cluster_values(neuron_adjustments, registry)
         text_shift = None
         if text_vector is not None and operator in ("latent-centroid", "latent-encoder"):
             text_shift = float(beta) * np.asarray(text_vector, dtype=np.float64)
         z_new = (
-            self.steering.edit_with_operator(
+            step.edit_with_operator(
                 state.z, values, operator, alpha_max=alpha_max, beta=beta, state=state
             )
             if values
@@ -465,7 +501,7 @@ class LatentRuntime:
         if text_shift is not None:
             # The request's step is added to the sliders' step in ELSA space, then decoded as one.
             base_shift = (
-                self.steering.step_shift(values, operator, beta, state)
+                step.step_shift(values, operator, beta, state)
                 if values
                 else np.zeros_like(state.h)
             )
@@ -475,7 +511,7 @@ class LatentRuntime:
             # |delta_h| / |h| (the minimum-norm code edit spreads over all units
             # and its L1 size says nothing about the list).
             shift = (
-                self.steering.step_shift(values, operator, beta, state)
+                step.step_shift(values, operator, beta, state)
                 if values
                 else np.zeros_like(state.h)
             )
@@ -533,11 +569,12 @@ class LatentRuntime:
             self._text_bridge = (art, rows)
         return self._text_bridge
 
-    def text_bridge(self, text: str, cfg: dict, beta: float, clauses=None) -> dict:
+    def text_bridge(self, text: str, cfg: dict, beta: float, clauses=None, registry: str = REGISTRY_CONCEPT) -> dict:
         """Text -> vector bridge -> SAE steering (docs/equations.md §17): the request's step in ELSA space
         (``out["step"]``, norm ``step_norm``), the code and everything logged. ``beta`` is the operator's beta,
         used only for the default step norm (one full slider step). ``clauses`` (the block's active clauses with their
-        counts, service/text_requests.py) is bridged clause by clause instead of ``text``."""
+        counts, service/text_requests.py) is bridged clause by clause instead of ``text``. ``registry`` only decides the
+        names of the bars and of the logged code (``_bars``); the step is the same."""
         art, item_rows = self._text_bridge_artifact()
         query_prefix, doc_prefix = encoder_prefixes(self.text_encoder)
         if not art.query_prompt:  # the frozen bridge embeds the clause like a document (no query prompt)
@@ -550,11 +587,11 @@ class LatentRuntime:
             text, lambda q: embed([q], query_prefix)[0], art, self.steering.items, item_rows, cfg, step_norm,
             clauses=clauses,
         )
-        out["shown"] = text_bridge_top_shown(out["code"], int(cfg.get("top_n", 5)))
+        self._bars(out, cfg, registry)
         out["atom_kind"] = art.atom_kind
         return out
 
-    def example_step(self, rounds, cfg: dict, beta: float) -> dict:
+    def example_step(self, rounds, cfg: dict, beta: float, registry: str = REGISTRY_CONCEPT) -> dict:
         """Condition C (clicks, recommendation/example_step.py): the block's accumulated step from the marked
         movies (``rounds`` = each request's marks), one full slider step per marked group, coded over the same
         SAE decoder atoms as the text bridge for the read-only bars. ``beta`` only sets the default step norm."""
@@ -565,7 +602,7 @@ class LatentRuntime:
         if getattr(self, "_catalogue_mean", None) is None:
             self._catalogue_mean = self.steering.items.mean(axis=0)  # the centroid step's "mean of all movies"
         out = example_block_step(rounds, self.steering.items, self.index_of, self._catalogue_mean, art, cfg, step_norm)
-        out["shown"] = text_bridge_top_shown(out["code"], int(cfg.get("top_n", 5)))
+        self._bars(out, cfg, registry)
         out["atom_kind"] = art.atom_kind
         return out
 

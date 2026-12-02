@@ -99,7 +99,9 @@ class ExampleSteering(SteeringModality):
     def apply(self, data: Dict[str, Any], *, conf: dict, active_model: dict) -> SteeringResult:
         example_movie_ids = data.get("example_movie_ids") or data.get("liked_movies") or []
         active_sae_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-        semantic_registry = load_semantic_clusters(active_sae_id)
+        from ..study_config import registry_kw
+
+        semantic_registry = load_semantic_clusters(active_sae_id, **registry_kw(conf))
 
         from ..recommendation.sae_recommender import get_sae_recommender
 
@@ -156,7 +158,7 @@ def compute_example_step(rounds, *, conf: dict, active_model: dict) -> dict:
     ``step_norm_group``, ``atom_kind`` and ``beta`` (the operator's beta; the controller hands rank() step / beta).
     The atoms and the step norm are the text bridge's (its artifact), so C's bars are T's code."""
     from ..constants import DEFAULT_EXAMPLE_STEP, default_latent_beta, latent_beta
-    from ..study_config import get_reranking_settings
+    from ..study_config import get_reranking_settings, registry_kw
 
     strategy, params = get_reranking_settings(conf, active_model)
     if strategy not in CLICK_STEP_OPERATORS:
@@ -167,7 +169,7 @@ def compute_example_step(rounds, *, conf: dict, active_model: dict) -> dict:
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
     runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
     cfg = active_model.get("example_step") or DEFAULT_EXAMPLE_STEP
-    out = runtime.example_step(rounds, cfg, default_latent_beta(strategy))
+    out = runtime.example_step(rounds, cfg, default_latent_beta(strategy), **registry_kw(conf))
     out["beta"] = latent_beta(strategy, params)
     return out
 

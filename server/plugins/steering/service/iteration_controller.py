@@ -22,7 +22,7 @@ from ..constants import (
     get_default_models,
 )
 from ..modalities.registry import get_modality_strategy
-from ..modalities.sliders import compute_updated_sliders
+from ..modalities.sliders import CONCEPT_ID_PREFIXES, compute_updated_sliders
 from ..recommendation.semantic_registry import expand_feature_adjustments
 from ..recommendation.service import (
     generate_steered_recommendations,
@@ -36,9 +36,11 @@ from ..study_config import (
     get_study_dataset_variant,
     normalize_steering_mode,
     normalize_study_config,
+    registry_kw,
     selection_signal_weight_of,
     selections_feed_recommendations,
     slider_pool_of,
+    slider_registry_of,
 )
 from . import audit, block_finish, example_marks, steering_state, text_requests
 from .engine import update_elsa_seed_with_likes
@@ -427,6 +429,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 example_metadata=example_metadata,
                 cluster_map=cluster_map,
                 steering_changed=steering_changed,
+                **({"slider_registry": slider_registry_of(conf)} if registry_kw(conf) else {}),
                 text_requests_acted=(
                     {"acted": text_requests.logged(text_clauses), "acted_text": text_query,
                      "draft_committed": text_requests.logged(text_draft)}
@@ -657,12 +660,13 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     elif steering_mode_for_iteration in (Modalities.SLIDERS, Modalities.HYBRID, Modalities.TOGGLES):
         updated_features = compute_updated_sliders(
             current_features=session.get("current_features", []),
-            cumulative_adjustments={cid: 1.0 for cid in user_touched if cid.startswith("cluster_")},
+            cumulative_adjustments={cid: 1.0 for cid in user_touched if cid.startswith(CONCEPT_ID_PREFIXES)},
             liked_movie_ids=list(current_liked_set),
             model_id=active_sae_id,
             num_sliders=conf.get("num_sliders", 16),
             phase_idx=active_phase_for_profile,
             pool=slider_pool,
+            **registry_kw(conf),
         )
         if updated_features and updated_features != session.get("current_features", []):
             session["current_features"] = updated_features

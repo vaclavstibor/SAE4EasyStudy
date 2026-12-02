@@ -218,6 +218,7 @@ def _slider_movement_by_position(user_study_id: int, config_models: list[dict]) 
             SaeApproachRun.approach_id,
             SaeApproachRun.approach_name,
             SaeFeatureAdjustment.cluster_label,
+            SaeFeatureAdjustment.feature_id,
             func.avg(func.abs(SaeFeatureAdjustment.delta)).label("mean_abs"),
             func.count(SaeFeatureAdjustment.id).label("n"),
         )
@@ -233,6 +234,7 @@ def _slider_movement_by_position(user_study_id: int, config_models: list[dict]) 
             SaeApproachRun.approach_id,
             SaeApproachRun.approach_name,
             SaeFeatureAdjustment.cluster_label,
+            SaeFeatureAdjustment.feature_id,
         )
         .all()
     )
@@ -243,14 +245,15 @@ def _slider_movement_by_position(user_study_id: int, config_models: list[dict]) 
             "label": model.get("name") or approach_label(i),
             "clusters": [],
         }
-    for approach_id, approach_name, label, mean_abs, n in rows:
+    for approach_id, approach_name, label, feature_id, mean_abs, n in rows:
         bucket = by_approach.setdefault(
             str(approach_id),
             {"label": approach_name, "clusters": []},
         )
         bucket["clusters"].append(
             {
-                "cluster_label": label,
+                # a single unit's name may repeat: its row says which unit ("name (unit_n)"); a concept's row is its name
+                "cluster_label": "%s (%s)" % (label, feature_id) if str(feature_id).startswith("unit_") else label,
                 "mean_abs_delta": _round(_to_float(mean_abs), 4),
                 "n": int(n or 0),
             }
