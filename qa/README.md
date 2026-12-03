@@ -114,7 +114,7 @@ python qa/compare_event_exports.py OLD/event_export.zip NEW/event_export.zip
 
 Since the rebuild to the approved mockups (2026-11-28; `docs/plan-2026-11-26/ui_mockups/`), `--check` also requires all
 20 posters of a list inside a 1440x900 window in S and T, the list spanning its column with the no-change note, at most
-one primary (filled blue) button on screen on every page, 6 complete slider rows at 1440x900 (4 at 1366x650, 3 at
+one primary (filled) button on screen on every page (the app's blue, or the console's `--sk-accent` on the steering page), 6 complete slider rows at 1440x900 (4 at 1366x650, 3 at
 1280x600) and ranking buttons at least 38 px high. The mockup and the real page in the same state, side by side
 (`--order s,t,c` makes S part 1, T part 2, C part 3, as in the mockups):
 
@@ -122,6 +122,28 @@ one primary (filled blue) button on screen on every page, 6 complete slider rows
 python qa/ui_inprocess.py --check --order s,t,c --out /tmp/shots
 python qa/compare_mockups.py --shots /tmp/shots --out qa/screenshots/2026-11-28-rebuild
 ```
+
+### The console page (2026-12-02): pictures, layout sweep, comparison
+
+The steering page is one window with three zones (the console; plan in the build folder). Its checks and pictures, all in-process
+(stubbed recommender, no torch), from a scratch folder, one at a time on a small machine:
+
+```bash
+# the page checks (B1 to B23 of ui_inprocess; the geometry ones were adapted to the console, see the header of FRAME_JS)
+python qa/ui_inprocess.py --check --order s,t,c --out /tmp/shots [--skin dark]
+# the sweep: 40 study windows, zoom windows, 2560x1440, 3440x1000, a device-pixel-ratio-2 run, the windows under the minimum;
+# S, T, C x round 1 and the locked round 2 x both skins; text contrast on rendered pixels, clipping, one primary, popover, rule 4
+python qa/console_layout_check.py --out /tmp/console_layout [--quick] [--skins light]
+# pictures of the eight designed states (+ the probe) at the five study windows, one process per condition
+python qa/console_shots.py --cond all --skin light --out /tmp/shots_light --probe qa/console_probe.js
+python qa/console_shots.py --cond all --skin light --extras --windows 1366x650 --out /tmp/shots_extra   # loading, error, T reading, ...
+# the real page against the approved mock-up (boxes within 2 px; contact sheets; page-above-mock-up pairs)
+python qa/compare_console.py --app /tmp/shots_light --skin light --mock <design>/stage2 --out /tmp/compare
+# the automatic click log before and after, from the exports of two walks of the same block order
+python qa/compare_click_log.py --before OLD/event_export.zip --after NEW/event_export.zip
+```
+
+`console_shots.py` sets the skin through the study setting `steering_theme` (the real create route), never through the page.
 
 The researcher pages (administration, new study, custom design, login, sign-up, notify, results; their rules are in
 `server/static/admin.css`) the same way. `--admin-form` makes studies THROUGH the create form and checks what is

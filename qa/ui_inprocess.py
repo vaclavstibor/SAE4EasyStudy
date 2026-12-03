@@ -121,7 +121,10 @@ FOOTER_JS = r"""() => {
   if (!fin.hidden && apply && !apply.hidden && apply.offsetParent) {
     const a = r(apply), f = r(fin);
     out.apply = a; out.finish = f;
-    out.ok = Math.abs(a.t - f.t) <= 2 && a.r <= f.l + 1 && f.r <= fr.r + 1 && a.l >= fr.l - 1 && single(apply) && single(fin)
+    // console page (2026-12-02): zone C stacks the two buttons (Get Recommendations above Finish with this list); they may also sit
+    // side by side. Kept: both inside the footer, one line each, no wrap or overflow, in the window; new: no overlap, none above the other's top
+    const beside = Math.abs(a.t - f.t) <= 2 && a.r <= f.l + 1, stacked = a.b <= f.t + 1 && a.t < f.t;
+    out.ok = (beside || stacked) && f.r <= fr.r + 1 && a.r <= fr.r + 1 && a.l >= fr.l - 1 && f.l >= fr.l - 1 && a.t >= fr.t - 1 && f.b <= fr.b + 1 && single(apply) && single(fin)
              && footer.scrollWidth <= footer.clientWidth + 1 && a.b <= innerHeight && f.b <= innerHeight
              && document.documentElement.scrollWidth <= innerWidth;
   } else out.ok = false;
@@ -183,6 +186,9 @@ FRAME_JS = r"""() => {
   out.list = list ? box(list) : null;
   const column = document.querySelector('.recommendations-section');
   out.column = column ? box(column) : null;
+  // the list is compared with the section's CONTENT width (console page: the section has side padding)
+  if (column) { const cs0 = getComputedStyle(column); out.column.inner_w = Math.round(column.getBoundingClientRect().width
+    - parseFloat(cs0.paddingLeft) - parseFloat(cs0.paddingRight) - parseFloat(cs0.borderLeftWidth) - parseFloat(cs0.borderRightWidth)); }
   out.condition = document.getElementById('example-bars') ? 'C' : (document.getElementById('text-input') ? 'T' : 'S');
   // the 20th poster's card at the top of the page (rebuild 2026-11-28: a list of 20 in view in S and T at 1440x900)
   window.scrollTo({top: 0, behavior: 'instant'});
@@ -199,7 +205,10 @@ FRAME_JS = r"""() => {
     out.mark_clipped = Array.from(document.querySelectorAll('.recommendations-scroll .mark-btn')).filter(b => b.scrollWidth > b.clientWidth + 1).length;
     out.mark_count = document.querySelectorAll('.recommendations-scroll .mark-btn').length;
     const rt = (t || all[0]).querySelector('.rec-title'), rg = (g || all[0]).querySelector('.rec-genres'), rc = (t || all[0]).getBoundingClientRect();
-    if (rt && rg) { const a = rt.getBoundingClientRect(), b = rg.getBoundingClientRect();
+    // console card (2026-12-02): .rec-title is display:contents, so it has no box of its own; its text is measured with a Range
+    const boxOf = e => { if (getComputedStyle(e).display !== 'contents') return e.getBoundingClientRect();
+      const rg2 = document.createRange(); rg2.selectNodeContents(e); return rg2.getBoundingClientRect(); };
+    if (rt && rg) { const a = boxOf(rt), b = boxOf(rg);
       out.title_inside_card = a.left >= rc.left && a.right <= rc.right + 0.5 && b.bottom <= rc.bottom + 0.5; }
   }
   const card = document.querySelector('.recommendations-scroll .rec-card');
@@ -296,11 +305,16 @@ FRAME_JS = r"""() => {
 
 # filled-blue (primary) buttons visible in the window: one per screen at any moment (rebuild 2026-11-28); a disabled
 # Get Recommendations is drawn as a plain button and does not count
-PRIMARY_JS = r"""() => Array.from(document.querySelectorAll('button, a, [role=button], input[type=submit]')).filter(e => {
+PRIMARY_JS = r"""() => { const norm = c => { const d = document.createElement('i'); d.style.color = c; document.body.appendChild(d);
+    const v = getComputedStyle(d).color.replace(/\s/g, ''); d.remove(); return v; };
+  // the app's blue (other pages) and, on the steering page, the console's own accent token --sk-accent (light and dark skin)
+  const fills = ['rgb(29,78,216)'], tok = getComputedStyle(document.body).getPropertyValue('--sk-accent').trim();
+  if (tok) fills.push(norm(tok));
+  return Array.from(document.querySelectorAll('button, a, [role=button], input[type=submit]')).filter(e => {
   const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') return false;
   const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.top > innerHeight) return false;
   if (e.closest('[aria-hidden="true"], .resolution-overlay:not(.show), .loading-overlay.hidden')) return false;
-  return cs.backgroundColor.replace(/\s/g, '') === 'rgb(29,78,216)'; }).map(e => (e.id || e.textContent || '').trim().slice(0, 40))"""
+  return fills.includes(cs.backgroundColor.replace(/\s/g, '')); }).map(e => (e.id || e.textContent || '').trim().slice(0, 40)); }"""
 
 RANK_JS = r"""() => Array.from(document.querySelectorAll('label.ranking-cell')).map(l => {
   const r = l.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })"""
@@ -343,7 +357,7 @@ def check_frame(page, where, size):
     m = page.evaluate(FRAME_JS)
     w, h = size
     if m.get("note") and not m.get("final_locked"):  # after the last selection the cards are locked on purpose
-        lw, cw = (m.get("list") or {}).get("w", 0), (m.get("column") or {}).get("w", 0)
+        lw, cw = (m.get("list") or {}).get("w", 0), (m.get("column") or {}).get("inner_w", 0)
         record("the list spans its column with the no-change note", where, lw >= 600 and lw >= cw - 2,
                "list %s px of %s" % (lw, cw))
         record("first card takes a click with the no-change note", where, (m.get("card") or {}).get("hit"),
@@ -359,11 +373,11 @@ def check_frame(page, where, size):
                    ", ".join(a.get("overlaps") or []))
     if m.get("n_cards") and "per_row" in m and w >= 1100 and not m.get("final_locked"):
         n, per = m["n_cards"], m["per_row"]
-        want = 10 if (n == 20 and w >= 1440) else (5 if n == 20 else per)
+        want = 10 if n == 20 else per   # console page (2026-12-02): two rows of ten at every window of the study
         record("list rows are full (columns divide the number of movies)", where, n % per == 0,
                "%d movies, %d a row" % (n, per))
         if n == 20:
-            record("20 movies: 10 a row from 1440 px, else 5", where, per == want, "%d a row at %d px" % (per, w))
+            record("20 movies: 10 a row at every window", where, per == want, "%d a row at %d px" % (per, w))
         if m.get("mark_count"):
             record("C: the More / Less like this labels are not clipped", where, m.get("mark_clipped") == 0,
                    "%s of %s clipped, card %s px wide" % (m.get("mark_clipped"), m.get("mark_count"), m.get("card_w")))
@@ -744,6 +758,9 @@ class Walk:
                 record("at most one primary (filled blue) button on screen", "%s_%s" % (stem, suffix),
                        len(primaries) <= 1, str(primaries))
             if CHECK["on"] and steering and not gate:
+                tok = page.evaluate("() => getComputedStyle(document.body).getPropertyValue('--sk-accent').trim()")
+                record("steering page: the console's accent token resolves (the primary-button check is not vacuous)",
+                       "%s_%s" % (stem, suffix), bool(tok), tok)
                 m["frame"] = check_frame(page, "%s_%s" % (stem, suffix), (w, h))
             rec["widths"][suffix] = m
             page.evaluate("() => { const s = document.getElementById('qa-hide-gate'); if (s) s.remove(); }")
@@ -967,7 +984,7 @@ def block(w: Walk, pos: int):
         page.set_viewport_size({"width": size[0], "height": size[1]})
         page.wait_for_timeout(150)
         m = page.evaluate(FOOTER_JS)
-        record("round 2: 'Finish with this list' beside Get Recommendations; the footer does not wrap or overflow",
+        record("round 2: 'Finish with this list' with Get Recommendations in the footer; no wrap, overflow or overlap",
                "%s_it2_%dx%d" % (tag, size[0], size[1]), m["ok"], str(m))
         page.click("#finish-early-btn")
         page.wait_for_selector("#finish-confirm:not([hidden])")

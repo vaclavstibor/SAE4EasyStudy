@@ -405,7 +405,7 @@ body.steer-page button { font: inherit; cursor: pointer; }
 body.steer-page svg { display: block; flex: none; }
 body.steer-page :focus-visible { outline: 2px solid var(--sk-focus) !important; outline-offset: 2px; box-shadow: none !important; }
 body.steer-page .sk-skip-link {
-    position: fixed; left: 8px; top: -60px; z-index: 100; background: var(--sk-accent); color: var(--sk-on-accent); padding: 8px 14px;
+    position: fixed; left: 8px; top: -60px; z-index: 100; background: var(--sk-ink); color: var(--sk-ground); padding: 8px 14px;
     border-radius: 8px; font-weight: 700; font-size: 14px; text-decoration: none;
 }
 body.steer-page .sk-skip-link:focus { top: 8px; }
@@ -534,11 +534,11 @@ body.steer-page .rec-card::after {
 }
 body.steer-page .recommendations-section.is-starting .rec-card::after, body.steer-page .recommendations-section.final-locked .rec-card::after {
     content: "Plot"; background: transparent; box-shadow: none; border-color: transparent; color: var(--sk-muted); font-weight: 550; padding-left: 17px;
-    background-image:
-        radial-gradient(circle at 6px 50%, transparent 4.4px, currentColor 4.6px, currentColor 5.9px, transparent 6.1px),
-        linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor);
-    background-repeat: no-repeat; background-size: 12px 12px, 1.6px 4px, 1.6px 1.6px;
-    background-position: calc(50% - 21px) 50%, calc(50% - 21px + 5.2px) 50%, calc(50% - 21px + 5.2px) calc(50% - 3px);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.2' fill='none' stroke='%23585e6d' stroke-width='1.5'/%3E%3Cpath d='M8 7.2v4M8 4.8v.1' stroke='%23585e6d' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-size: 13px 13px; background-position: calc(50% - 15px) 50%;
+}
+body.steer-page[data-skin="dark"] .recommendations-section.is-starting .rec-card::after, body.steer-page[data-skin="dark"] .recommendations-section.final-locked .rec-card::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.2' fill='none' stroke='%23a3adbd' stroke-width='1.5'/%3E%3Cpath d='M8 7.2v4M8 4.8v.1' stroke='%23a3adbd' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 body.steer-page .recommendations-section.is-starting .rec-card:hover::after { color: var(--sk-ink); }
 body.steer-page .recommendations-section:not(.is-starting):not(.final-locked) .rec-card { cursor: pointer; }
@@ -1018,6 +1018,10 @@ body.steer-page .sk-info { display: inline-flex; color: var(--sk-muted); }
 body.steer-page .sk-req-legend { min-width: 0; font-size: var(--sk-f-xs); font-weight: 500; color: var(--sk-muted); letter-spacing: 0; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.steer-page .text-requests-label { flex: none; }
 @media (max-width: 1330px) { body.steer-page .sk-info { display: none; } }
+/* while the legend (a pinned string) is shown it gets the room of the info icon: the note stays in the heading's title */
+body.steer-page .sk-reqh:has(.sk-req-legend:not(:empty)) .sk-info { display: none; }
+/* narrow windows (the study's smallest is 1280 wide): the legend, a pinned string, gets its own line instead of an ellipsis */
+@media (max-width: 1330px) { body.steer-page .sk-reqh { flex-wrap: wrap; row-gap: 0; } body.steer-page .sk-req-legend { flex-basis: 100%; white-space: normal; } }
 body.steer-page .text-requests-note { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 body.steer-page .sk-reqs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 28px; overflow: hidden; }
 body.steer-page .sk-reqs.sk-open { overflow-y: auto; max-height: var(--sk-reqmax, 56px); scrollbar-width: thin; scrollbar-color: var(--sk-sbar) transparent; }
