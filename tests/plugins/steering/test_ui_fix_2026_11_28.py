@@ -149,11 +149,11 @@ def test_mark_buttons_keep_their_text_and_draw_the_arrows_in_css():
     bar = _function_source("markBarHtml")
     assert "'More like this'" in bar and "'Less like this'" in bar and "▲" not in bar and "▼" not in bar
     css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
-    # rebuild 2026-11-28: the triangles are drawn with CSS borders (as in the approved mockup), not text glyphs
-    assert '.mark-btn::before { content: "";' in css and ".mark-btn.mark-less::before" in css
+    # rebuild 2026-11-28: the marks are drawn with CSS, not text glyphs (console 2026-12-03: a plus and a minus, as in the mock-up)
+    assert "body.steer-page .mark-btn::before {" in css and ".mark-btn.mark-less::before" in css
     # green means "selected" only: the "more" state of a mark is not the selection green
     assert ".mark-btn.mark-more.active { background: var(--sk-more);" in css  # the skin's own blue (console, 2026-12-02)
-    assert ".text-bridge-bar.pos { background: var(--more); }" in css
+    assert ".text-bridge-bar.pos { background: var(--sk-more); }" in css
 
 
 # ---- pass 2 (coordinator 2026-11-28): one-line step 1 and strip, no confirm toast, quieter Reset, small items -------

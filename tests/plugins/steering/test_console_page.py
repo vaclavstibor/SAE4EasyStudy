@@ -412,3 +412,168 @@ def test_the_tiles_are_laid_out_as_in_the_mock_up_and_the_impact_text_stays_for_
     impact = SECTION11[SECTION11.index("body.steer-page .slider-local-impact {"):][:250]
     assert "clip: rect(0, 0, 0, 0)" in impact and "display: none" not in impact     # still announced ("more" / "less")
     assert "scrollHeight" not in _function_source("gridOverflow")                    # a hanging focus description is not an overflow
+
+
+# ---- package B2b: conditions T and C --------------------------------------------------------------------------------------
+
+def _t_page(**extra):
+    return _markup(_render("text", ["text", "reset"], text_bridge_mode=True, text_examples=False, block_goal="G", **extra))
+
+
+def _c_page(**extra):
+    return _markup(_render("examples", ["examples", "reset"], block_goal="G", **extra))
+
+
+def test_the_text_control_keeps_its_ids_and_words_and_has_no_example_request_anywhere():
+    page = _t_page()
+    for name in ('id="text-input"', 'id="text-input-counter"', 'id="parse-text-btn"', 'id="text-reading"', 'id="text-steering-no-match"',
+                 'id="detected-tags-container"', 'id="text-requests"', 'id="text-requests-list"', 'id="text-steering-example"'):
+        assert page.count(name) == 1, name
+    assert ">Apply Text Preferences</button>" in page and "Press Enter to apply." in page
+    assert "Not sure what to write? Start from your goal, or say what you want more or less of." in page
+    assert 'placeholder="Type what you want more or less of"' in page
+    # the study page shows no example request: not in the hint, not in the placeholder, not in a title
+    for banned in ("Examples:", "less violence", "epic historical war", "make it scarier", "Try:"):
+        assert banned not in page, banned
+    # the line that says nothing was found is the page's own, without an example; the server's message is not shown
+    assert "Nothing found for “${query}”, so nothing changed." in SRC and "noMatchBox.textContent = data.message" not in SRC
+    assert "scrollIntoView" not in SRC[SRC.index("noMatchBox.textContent"):][:400]
+    # reading line and no-match line come BEFORE the hint, so the stylesheet can swap them in with a sibling selector
+    order = [page.index(x) for x in ('id="text-reading"', 'id="text-steering-no-match"', 'class="text-steering-hint"', 'id="parse-text-btn"')]
+    assert order == sorted(order)
+    assert ".text-reading.show ~ .text-steering-hint" in SECTION11 and '#text-steering-no-match:not([style*="display: none"])' in SECTION11
+
+
+def test_the_chips_are_not_controls_apart_from_their_x_and_the_fold_buttons_sit_beside_the_list():
+    state = {"active": [], "acting": [{"sign": 1, "query": "space", "phrase": "space", "count": 1, "key": "space", "new": True}],
+             "draft_text": "", "shown": []}
+    page = _t_page(text_requests_state=state)
+    assert 'data-sign="1"' in page and "text-request-chip is-new" in page and 'data-remove-key="space"' in page
+    assert re.search(r'id="sk-req-legend"[^>]*>dashed: waits for Get Recommendations</span>', page)
+    assert "Your requests in this part</span>" in page                      # a heading in capitals by CSS: no colon in the text
+    fold = _function_source("fitRequestChips")
+    assert "wrap.insertBefore(btn, list)" in fold and "btn.id = 'req-unfold'" in fold and "btn.id = 'req-fold'" in fold
+    assert "innerHTML" not in fold                                          # the list is never rewritten by the fit
+    assert "|| fitting) return" in fold                                    # guard against re-entry (A0.10)
+    assert "'earlier'" not in fold and "`+${hidden} earlier`" in fold
+    # the delegated handler of the x ignores the two buttons for the remove path and opens or closes the fold
+    handler = SRC[SRC.index("document.getElementById('text-requests')?.addEventListener('click'"):][:1400]
+    assert "event.target.id === 'req-fold'" in handler and "event.target.id === 'req-unfold'" in handler
+    assert handler.index("req-fold") > handler.index("removeKey")           # the remove path is first and unchanged
+    assert "foldOpen = true; fitRequestChips(); moveFocus('#req-unfold')" in handler
+    # chips that wait for Get Recommendations fold last
+    assert "classList.contains('is-new') ? 1 : 0" in fold
+
+
+@needs_node
+def test_the_fold_keeps_the_chips_that_wait_and_the_names_of_the_hidden_ones_in_the_title():
+    """fitRequestChips in a tiny fake DOM: three rows are too many for two, the oldest applied ones fold, the new ones stay."""
+    got = _node(_function_source("fitRequestChips") + """
+        let foldOpen = false, fitting = false;
+        const mk = (text, isNew, top) => ({ style: { display: '' }, offsetTop: top, firstChild: { textContent: text },
+            classList: { contains: c => c === 'is-new' && isNew } });
+        const chips = [mk('more: a', false, 0), mk('less: b', false, 0), mk('more: c', false, 32), mk('less: d', true, 64), mk('more: e', true, 64)];
+        const added = [];
+        const wrap = { querySelectorAll: () => [], classList: { add() {}, remove() {} }, style: { setProperty() {}, removeProperty() {} },
+            insertBefore: node => added.push(node), querySelector: () => added[0] || null };
+        const list = { querySelectorAll: () => chips };
+        const els = { 'sk-reqs': wrap, 'text-requests-list': list,
+            'text-requests': { style: { display: '' }, closest: () => null, classList: { toggle() {} } } };
+        globalThis.document = { getElementById: id => els[id], createElement: () => ({}), body: {} };
+        globalThis.getComputedStyle = () => ({ getPropertyValue: () => '186' });
+        fitRequestChips();
+        console.log(JSON.stringify({ hidden: chips.map(c => c.style.display), id: added[0] && added[0].id, text: added[0] && added[0].textContent,
+            title: added[0] && added[0].title }));""")
+    # rows: 0, 0, 32, 64, 64 -> three rows; the limit is two; hiding a, b leaves the rows 32 and 64 (+ the button on the row of its own)
+    assert got["id"] == "req-fold"
+    assert got["hidden"][3] != "none" and got["hidden"][4] != "none"          # the two that wait stay
+    assert got["hidden"][0] == "none"                                          # the oldest applied one folds first
+    assert got["text"].endswith(" earlier") and "more: a" in got["title"]
+
+
+def test_the_marks_have_two_counters_and_the_pinned_sentence_and_bars_with_a_ghost():
+    page = _c_page()
+    assert page.count('id="example-marks-count"') == 1 and "No marks in this round yet." in page
+    assert 'id="example-stats" aria-hidden="true"' in page and page.count("sk-stat ") == 2
+    assert 'id="example-bars"' in page and "Mark a movie and the concepts it moves appear here as bars." in page
+    # the counters are display only: nothing in them can take a click
+    stats = page[page.index('id="example-stats"'):page.index('id="example-bars"')]
+    assert not re.search(r"<(button|a|input|select|textarea)\b|role=|tabindex|data-log-control", stats)
+    # the counters change where the sentence changes, from the same marks
+    bars = _function_source("renderExampleBars")
+    assert "renderMarkStats();" in bars and "marksCountText(exampleMarks, blockMarks)" in bars
+    stats_fn = _function_source("renderMarkStats")
+    assert "exampleMarksPayload(exampleMarks)" in stats_fn and "<button" not in stats_fn
+
+
+@needs_node
+def test_the_counters_of_the_marks_count_like_the_sentence():
+    got = _node(_function_source("exampleMarksPayload") + _function_source("marksCountText") + """
+        const marks = { 5: 1, 7: 1, 9: -1, 11: 0 };
+        console.log(JSON.stringify([marksCountText(marks, { more: 0, less: 0 }), exampleMarksPayload(marks).length]));""")
+    assert got[0] == "In this round: 2 “more like this”, 1 “less like this”." and got[1] == 3
+
+
+def test_the_ghost_bars_show_until_the_first_bar_and_the_page_has_one_heading_for_them():
+    for page in (_t_page(), _c_page()):
+        assert page.count('class="sk-ghost" aria-hidden="true"') == 1
+    assert "body.steer-page .detected-tags:not(:empty) ~ .sk-ghost { display: none; }" in SECTION11
+    assert "body.steer-page .bars-heading { display: none; }" in SECTION11         # the script's own heading is not shown twice
+    assert "MutationObserver(() => fitBars(box))" in SRC                            # a bar list written from anywhere is fitted
+
+
+def test_the_marks_and_the_tick_sit_where_the_mock_up_puts_them_and_the_marks_are_a_plus_and_a_minus():
+    tick = SECTION11[SECTION11.index("body.steer-page .rec-card.selected .rec-poster::before {"):][:200]
+    badge = SECTION11[SECTION11.index("body.steer-page .rec-card.marked-more .rec-poster::after, body.steer-page .rec-card.marked-less .rec-poster::after {"):][:240]
+    assert "top: 6px; right: 6px; width: 24px" in tick and "top: 6px; left: 6px; width: 22px" in badge
+    assert "linear-gradient(currentColor, currentColor) center / 1.7px 10px no-repeat" in SECTION11        # the plus has a stroke up and down
+    bar = _function_source("markBarHtml")
+    assert "'More like this'" in bar and "'Less like this'" in bar and 'class="mark-btn ${cls}' in bar     # words and classes as before
+
+
+def test_the_text_and_the_marks_zone_follow_the_stylesheets_two_columns_and_the_names_stay_in_the_app():
+    for rule in ("body.steer-page .steering-lock-target > .text-steering, body.steer-page .steering-lock-target > .example-steering {",
+                 "grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr)",
+                 "body.steer-page #text-requests-list { display: contents; }",
+                 "body.steer-page .sk-reqs.sk-open {"):
+        assert rule in SECTION11, rule
+    # the ids the script writes display on keep their own display (A0.6): CSS gives them none
+    for ident in ("#text-requests {", "#text-steering-no-match {", "#text-reading {"):
+        assert ident not in SECTION11.replace("body.steer-page #text-steering-no-match, body.steer-page #text-steering-no-match.alert {", "")
+
+
+def test_the_modes_the_study_does_not_use_still_render_in_the_console_frame():
+    """Not designed, only checked to render (BUILD_PLAN A0.14): no steering control, the text variant without the bridge,
+    a study that shows the history panel."""
+    none = _markup(_render("none", ["reset"], block_goal="G"))
+    assert 'id="steering-panel"' in none and "This approach uses movie selection only." in none and 'id="text-input"' not in none
+    plain = _markup(_render("text", ["text", "reset"], block_goal="G", previous_text_query="dark thrillers"))
+    assert 'id="text-input"' in plain and "Your request in force:" in plain and "“dark thrillers”" in plain and 'id="slider-readonly-note"' in plain
+    both = _markup(_render("both", ["sliders", "text", "reset"], block_goal="G"))
+    assert 'id="text-input"' in both and 'id="sliders-container"' in both
+    hist = _markup(_render("sliders", ["sliders", "reset"], block_goal="G", show_steering_history=True))
+    assert 'id="activity-history-panel"' in hist
+    assert "body.steer-page #activity-history-panel { display: none !important; }" in SECTION11 or "#activity-history-panel" in SECTION11
+
+
+def test_no_condition_name_reaches_a_participant_page_next_to_the_block_label():
+    pages = {"S": _markup(_render("sliders", ["sliders", "reset"], block_goal="G")), "T": _t_page(), "C": _c_page()}
+    for cond, page in pages.items():
+        head = page[page.index("<header"):page.index("</header>")]
+        assert "Approach A" in head, cond
+        text = re.sub(r"<[^>]+>", " ", head)
+        for name in ("Sliders", "Text", "Clicks", "Marks", "Examples", "Sliders:", "Marks:"):
+            assert name not in text, (cond, name)
+
+
+def test_the_middle_zone_is_filled_by_one_control_and_several_stack_instead_of_overlapping():
+    solo = {"S": _markup(_render("sliders", ["sliders", "reset"], block_goal="G")), "T": _t_page(), "C": _c_page()}
+    for cond, page in solo.items():
+        assert 'class="steering-lock-target sk-solo" id="steering-lock-target"' in page, cond
+    both = _markup(_render("both", ["sliders", "text", "reset"], block_goal="G"))
+    plain = _markup(_render("text", ["text", "reset"], block_goal="G", previous_text_query="x"))
+    none = _markup(_render("none", ["reset"], block_goal="G"))
+    for page in (both, plain, none):
+        assert 'class="steering-lock-target" id="steering-lock-target"' in page
+    assert "body.steer-page .steering-lock-target.sk-solo > .text-steering" in SECTION11
+    assert "body.steer-page .steering-lock-target.sk-solo > .sliders-section { position: absolute; inset: 0;" in SECTION11

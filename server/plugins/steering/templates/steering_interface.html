@@ -186,55 +186,75 @@
             </p>
             {% endif %}
             </div>
-            <div class="steering-lock-target" id="steering-lock-target">
+            {# one control in the middle zone (the three-way study): it fills the zone. Several at once (not used by the study) stack and the zone scrolls. #}
+            {% set sk_has_text = ('text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both') %}
+            {% set sk_has_sliders = (steering_mode not in ('none', 'examples') and not (steering_mode == 'text' and text_bridge_mode)) %}
+            {% set sk_blocks = (1 if sk_has_text else 0) + (1 if sk_has_sliders else 0) + (1 if steering_mode == 'examples' else 0) %}
+            <div class="steering-lock-target{% if sk_blocks == 1 %} sk-solo{% endif %}" id="steering-lock-target">
             {# locked (round 2 on, selection not confirmed): what already acts, read-only and display only (script: renderInForce); nothing in it is a control #}
             <div class="sk-in-force" id="in-force" aria-label="What already acts on this list"></div>
             <!-- Text Steering -->
             {% if 'text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both' %}
             <div class="text-steering">
+                <div class="sk-tleft">
                 {% set accumulate = text_requests_state is defined and text_requests_state %}
                 {% if accumulate %}
                 {# text bridge: the requests of this part add up; each clause is a chip (more / less), x2 when asked twice #}
                 <div class="text-requests" id="text-requests" aria-live="polite"
                      {% if not text_requests_state.acting %}style="display:none"{% endif %}>
-                    <span class="text-requests-label">Your requests in this part:</span>
-                    <span id="text-requests-list">{% for e in text_requests_state.acting %}<span class="text-request-chip{% if e.new %} is-new{% endif %}">{{ 'more' if e.sign > 0 else 'less' }}: {{ e.query or e.phrase }}{% if e.count > 1 %} <b class="text-request-count">x{{ e.count }}</b>{% endif %}<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-key="{{ e.key }}">&times;</button></span>{% endfor %}</span>
+                    <div class="sk-reqh"><span class="text-requests-label" title="A new request adds to these. Applying again before you get recommendations replaces it.">Your requests in this part</span><span class="sk-info" aria-hidden="true" title="A new request adds to these. Applying again before you get recommendations replaces it."><svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v4M8 4.6v.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><span class="sk-req-legend" id="sk-req-legend" title="Requests drawn with a dashed edge are sent to the recommender with the next Get Recommendations.">{% if text_requests_state.acting | selectattr('new') | list %}dashed: waits for Get Recommendations{% endif %}</span></div>
+                    <div class="sk-reqs" id="sk-reqs"><span id="text-requests-list">{% for e in text_requests_state.acting %}<span class="text-request-chip{% if e.new %} is-new{% endif %}" data-sign="{{ 1 if e.sign > 0 else -1 }}">{{ 'more' if e.sign > 0 else 'less' }}: {{ e.query or e.phrase }}{% if e.count > 1 %} <b class="text-request-count">x{{ e.count }}</b>{% endif %}<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-key="{{ e.key }}">&times;</button></span>{% endfor %}</span></div>
                     <span class="text-requests-note">A new request adds to these. Applying again before you get recommendations replaces it.</span>
                 </div>
                 {% else %}
                 <div class="text-requests" id="text-requests" aria-live="polite"
                      {% if not previous_text_query %}style="display:none"{% endif %}>
-                    <span class="text-requests-label">Your request in force:</span>
-                    <span id="text-requests-list">{% if previous_text_query %}<span class="text-request-chip">“{{ previous_text_query }}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>{% endif %}</span>
+                    <div class="sk-reqh"><span class="text-requests-label">Your request in force:</span></div>
+                    <div class="sk-reqs" id="sk-reqs"><span id="text-requests-list">{% if previous_text_query %}<span class="text-request-chip">“{{ previous_text_query }}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>{% endif %}</span></div>
                     <span class="text-requests-note">A new request replaces it.</span>
                 </div>
                 {% endif %}
-                <label class="text-steering-label" for="text-input">Describe what you want</label>
+                <div class="sk-tlab"><label class="text-steering-label" for="text-input">Describe what you want</label><span id="text-input-counter" class="text-muted">0 / {{ text_steering_max_chars|default(200) }}</span></div>
                 <textarea id="text-input" rows="2"
                           maxlength="{{ text_steering_max_chars|default(200) }}"
                           placeholder="Type what you want more or less of">{% if accumulate %}{{ text_requests_state.draft_text }}{% endif %}</textarea>
+                <div class="sk-thr">
+                <div class="sk-thr-msg">
+                <div class="text-reading" id="text-reading" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>Reading your request…</div>
+                <div id="text-steering-no-match" class="alert alert-warning" style="display:none"></div>
                 <div class="text-steering-hint">
                     Not sure what to write? Start from your goal, or say what you want more or less of.
                     {# study option text_examples (default on; the three-way study turns the examples off: author 2026-11-28, Q2) #}
                     <span class="text-steering-example" id="text-steering-example">{% if text_examples is not defined or text_examples %}Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. {% endif %}Press Enter to apply.</span>
-                    <span id="text-input-counter" class="text-muted">(0 / {{ text_steering_max_chars|default(200) }})</span>
+                </div>
+                </div>
+                <button class="btn" id="parse-text-btn">Apply Text Preferences</button>
                 </div>
                 {% if text_suggestions_enabled %}
                 <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
                 {% endif %}
-                <button class="btn" id="parse-text-btn">Apply Text Preferences</button>
-                <div class="text-reading" id="text-reading" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>Reading your request…</div>
-                <div id="text-steering-no-match" class="alert alert-warning" style="display:none"></div>
-                <div id="detected-tags-container" class="detected-tags"></div>
+                </div>
+                <div class="sk-bars-col">
+                    <div class="sk-lab sk-bars-head">What your text changes</div>
+                    <div id="detected-tags-container" class="detected-tags"></div>
+                    <div class="sk-ghost" aria-hidden="true"><div class="sk-gr"><i class="sk-gl" style="width:70%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:52%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:62%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:44%"></i><i class="sk-gt"></i></div><div class="sk-gcap">Apply a request and the concepts it moves appear here as bars.</div></div>
+                </div>
             </div>
             {% endif %}
 
             <!-- Condition C: the marks on the movie cards are the control; the bars show what they change (read-only) -->
             {% if steering_mode == 'examples' %}
             <div class="example-steering" id="example-steering">
-                <div class="text-steering-hint" id="example-marks-count">No marks in this round yet.</div>
-                <div class="text-steering-label">What your marks change</div>
-                <div id="example-bars" class="detected-tags" aria-live="polite"></div>
+                <div class="sk-cl">
+                    <div class="sk-chd"><span class="sk-lab">Your marks in this round</span><span class="sk-howto" aria-hidden="true"><span class="sk-mini more"><i class="sk-plus"></i>More</span><span class="sk-mini less"><i class="sk-minus"></i>Less</span><span class="sk-under">under each poster</span></span></div>
+                    <div class="sk-stats" id="example-stats" aria-hidden="true"><div class="sk-stat more zero"><i class="sk-tri up"></i><span class="sk-n">0</span><span class="sk-k">more like this</span></div><div class="sk-stat less zero"><i class="sk-tri down"></i><span class="sk-n">0</span><span class="sk-k">less like this</span></div></div>
+                    <div class="sk-cnote"><span class="text-steering-hint" id="example-marks-count">No marks in this round yet.</span><span class="sk-q"> Press a mark again to remove it.</span></div>
+                </div>
+                <div class="sk-bars-col">
+                    <div class="text-steering-label sk-lab sk-bars-head">What your marks change</div>
+                    <div id="example-bars" class="detected-tags" aria-live="polite"></div>
+                    <div class="sk-ghost" aria-hidden="true"><div class="sk-gr"><i class="sk-gl" style="width:70%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:52%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:62%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:44%"></i><i class="sk-gt"></i></div><div class="sk-gcap">Mark a movie and the concepts it moves appear here as bars.</div></div>
+                </div>
             </div>
             {% endif %}
 
@@ -461,7 +481,7 @@
         }
         function requestChipHtml(e, removable) {
             const name = escapeText(e.query || e.phrase || '');
-            return `<span class="text-request-chip${e.new ? ' is-new' : ''}">${e.sign > 0 ? 'more' : 'less'}: ${name}`
+            return `<span class="text-request-chip${e.new ? ' is-new' : ''}" data-sign="${e.sign > 0 ? 1 : -1}" title="${e.sign > 0 ? 'more' : 'less'}: ${name}">${e.sign > 0 ? 'more' : 'less'}: ${name}`
                 + `${e.count > 1 ? ` <b class="text-request-count">x${e.count}</b>` : ''}`
                 + (removable ? `<button type="button" class="text-request-remove" aria-label="Remove ${e.sign > 0 ? 'more' : 'less'}: ${name}" data-remove-key="${escapeText(e.key || '')}">&times;</button>` : '')
                 + '</span>';
@@ -984,6 +1004,9 @@
             renderLockedSelection();
             fitStrip();
             fitSliderGrid();
+            fitRequestChips();
+            fitBars(document.getElementById('detected-tags-container'));
+            fitBars(document.getElementById('example-bars'));
         }
 
         // The window's size changed: the solver again, then what depends on it (coalesced; never at the end of a render).
@@ -991,7 +1014,10 @@
         function scheduleLayout() {
             if (layoutQueued) return;
             layoutQueued = true;
-            requestAnimationFrame(() => { layoutQueued = false; applyLayout(); fitStrip(); fitSliderGrid(); });
+            requestAnimationFrame(() => {
+                layoutQueued = false; applyLayout(); fitStrip(); fitSliderGrid(); fitRequestChips();
+                fitBars(document.getElementById('detected-tags-container')); fitBars(document.getElementById('example-bars'));
+            });
         }
         window.addEventListener('resize', scheduleLayout);
         window.addEventListener('orientationchange', scheduleLayout);
@@ -1054,6 +1080,7 @@
             document.getElementById('apply-btn')?.classList.toggle('idle', pending === 0);   // style only: the button stays enabled
             renderCoach();
             renderSliderHint();
+            markTextApply();
         }
 
         // ---- the strip above the list: what the list on screen follows (display only, no events) ----
@@ -1579,6 +1606,8 @@
             if (box) box.innerHTML = conceptBarsHtml(shown, 'Concepts moved by your marks (read-only)');
             const count = document.getElementById('example-marks-count');
             if (count) count.textContent = marksCountText(exampleMarks, blockMarks);
+            renderMarkStats();
+            fitBars(box);
         }
 
         function markBarHtml(movieId) {
@@ -1659,9 +1688,12 @@
             const box = document.getElementById('text-requests');
             const list = document.getElementById('text-requests-list');
             if (!box || !list) return;
+            const legend = document.getElementById('sk-req-legend');
             if (TEXT_ACCUMULATES) {
                 box.style.display = reqState.acting.length ? '' : 'none';
                 list.innerHTML = reqState.acting.map(e => requestChipHtml(e, true)).join('');
+                if (legend) legend.textContent = reqState.acting.some(e => e.new) ? 'dashed: waits for Get Recommendations' : '';
+                fitRequestChips();
                 renderControlState();
                 return;
             }
@@ -1669,7 +1701,117 @@
             list.innerHTML = requestInForce
                 ? `<span class="text-request-chip">“${escapeText(requestInForce)}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>`
                 : '';
+            fitRequestChips();
             renderControlState();
+        }
+
+        // T: the requests are chips on at most two rows (three in a tall console). The older ones that act already fold into
+        // "+n earlier" (the ones that wait fold last); the button opens them in the same place, "Show fewer" closes them. The
+        // buttons sit beside the list, never inside it (the list is replaced as a whole on every change). Display only.
+        let foldOpen = false;
+        let fitting = false;
+        function fitRequestChips() {
+            const wrap = document.getElementById('sk-reqs');
+            const list = document.getElementById('text-requests-list');
+            const box = document.getElementById('text-requests');
+            if (!wrap || !list || !box || fitting) return;
+            fitting = true;
+            try {
+                const chips = Array.from(list.querySelectorAll('.text-request-chip'));
+                const reset = () => {
+                    wrap.querySelectorAll('#req-fold, #req-unfold').forEach(node => node.remove());
+                    wrap.classList.remove('sk-open');
+                    wrap.style.removeProperty('--sk-reqmax');
+                    chips.forEach(chip => { chip.style.display = ''; });
+                };
+                reset();
+                if (!chips.length || box.style.display === 'none') return;
+                const zone = box.closest('.text-steering');
+                const room = () => !zone || zone.scrollHeight <= zone.clientHeight + 1;   // the box and its hint keep their room
+                const rows = extra => new Set(chips.filter(chip => chip.style.display !== 'none').concat(extra ? [extra] : [])
+                    .map(node => node.offsetTop)).size;
+                const attempt = (limit, compact) => {
+                    reset();
+                    box.classList.toggle('sk-compact', compact);
+                    if (rows() <= limit) return room();
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'sk-chip-earlier';
+                    wrap.insertBefore(btn, list);
+                    if (foldOpen) {
+                        btn.id = 'req-unfold';
+                        btn.textContent = 'Show fewer';
+                        btn.title = 'Show only the newest requests';
+                        wrap.classList.add('sk-open');
+                        wrap.style.setProperty('--sk-reqmax', (compact ? limit * 26 + (limit - 1) * 3 : limit * 28 + (limit - 1) * 4) + 'px');
+                        return room();
+                    }
+                    btn.id = 'req-fold';
+                    const order = chips.map((chip, k) => k).sort((a, b) =>
+                        (chips[a].classList.contains('is-new') ? 1 : 0) - (chips[b].classList.contains('is-new') ? 1 : 0) || a - b);
+                    const names = [];
+                    let hidden = 0;
+                    const hideNext = () => {
+                        const chip = chips[order[hidden]];
+                        chip.style.display = 'none';
+                        names.push(chip.firstChild ? chip.firstChild.textContent.trim() : '');
+                        hidden += 1;
+                        btn.textContent = `+${hidden} earlier`;
+                    };
+                    hideNext();
+                    while (rows(btn) > limit && hidden < chips.length) hideNext();
+                    btn.title = names.join(', ') + ' (click to show all)';
+                    return room();
+                };
+                // two rows (three in a tall console); when the zone would not hold the box and its hint, chips 2 px lower, then one row fewer
+                const tall = (parseInt(getComputedStyle(document.body).getPropertyValue('--sk-con'), 10) || 186) >= 205;
+                const plans = tall ? [[3, false], [3, true], [2, false], [2, true], [1, true]] : [[2, false], [2, true], [1, true]];
+                let plan = 0;
+                while (!attempt(plans[plan][0], plans[plan][1]) && plan < plans.length - 1) plan += 1;
+                if (!wrap.querySelector('#req-fold, #req-unfold')) foldOpen = false;
+            } finally {
+                fitting = false;
+            }
+        }
+
+        // T and C: the bars show as many rows as the zone holds, never a half row (the weakest go first; display only).
+        function fitBars(box) {
+            const col = box ? box.closest('.sk-bars-col') : null;
+            if (!col) return;
+            const rows = Array.from(box.querySelectorAll('.text-bridge-row'));
+            rows.forEach(row => { row.style.display = ''; });
+            let shown = rows.length;
+            while (shown > 1 && col.scrollHeight > col.clientHeight + 1) {
+                shown -= 1;
+                rows[shown].style.display = 'none';
+            }
+        }
+
+        ['detected-tags-container', 'example-bars'].forEach(id => {
+            const box = document.getElementById(id);
+            if (box) new MutationObserver(() => fitBars(box)).observe(box, { childList: true });
+        });
+
+        function renderMarkStats() {
+            const list = exampleMarksPayload(exampleMarks);
+            const more = list.filter(m => m.direction === 1).length;
+            const less = list.length - more;
+            const box = document.getElementById('example-stats');
+            if (!box) return;
+            [['more', more], ['less', less]].forEach(([kind, n]) => {
+                const stat = box.querySelector('.sk-stat.' + kind);
+                if (!stat) return;
+                stat.classList.toggle('zero', n === 0);
+                const num = stat.querySelector('.sk-n');
+                if (num && num.textContent !== String(n)) num.textContent = String(n);
+            });
+        }
+
+        // T: the button is lit while the box holds text (style only; it applies the request as before)
+        function markTextApply() {
+            const btn = document.getElementById('parse-text-btn');
+            const box = document.getElementById('text-input');
+            if (btn && box) btn.classList.toggle('sk-apply-on', !!box.value.trim());
         }
 
         // T: the bars of the whole acting state (the active clauses and this round's draft), under their heading
@@ -1832,9 +1974,9 @@
                     // Nothing found: nothing changed (the request in force and its bars stay).
                     appliedTextQuery = query;
                     if (noMatchBox) {
-                        noMatchBox.textContent = data.message || `Nothing found for “${query}”, so nothing changed.`;
+                        // the page's own line (the server's message carries an example request, which the study page never shows)
+                        noMatchBox.textContent = `Nothing found for “${query}”, so nothing changed.`;
                         noMatchBox.style.display = '';
-                        noMatchBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });   // the control area scrolls
                     }
                     renderControlState();
                     return false;
@@ -2218,10 +2360,14 @@
             if (event.target && event.target.dataset && event.target.dataset.removeKey) {
                 logUiEvent('ui-event', { action: 'remove-request', source: 'text' });
                 const key = event.target.dataset.removeKey;
-                runBusy(() => removeClause(key));
+                runBusy(() => removeClause(key)).then(() => moveFocus('#text-requests-list .text-request-remove, #text-input'));
+            } else if (event.target && event.target.id === 'req-fold') {
+                foldOpen = true; fitRequestChips(); moveFocus('#req-unfold');
+            } else if (event.target && event.target.id === 'req-unfold') {
+                foldOpen = false; fitRequestChips(); moveFocus('#req-fold');
             } else if (event.target && event.target.dataset && event.target.dataset.removeRequest) {
                 logUiEvent('ui-event', { action: 'remove-request', source: 'text' });
-                runBusy(() => removeRequestInForce('remove', true));
+                runBusy(() => removeRequestInForce('remove', true)).then(() => moveFocus('#text-input'));
             }
         });
         // Enter applies the request (Shift+Enter is a new line); the box keeps its length limit.
@@ -2237,7 +2383,7 @@
             if (!textInput || !counter) return;
             const update = () => {
                 const length = textInput.value.length;
-                counter.textContent = `(${length} / ${TEXT_STEERING_MAX_CHARS})`;
+                counter.textContent = `${length} / ${TEXT_STEERING_MAX_CHARS}`;
                 counter.classList.toggle('text-danger', length >= TEXT_STEERING_MAX_CHARS);
             };
             textInput.addEventListener('input', update);
