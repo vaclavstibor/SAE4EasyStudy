@@ -72,6 +72,7 @@ Useful options:
 | `--show-resolution-gate` | Keep the "minimum screen resolution" overlay in narrow shots. |
 | `--timeout 300` | Seconds for slow server steps (model load, first recommendations). |
 | `--early-finish all` | Every block ends in round 2 with "Finish with this list" (default `none`: every block runs to its final list). |
+| `--skin light\|dark` | The steering page's look, written as the study setting `steering_theme` through the create route (default `light`, what participants get; `dark` is the study setting for the dark look; `ui_inprocess.py` has the same flag). |
 
 ## Check the event log (full walk)
 

@@ -56,7 +56,8 @@ def _page(iteration, **extra):
 def test_the_page_of_round_1_is_the_starting_list():
     raw, page = _page(1)
     assert "Starting list:" in page and "this is where you begin" in page
-    assert "Steer them with the panel on the right" in page
+    assert "Steer them with the controls below, then click Get Recommendations." in page  # the console is under the list (2026-12-02)
+    assert "These movies are based only on the movies you picked." in page  # the preregistered line stays whole
     assert 'class="list-head approval-card has-sub is-starting"' in page
     assert 'class="recommendations-section is-starting"' in page
     assert "locked" not in page.split('id="steering-panel"')[0].split("<div class=\"control steering-panel")[-1]

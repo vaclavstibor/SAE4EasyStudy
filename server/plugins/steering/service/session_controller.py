@@ -414,5 +414,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         # T's three example requests under the box (study option text_examples, default on; the three-way study keeps
         # only the hint and "Press Enter to apply.": author 2026-11-28, Q2)
         "text_examples": conf.get("text_examples", True) is not False,
+        # The look of the steering page: a study setting, never a control on the page (a look chosen by the participant
+        # would be an uncontrolled difference between participants). "light" is the default; anything but "dark" is light.
+        "steering_theme": "dark" if conf.get("steering_theme") == "dark" else "light",
         "reranking_strategy": conf.get("reranking_strategy", "feature-conditioned"),
     }

@@ -405,6 +405,9 @@ def normalize_study_config(conf):
         "max_query_chars": int((raw_text_cfg or {}).get("max_query_chars") or 200),
     }
     conf["reranking_strategy"] = normalize_reranking_strategy(conf.get("reranking_strategy"))
+    # the look of the steering page (a study setting, not a control; console 2026-12-02): "light" unless "dark", recorded in
+    # the config snapshot of the export so the analysis knows which look ran
+    conf["steering_theme"] = "dark" if conf.get("steering_theme") == "dark" else "light"
     conf["text_evidence"] = normalize_text_evidence(conf.get("text_evidence"))
     conf["text_centroid"] = normalize_text_centroid(conf.get("text_centroid"))
     conf["text_bridge"] = normalize_text_bridge(conf.get("text_bridge"))

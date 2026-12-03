@@ -836,7 +836,7 @@ def block(w: Walk, pos: int):
         copy: document.getElementById('approval-copy').innerText.trim()})""")
     record("round 1: the starting list, no selection button, panel open, Get Recommendations enabled", tag + "_it1",
            m["title"].startswith("Starting list") and not m["button"] and not m["locked"] and not m["step2"] and m["apply"]
-           and "panel on the right" in m["copy"], str(m))
+           and "controls below" in m["copy"], str(m))   # console (2026-12-02): the controls are under the list
     page.locator(".recommendations-scroll .rec-card").first.click()
     record("round 1: a click on a poster selects nothing", tag + "_it1",
            not page.locator(".recommendations-scroll .rec-card.selected").count(), "")
@@ -1112,12 +1112,18 @@ def walk(args):
     work = Path(args.work or tempfile.mkdtemp(prefix="ui_inprocess_")).resolve()
     work.mkdir(parents=True, exist_ok=True)
     config = Path(args.config).resolve()
+    if getattr(args, "skin", "light") != "light":
+        # the steering page's look is a study setting (steering_theme), written into the study's config before the real create route
+        conf = json.loads(config.read_text(encoding="utf-8"))
+        conf["steering_theme"] = args.skin
+        config = work / ("study_%s.json" % args.skin)
+        config.write_text(json.dumps(conf), encoding="utf-8")
     app = build_app(work, config)
     if args.order:
         fix_block_order(args.order, config)
     guid, conf = create_study(app, config)
     errors, console = [], []
-    metrics = {"config": str(config.relative_to(REPO)), "guid": guid, "app_errors": errors, "console": console,
+    metrics = {"config": str(config.relative_to(REPO)) if config.is_relative_to(REPO) else str(config), "skin": getattr(args, "skin", "light"), "guid": guid, "app_errors": errors, "console": console,
                "started": time.strftime("%Y-%m-%d %H:%M:%S")}
     with sync_playwright() as p:
         browser = p.chromium.launch()  # pipe transport: no port is opened
@@ -1996,6 +2002,8 @@ def main(argv=None):
     ap.add_argument("--pattern", default="*.html")
     ap.add_argument("--widths", default="1440,1280")
     ap.add_argument("--check", action="store_true", help="run the regression checks; exit 1 when one fails")
+    ap.add_argument("--skin", choices=("light", "dark"), default="light",
+                    help="the steering page's look: the study setting steering_theme (default light, what participants get)")
     ap.add_argument("--order", default="s,c,t", help="the walk's block order as model ids ('' = the app's own)")
     ap.add_argument("--admin", action="store_true", help="shoot the researcher pages instead (see admin_walk)")
     ap.add_argument("--admin-form", action="store_true", help="with --admin: make the studies through the form")

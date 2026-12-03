@@ -8,8 +8,52 @@
     {% if eventlog_snippet is defined %}{{ eventlog_snippet("steering") }}{% endif %}
 <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
 </head>
-<body class="steer-page">
-    <div class="toast-container" id="toast-container"></div>
+<body class="steer-page" data-skin="{{ steering_theme|default('light') }}">
+    {# the layout solver runs before the first paint (the page has no scroll: every size comes from the window) #}
+    <script>
+        // The console's geometry: a pure function of the window (and of the strip's line count), ported from the approved
+        // mock-up's solver. Returns the sizes the stylesheet reads as --sk-* variables. Display only.
+        function steerLayout(W, H, opts) {
+            const stripLines = Math.max(1, Math.min(4, (opts && opts.stripLines | 0) || 1));   // lines of the strip above the list
+            const big = W >= 1700, mid = W >= 1440;
+            const side = big ? 24 : 16, gap = big ? 10 : mid ? 8 : 6;
+            const bar = H >= 800 ? 48 : H >= 690 ? 42 : H >= 600 ? 36 : 32;
+            const tall = H >= 800;
+            const lg = tall ? 10 : 2;
+            const st = (tall ? 24 : 22) + 18 * (stripLines - 1);
+            const padT = tall ? 12 : 6, foot = tall ? 30 : 28, fg = tall ? 6 : 4, extra = foot + fg;
+            const conMin = H >= 800 ? 214 : H >= 690 ? 186 : H >= 600 ? (W > 1330 ? 186 : 172) : 150;
+            const conMax = H >= 800 ? 226 : H >= 690 ? 230 : 190;
+            const colW = (W - 2 * side - 9 * gap) / 10, phMax = Math.floor(colW * 1.5);
+            // the poster takes the full column at 5:7; the console gets what is left, between its minimum and its cap
+            const ideal = Math.round(colW * 1.4), need = 2 * (ideal + extra) + gap + 2 * padT + st + lg;
+            const con = Math.max(conMin, Math.min(conMax, H - bar - need));
+            let ph = Math.floor((H - bar - con - 2 * padT - gap - st - lg) / 2 - extra);
+            if (ph > phMax) ph = phMax;
+            if (ph < 60) ph = 60;
+            const pw = Math.max(40, Math.floor(Math.min(colW, ph / 1.4)));
+            const L = H - bar - con, slack = Math.max(0, L - (2 * (ph + extra) + gap + 2 * padT + st + lg));
+            const rg = gap + Math.min(tall ? 28 : 16, Math.round(slack * 0.4));
+            const lpad = Math.max(padT, Math.round((L - (2 * (ph + extra) + rg + st + lg)) / 2));
+            return { side, gap, bar, rg, lgap: lg, ph, pw, con: Math.round(con), lpad, foot, fg, st, lg, tall,
+                     scols: W <= 1330 ? 4 : 6, srows: W <= 1330 ? 4 : 3 };
+        }
+        // Writes the solver's sizes on <body>. Runs at the first paint, on resize (coalesced), when the fonts are ready
+        // and when the strip changes between one and two lines; never at the end of a render.
+        function applyLayout() {
+            const body = document.body;
+            if (!body) return;
+            const W = window.innerWidth, H = window.innerHeight;
+            const r = steerLayout(W, H, { stripLines: window.skStripLines || 1 });
+            const set = (name, value) => body.style.setProperty('--sk-' + name, value + 'px');
+            ['side', 'gap', 'bar', 'rg', 'lgap', 'ph', 'pw', 'con', 'lpad', 'foot', 'fg', 'st'].forEach(k => set(k, r[k]));
+            set('H', H);
+            body.classList.toggle('sk-tall', r.tall);
+        }
+        applyLayout();
+    </script>
+    <a class="sk-skip-link" id="skip-to-steering" href="#steering-panel">Skip to the steering control</a>
+    <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
     {# a block the participant finished early shows its last list as the final list (the same page as after the last round) #}
     {% set final_list = iteration > max_iterations or (finished_early is defined and finished_early) %}
     {# round 1: the starting list comes from the picked movies only, before any steering, so there is no selection step:
@@ -17,6 +61,7 @@
     {% set starting_list = iteration == 1 and not final_list %}
     {# the slim top bar (study.css section 11): the approach and its part, the goal, the round and its four marks
        (three rounds, then the final list). Display only. #}
+    <div class="sk-app" id="steer-app">
     <header class="page-header steer-bar">
         <div class="who">
             <h1>{{ title }}</h1>
@@ -28,8 +73,9 @@
         <p class="goal-reminder" id="goal-reminder">Your goal: <em>{{ block_goal }}</em></p>
         {% endif %}
         <div class="rounds">
+            <span class="rounds-tag" id="round-tag">{% if starting_list %}Starting list{% endif %}</span>
             <span class="iteration-badge" id="iteration-badge">{% if final_list %}Final list{% else %}Round <span id="current-iteration">{{ iteration }}</span> of {{ max_iterations }}{% endif %}</span>
-            <span class="round-marks" id="round-marks" aria-hidden="true">{% for k in range(max_iterations + 1) %}<i{% if k < iteration %} class="on"{% endif %}></i>{% endfor %}</span>
+            <span class="round-marks" id="round-marks" aria-hidden="true">{% for k in range(max_iterations + 1) %}<i{% if final_list or k < iteration %} class="on{% if (final_list and k == max_iterations) or (not final_list and k == iteration - 1) %} cur{% endif %}"{% endif %}></i>{% endfor %}</span>
             <span id="round-then"{% if final_list %} style="display:none"{% endif %}>then the final list</span>
         </div>
     </header>
@@ -37,12 +83,14 @@
     {# one frame in S, T and C: the list left (its step 1 heading stays in view), one panel right that stays in view #}
     <main class="steer-frame steering-layout{% if not enable_comparison %} is-split{% endif %}">
         <section class="recommendations-section{% if starting_list %} is-starting{% endif %}" id="recommendations-section">
-            {# step 1: the heading, a line under it (how to select in round 1; from round 2 what the list follows, or the
-               no-change note), the count and the confirm button at its right #}
+            {# the strip above the list (D5 of the console plan): which list this is, and what it follows (round 1: that it is
+               the starting list; later the moved controls, or that nothing was changed). The criterion and the steps are in
+               the console's first zone; the heading below stays for screen readers. #}
             <div class="list-head approval-card{% if preferences_approved %} approved{% endif %}{% if not preferences_approved and not final_list %} has-sub{% endif %}{% if starting_list %} is-starting{% endif %}" id="approval-card">
                 <div class="list-head-text">
-                    <h2 class="approval-title" id="approval-title">{% if final_list %}<span class="step">Final list:</span>select movies you would consider watching in the near future{% elif starting_list %}<span class="step">Starting list:</span>this is where you begin{% else %}<span class="step">Step 1</span>Select movies you would consider watching in the near future{% endif %}</h2>
-                    <div class="approval-copy" id="approval-copy"{% if (preferences_approved and not starting_list) or final_list %} style="display:none"{% endif %}>{% if starting_list %}These movies are based only on the movies you picked. Steer them with the panel on the right, then click Get Recommendations.{% else %}Click a poster to select it, click it again to undo. Then confirm with the button on the right.{% endif %}</div>
+                    <span class="sk-strip-name" id="sk-strip-name">{% if final_list %}Final list{% elif starting_list %}Starting list{% else %}Round {{ iteration }} list{% endif %}</span>
+                    <h2 class="approval-title sr-only" id="approval-title">{% if final_list %}<span class="step">Final list:</span>select movies you would consider watching in the near future{% elif starting_list %}<span class="step">Starting list:</span>this is where you begin{% else %}<span class="step">Step 1</span>Select movies you would consider watching in the near future{% endif %}</h2>
+                    <div class="approval-copy" id="approval-copy"{% if (preferences_approved and not starting_list) or final_list %} style="display:none"{% endif %}>{% if starting_list %}<span class="sk-copy-1">These movies are based only on the movies you picked.</span> <span class="sk-copy-2">Steer them with the controls below, then click Get Recommendations.</span>{% else %}Click a poster to select it, click it again to undo. Then confirm with the button on the right.{% endif %}</div>
                     {# what the list on screen follows (display only, filled from the page's own state after each new list) #}
                     <div class="list-basis" id="list-basis" style="display:none">
                         <div class="list-basis-body" id="list-basis-body"></div>
@@ -50,10 +98,7 @@
                     {% if not enable_comparison %}
                     <div class="no-change-note" id="no-change-note" role="status" aria-live="polite" style="display:none"></div>
                     {% endif %}
-                </div>
-                <div class="confirm approval-row">
-                    <span class="approval-count" id="approval-count"></span>
-                    <button class="btn primary" id="approve-preferences-btn">I'm done with the selection</button>
+                    <span class="sk-strip-hint" aria-hidden="true">Hover a poster for its plot.</span>
                 </div>
             </div>
             <div class="recommendations-row {% if not enable_comparison %}single-model{% endif %}">
@@ -100,9 +145,17 @@
             {% endif %}
         </section>
 
-        <aside class="control-column{% if final_list %} is-final{% endif %}" aria-label="Your steps in this round">
+        {% set sk_complete = iteration_locked_final and preferences_approved %}
+        {# the console: three zones under the list. A the steps of the round (display only), B the control (the only part
+           that differs between the three approaches), C the buttons. The classes after control-column mirror the page's
+           state for the stylesheet (script: mirrorConsole). #}
+        <aside class="control-column console{% if final_list %} is-final{% endif %}{% if starting_list %} sk-starting{% elif sk_complete %} sk-complete{% elif not preferences_approved %} sk-selecting{% else %} sk-approved{% endif %}" aria-label="Your steps in this round">
+        <section class="sk-zone sk-zone-a" id="zone-coach">
+            <ol class="sk-coach-steps" id="coach-steps" aria-label="Steps of this round"></ol>
+            <div class="sr-only" id="sk-coach-live" role="status" aria-live="polite"></div>
+        </section>
         <!-- Step 2: the same panel in every condition; only the control in its body differs -->
-        <div class="control steering-panel {% if (not preferences_approved and not starting_list) or iteration_locked_final %}locked{% endif %}" id="steering-panel">
+        <div class="control steering-panel {% if (not preferences_approved and not starting_list) or iteration_locked_final %}locked{% endif %}" id="steering-panel" tabindex="-1">
             <div class="steering-lock-overlay"></div>
             {# shown only while the panel waits for the selection to be confirmed (script: panel class awaiting-selection) #}
             <div class="lock-hint" id="lock-hint" role="status">Confirm your selection to steer the next list</div>
@@ -248,39 +301,13 @@
             {% endif %}
             </div>
 
-            {# the footer: under the control in every condition (inside the panel, so the lock covers it) #}
-            <div class="control-footer" id="control-footer">
-                <div class="control-state" id="control-state" role="status" aria-live="polite"></div>
-                <!-- Undo and reset: the same bar in every condition; only the control above differs -->
-                {% if steering_mode != 'none' %}
-                <div class="control-bar" id="control-bar">
-                    <button type="button" class="btn quiet small" id="undo-btn" disabled>Undo last change</button>
-                    {% if 'reset' in enabled_modalities %}
-                    <button type="button" class="btn quiet small" id="reset-all-btn" disabled>Reset all controls</button>
-                    {% endif %}
-                </div>
-                {% endif %}
-
-                <div class="action-buttons" id="action-buttons">
-                    <button class="btn primary big" id="apply-btn">Get Recommendations</button>
-                    {# from round 2 on, once the selection is confirmed: the list on screen can be the final list #}
-                    <button type="button" class="btn big" id="finish-early-btn" hidden>Finish with this list</button>
-                </div>
-                <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-text" hidden>
-                    <p id="finish-confirm-text">Finish this part with this list? It becomes your final list and you get no new recommendations. Changes you have not sent are dropped.</p>
-                    <div class="finish-confirm-buttons">
-                        <button type="button" class="btn primary" id="finish-yes-btn">Yes, finish</button>
-                        <button type="button" class="btn" id="finish-no-btn">Keep going</button>
-                    </div>
-                </div>
-            </div>
         </div>
 
         {# the final list: step 2 gives way to this note (the same words in every condition) #}
         <div class="control final-note" id="final-note">
             <div class="control-head">
                 <h3>This is the last selection in this part.</h3>
-                <p>Click a poster to select it, then confirm with the button above the list.</p>
+                <p>Click a poster to select it, then confirm with the button on the right.</p>
             </div>
         </div>
 
@@ -288,6 +315,7 @@
         <div class="control steering-lock-message" id="steering-lock-message">
             {% if is_sequential %}
             <div class="control-head" id="phase-complete-content">
+                <div class="sk-lock-grid">
                 <h3>Approach complete</h3>
                 {% if has_phase_questionnaire_for_current_phase %}
                 <p>You have completed all rounds of this approach. A short questionnaire follows.</p>
@@ -303,21 +331,57 @@
                     Continue to Next Approach &rarr;
                     {% endif %}
                 </a>
+                </div>
             </div>
             <div class="control-head" id="study-complete-content" style="display:none;">
+                <div class="sk-lock-grid">
                 <h3>All Approaches Complete!</h3>
                 <p>You have completed all approaches. A short questionnaire follows before we finish.</p>
                 <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
                     Continue &rarr;
                 </a>
+                </div>
             </div>
             {% else %}
             <div class="control-head" id="study-complete-content">
+                <div class="sk-lock-grid">
                 <h3>Study Complete!</h3>
                 <p>You have completed all rounds. A short questionnaire follows.</p>
                 <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
                     Continue &rarr;
                 </a>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        {# zone C: the buttons (a sibling of the panel since the console redesign; the lock is applied by the script) #}
+        <div class="control-footer" id="control-footer">
+            <div class="control-state" id="control-state" role="status" aria-live="polite"></div>
+            {# step 1 (from round 2 on, and on the final list): how many movies are selected, and the confirm button #}
+            <div class="approval-group" id="approval-group">
+                <span class="approval-count" id="approval-count"></span>
+                <button class="btn primary big" id="approve-preferences-btn">I'm done with the selection</button>
+            </div>
+            <div class="action-buttons" id="action-buttons">
+                <button class="btn primary big" id="apply-btn">Get Recommendations</button>
+                {# from round 2 on, once the selection is confirmed: the list on screen can be the final list #}
+                <button type="button" class="btn big" id="finish-early-btn" hidden>Finish with this list</button>
+            </div>
+            <p class="sk-micro" id="sk-micro"></p>
+            <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-text" hidden>
+                <p id="finish-confirm-text"><span class="sk-finq">Finish this part with this list?</span> It becomes your final list and you get no new recommendations. Changes you have not sent are dropped.</p>
+                <div class="finish-confirm-buttons">
+                    <button type="button" class="btn primary big" id="finish-yes-btn">Yes, finish</button>
+                    <button type="button" class="btn big" id="finish-no-btn">Keep going</button>
+                </div>
+            </div>
+            <!-- Undo and reset: the same bar in every condition; only the control above differs -->
+            {% if steering_mode != 'none' %}
+            <div class="control-bar" id="control-bar">
+                <button type="button" class="btn quiet small" id="undo-btn" disabled>Undo last change</button>
+                {% if 'reset' in enabled_modalities %}
+                <button type="button" class="btn quiet small" id="reset-all-btn" disabled>Reset all controls</button>
+                {% endif %}
             </div>
             {% endif %}
         </div>
@@ -328,6 +392,7 @@
     <div class="loading-overlay hidden" id="loading-overlay">
         <div class="loading-box" role="status"><span class="spinner" aria-hidden="true"></span>Generating recommendations...</div>
     </div>
+    </div>{# /#steer-app #}
 
     <div id="resolutionOverlay" class="resolution-overlay" aria-hidden="true">
         <div class="resolution-dialog">
@@ -415,6 +480,7 @@
             if (copy) copy.textContent = 'Click a poster to select it, click it again to undo. Then confirm with the button on the right.';
             const step2 = document.getElementById('step2-label');
             if (step2) step2.hidden = false;
+            refreshStripName();
         }
         const _iterationLockedFinal = {{ 'true' if iteration_locked_final else 'false' }};
         let isStudyLocked = _iterationLockedFinal && preferencesApproved;
@@ -488,6 +554,26 @@
             if (panel) panel.classList.toggle('awaiting-selection', !!(locked && awaitingSelection));
             // condition C: the marks are step 2, like the sliders and the text box (after the selection)
             document.querySelectorAll('.mark-btn').forEach(button => { button.disabled = locked; });
+            mirrorConsole();
+        }
+
+        // The console's state classes and the list's, for the stylesheet (display only): which of the three zones' variants
+        // shows. Called wherever the page's state changes (setSteeringLocked, refreshConsoleView).
+        function mirrorConsole() {
+            const con = document.querySelector('.console');
+            if (!con) return;
+            const panel = document.getElementById('steering-panel');
+            const locked = !!panel && panel.classList.contains('locked');
+            con.classList.toggle('sk-starting', startingList);
+            con.classList.toggle('sk-complete', isStudyLocked);
+            con.classList.toggle('sk-selecting', !startingList && !isStudyLocked && !preferencesApproved);
+            con.classList.toggle('sk-approved', !startingList && !isStudyLocked && preferencesApproved);
+            con.classList.toggle('locked', locked);
+            con.classList.toggle('awaiting-selection', !!panel && panel.classList.contains('awaiting-selection'));
+            const ask = document.getElementById('finish-confirm');
+            con.classList.toggle('sk-asking', !!ask && !ask.hidden);   // the finish question replaces zone C's contents
+            // the marks (C) show while step 2 is open; Select / Plot in the foot of a card otherwise
+            document.getElementById('recommendations-section')?.classList.toggle('sk-steer-open', !locked);
         }
 
         function steeringIsLocked() {
@@ -513,6 +599,7 @@
             if (!lockMessage || !recSection) return;
             lockMessage.classList.toggle('visible', isStudyLocked);
             recSection.classList.toggle('final-locked', isStudyLocked);
+            refreshConsoleView();
         }
 
         // The fourth list: only the selection is left (step 2 gives way to the final note; the same words in every
@@ -538,10 +625,184 @@
 
         // The top bar's four marks: one per round, the fourth for the final list (display only).
         function renderRoundMarks(iteration, maxIter) {
-            document.querySelectorAll('#round-marks i').forEach((mark, k) => mark.classList.toggle('on', k < iteration));
+            const marks = document.querySelectorAll('#round-marks i');
+            marks.forEach((mark, k) => {
+                mark.classList.toggle('on', k < iteration);
+                mark.classList.toggle('cur', k === Math.min(iteration, marks.length) - 1);   // the current round's mark
+            });
             const then = document.getElementById('round-then');
             if (then) then.style.display = iteration > maxIter ? 'none' : '';
         }
+
+        // ---- the console's first zone: the steps of this round (display only, no control inside) ----
+        // Pure; unit-tested in tests/plugins/steering. ``s``: {starting, selecting, final, complete, finishAsk, pending
+        // (changes waiting, a typed but unapplied request not counted), round, maxRound, selected, steer (the condition's
+        // instruction sentence), criterion, copy, questionnaire}. Returns the steps: {label, state: done | cur | todo | lock,
+        // guide, sub, small, long}. The labels and the words are the same in S, T and C; only ``steer`` is the condition's.
+        function coachSteps(s) {
+            const pick = 'Pick movies you would watch';
+            const next = s.round >= s.maxRound ? 'Get the final list' : 'Get the next list';
+            const after = s.questionnaire ? 'Questionnaire' : 'Next';
+            const n = s.selected || 0;
+            if (s.complete) {
+                return [{ label: pick, state: 'done' },
+                        { label: after, state: 'cur', guide: 'You finished this approach.', sub: s.questionnaire ? 'A short questionnaire follows.' : '' }];
+            }
+            if (s.final) {
+                return [{ label: pick, state: 'cur', guide: s.criterion, sub: s.copy, long: true }, { label: after, state: 'lock' }];
+            }
+            if (s.starting) {
+                if (s.pending > 0) {
+                    return [{ label: 'Steer the list', state: 'done' },
+                            { label: 'Get your new list', state: 'cur', guide: 'Get your new list.', sub: 'Or keep editing. Undo is on the right.' },
+                            { label: pick, state: 'lock' }];
+                }
+                return [{ label: 'Steer the list', state: 'cur', guide: 'Steer the list', sub: s.steer },
+                        { label: 'Get your new list', state: 'todo' }, { label: pick, state: 'lock' }];
+            }
+            if (s.selecting) {
+                return [{ label: pick, state: 'cur', guide: s.criterion, sub: s.copy, long: true },
+                        { label: 'Steer the list', state: 'lock' }, { label: next, state: 'lock' }];
+            }
+            const confirmed = { label: 'Selection confirmed', small: `${n} ${n === 1 ? 'movie' : 'movies'} selected`, state: 'done' };
+            if (s.finishAsk) {
+                return [confirmed, { label: 'Steer the list', state: 'done' },
+                        { label: 'Finish or keep going', state: 'cur', guide: 'Finish here, or keep going?', sub: 'Choose on the right.' }];
+            }
+            if (s.pending > 0) {
+                return [confirmed, { label: 'Steer the list', state: 'done' },
+                        { label: next, state: 'cur', guide: s.round >= s.maxRound ? 'Get your final list.' : 'Get your next list.',
+                          sub: 'Or keep editing, or finish with this list.' }];
+            }
+            return [confirmed, { label: 'Steer the list', state: 'cur', guide: 'Steer the list', sub: s.steer },
+                    { label: next, state: 'todo' }];
+        }
+
+        const COACH_ICONS = {
+            done: '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.4 2.5 2.5 4.9-5.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+            lock: '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>'
+        };
+        let coachSignature = '', coachCurrent = null;
+
+        function coachState() {
+            const input = document.getElementById('text-input');
+            const draft = !!input && !!pendingTextToApply(input.value, appliedTextQuery);   // typed, not applied yet: one change
+            const confirmBox = document.getElementById('finish-confirm');
+            const sentence = id => (document.querySelector(id)?.textContent || '').replace(/\s+/g, ' ').trim();
+            return {
+                starting: startingList,
+                selecting: !startingList && !isStudyLocked && !isFinalIterationPending && !preferencesApproved,
+                final: isFinalIterationPending && !isStudyLocked,
+                complete: isStudyLocked,
+                finishAsk: !!confirmBox && !confirmBox.hidden,
+                pending: Math.max(0, pendingChangeCount() - (draft ? 1 : 0)),
+                round: currentIteration, maxRound: CONFIG.maxIterations,
+                selected: document.querySelectorAll('.recommendations-scroll .rec-card.selected').length,
+                steer: sentence('.steering-instructions'),
+                criterion: 'Select movies you would consider watching in the near future',
+                copy: 'Click a poster to select it, click it again to undo. Then confirm with the button on the right.',
+                questionnaire: {{ 'true' if has_phase_questionnaire_for_current_phase else 'false' }}
+            };
+        }
+
+        function renderCoach() {
+            if (!controlStateReady) return;
+            const list = document.getElementById('coach-steps');
+            if (!list) return;
+            const steps = coachSteps(coachState());
+            const signature = JSON.stringify(steps);
+            if (signature === coachSignature) return;
+            coachSignature = signature;
+            list.innerHTML = steps.map((st, k) => {
+                const mark = st.state === 'done' ? COACH_ICONS.done : st.state === 'lock' ? COACH_ICONS.lock : String(k + 1);
+                const state = st.state === 'cur' ? 'sk-cur' : 'sk-' + st.state;
+                if (st.state === 'cur') {
+                    return `<li class="sk-step ${state}${st.long ? ' sk-long' : ''}" aria-current="step"><span class="sk-no">${mark}</span><div class="sk-body">`
+                        + `<p class="sk-guide${st.long ? ' sk-guide-long' : ''}">${escapeText(st.guide || '')}</p>`
+                        + (st.sub ? `<p class="sk-sub">${escapeText(st.sub)}</p>` : '') + '</div></li>';
+                }
+                return `<li class="sk-step ${state}"${st.state === 'lock' ? ` aria-label="${escapeText(st.label)} (locked)"` : ''}>`
+                    + `<span class="sk-no">${mark}</span><span class="sk-nm">${escapeText(st.label)}`
+                    + (st.small ? `<small class="sk-small">${escapeText(st.small)}</small>` : '') + '</span></li>';
+            }).join('');
+            // one live region, and only when the current step changes (not on every keystroke)
+            const at = steps.findIndex(st => st.state === 'cur');
+            const key = at < 0 ? '' : at + ':' + steps[at].label;
+            const live = document.getElementById('sk-coach-live');
+            if (live && coachCurrent !== null && key !== coachCurrent && at >= 0) {
+                live.textContent = steps[at].label + '. ' + (steps[at].guide || '');
+            }
+            coachCurrent = key;
+        }
+
+        // Focus follows the step (display only; a programmatic focus is not logged): the target is skipped when it is not shown.
+        function moveFocus(selector) {
+            const all = typeof selector === 'string' ? Array.from(document.querySelectorAll(selector)) : [selector];
+            const el = all.find(node => node && !node.disabled && !node.hidden && node.offsetParent);
+            if (!el) return;
+            try { el.focus({ preventScroll: true }); } catch (error) { /* nothing to focus */ }
+        }
+
+        // The strip's name ("Starting list", "Round 2 list", "Final list") and the top bar's tag (display only).
+        function refreshStripName() {
+            const final = isStudyLocked || isFinalIterationPending || !!document.querySelector('.control-column.is-final');
+            const name = startingList ? 'Starting list' : final ? 'Final list' : `Round ${currentIteration} list`;
+            const el = document.getElementById('sk-strip-name');
+            if (el && el.textContent !== name) el.textContent = name;
+            const tag = document.getElementById('round-tag');
+            if (tag) tag.textContent = startingList ? 'Starting list' : '';
+        }
+
+        // The line under the main button: what comes next (display only).
+        function refreshMicro() {
+            const box = document.getElementById('sk-micro');
+            if (!box) return;
+            box.textContent = startingList ? 'Next: you pick movies from the new list.'
+                : (!isStudyLocked && !preferencesApproved) ? (isFinalIterationPending ? 'Then a short questionnaire follows.' : 'Steering opens after this.') : '';
+        }
+
+        // The strip holds one line; when what the list follows (or the no-change sentence) does not fit it, it holds two and
+        // the solver gives the posters a little less height (never truncated, never title-only).
+        function fitStrip() {
+            const strip = document.getElementById('approval-card');
+            if (!strip) return;
+            strip.classList.remove('sk-two');
+            const shown = ['approval-copy', 'list-basis', 'no-change-note'].map(id => document.getElementById(id))
+                .filter(el => el && el.style.display !== 'none');
+            const over = shown.some(el => [el].concat(Array.from(el.querySelectorAll('.list-basis-line')))
+                .some(node => node.scrollWidth > node.clientWidth + 1));
+            let lines = 1;
+            if (over) {
+                strip.classList.add('sk-two');
+                const natural = strip.querySelector('.list-head-text').getBoundingClientRect().height;
+                lines = Math.max(2, Math.min(4, Math.ceil((natural - 2) / 18)));
+            }
+            if ((window.skStripLines || 1) !== lines) {
+                window.skStripLines = lines;
+                applyLayout();
+            }
+        }
+
+        // Everything that shows the page's state outside the three controls (display only).
+        function refreshConsoleView() {
+            mirrorConsole();
+            refreshStripName();
+            refreshMicro();
+            renderCoach();
+            fitStrip();
+        }
+
+        // The window's size changed: the solver again, then what depends on it (coalesced; never at the end of a render).
+        let layoutQueued = false;
+        function scheduleLayout() {
+            if (layoutQueued) return;
+            layoutQueued = true;
+            requestAnimationFrame(() => { layoutQueued = false; applyLayout(); fitStrip(); });
+        }
+        window.addEventListener('resize', scheduleLayout);
+        window.addEventListener('orientationchange', scheduleLayout);
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleLayout);
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleLayout);
 
         // ---- the footer's state line (display only; the same words in every condition) ----
         // Pure; unit-tested in tests/plugins/steering.
@@ -596,6 +857,8 @@
             box.classList.toggle('has-pending', pending > 0 && !steeringIsLocked());
             const reset = document.getElementById('reset-all-btn');
             if (reset) reset.disabled = !somethingToReset();
+            document.getElementById('apply-btn')?.classList.toggle('idle', pending === 0);   // style only: the button stays enabled
+            renderCoach();
         }
 
         // ---- the strip above the list: what the list on screen follows (display only, no events) ----
@@ -655,12 +918,17 @@
             document.getElementById('action-buttons').hidden = true;
             document.getElementById('finish-confirm').hidden = false;
             document.getElementById('finish-no-btn')?.focus();
+            mirrorConsole();
+            renderCoach();
         }
         function hideFinishConfirm() {
             const box = document.getElementById('finish-confirm');
             if (!box || box.hidden) return;
             box.hidden = true;
             document.getElementById('action-buttons').hidden = false;
+            mirrorConsole();
+            renderCoach();
+            moveFocus('#finish-early-btn');   // back where the question was asked
         }
         // The page's own confirmation (no dialog): the list on screen becomes the block's final list. Its confirmed
         // selection counts as the final selection, nothing is fetched, changes not yet sent are dropped (and logged).
@@ -703,6 +971,7 @@
             document.getElementById('apply-btn').style.display = 'none';
             hideFinishConfirm();
             updateApprovalUI();
+            moveFocus('.steering-lock-message .lock-msg-btn');
             return true;
         }
 
@@ -799,6 +1068,8 @@
                 } else {
                     updateApprovalUI();
                 }
+                // focus follows the step: the button is gone, the control it unlocked is next
+                moveFocus(isStudyLocked ? '.lock-msg-btn' : '#text-input, #feature-search-input, .recommendations-scroll .mark-btn');
                 // no toast: step 1 itself turns into "Selection confirmed" (a toast covered it for 2.5 s)
             } catch (error) {
                 console.error(error);
@@ -1119,7 +1390,7 @@
             const button = (dir, cls, text) => `<button type="button" class="mark-btn ${cls}${mark === dir ? ' active' : ''}"
                 aria-pressed="${mark === dir}" ${locked ? 'disabled' : ''}
                 onclick="event.stopPropagation(); markFromButton(this, ${dir})"
-                onkeydown="event.stopPropagation()">${text}</button>`;
+                onkeydown="event.stopPropagation()"><span class="mk-w">${text.replace(' like this', '<span class="mk-rest"> like this</span>')}</span></button>`;
             return `<div class="rec-mark-bar" role="group" aria-label="Steer with this movie">
                 ${button(1, 'mark-more', 'More like this')}${button(-1, 'mark-less', 'Less like this')}</div>`;
         }
@@ -1692,6 +1963,7 @@
                     }
 
                     updateApprovalUI();
+                    moveFocus('.recommendations-scroll .rec-card');   // the new list is next
                     lastSearchQuery = '';
                     lastSearchResultIds = [];
                     searchQueryHistory.length = 0;
@@ -1810,6 +2082,23 @@
             return l ? `L'${l[1]}${rest}` : s;
         }
 
+        // The card's title row (display only). The title is split into spans that the stylesheet shows differently: the name
+        // (cut at a colon when it is long), the part after the colon (hidden when cut), the year (drawn beside the genre).
+        // The spans' text and the spaces between them add up to the title, byte for byte, so the card's text, which the
+        // click log records, does not change. Pure; unit-tested in tests/plugins/steering.
+        function splitCardTitle(title) {
+            const full = String(title || '');
+            const m = full.match(/^(.*?)(\s*)\((\d{4})\)$/);
+            const main = m ? m[1] : full, gap = m ? m[2] : '';
+            const k = main.indexOf(':');
+            const cut = k > 8 && full.length > 28;
+            const name = cut ? main.slice(0, k) : main, rest = cut ? main.slice(k) : '';
+            let html = `<span class="sk-t">${escapeText(name)}</span>`;
+            if (rest) html += `<span class="sk-tl">${escapeText(rest)}</span>`;
+            if (m) html += `${gap}<span class="sk-y">(<i>${m[3]}</i>)</span>`;
+            return { name, rest, gap, year: m ? m[3] : '', html };
+        }
+
         function renderRecommendations(containerId, recommendations) {
             const container = document.getElementById(containerId);
             if (!recommendations || recommendations.length === 0) {
@@ -1831,11 +2120,15 @@
                 const safeOverview = (rec.overview || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
                 const safeTitle = (rec.title || '').replace(/"/g, '&quot;');
                 const shownTitle = escapeText(naturalTitle(rec.title || ''));
+                const titleParts = splitCardTitle(naturalTitle(rec.title || ''));
+                const titleCut = !!titleParts.rest;
+                const titleHtml = titleParts.html;
                 const safeMetadata = (rec.metadata || '').replace(/"/g, '&quot;');
                 const safeUrl = (rec.url || '').replace(/"/g, '&quot;');
                 const selectedClass = isSelected ? ' selected' : '';
 
                 const markClass = CONFIG.exampleMode ? ' with-marks' : '';
+                const pressed = (startingList || isStudyLocked) ? '' : ` aria-pressed="${isSelected}"`;
                 return `
                     <div class="rec-card${selectedClass}${markClass}"
                         data-movie-id="${movieId}"
@@ -1845,48 +2138,23 @@
                         data-title="${safeTitle}"
                         data-url="${safeUrl}"
                         data-meta="${safeMetadata}"
-                        role="button"
+                        role="button"${pressed}
                         tabindex="${isStudyLocked ? '-1' : '0'}"
                         onclick="toggleLikeFromCard(this)"
                         onkeydown="onRecommendationKeydown(event, this)">
                         ${isSelected ? '<div class="rec-selected-badge">Selected</div>' : ''}
                         <div class="rec-poster" data-overview="${safeOverview}">${posterContent}</div>
                         <div class="rec-hover-info">
-                            <div class="rec-title" title="${shownTitle}">${shownTitle}</div>
+                            <div class="rec-title${titleCut ? ' sk-cut' : ''}${titleParts.year ? '' : ' sk-ny'}" title="${shownTitle}">${titleHtml}</div>
                             <div class="rec-genres">${renderGenrePills(rec.metadata || '')}</div>
-                            ${CONFIG.exampleMode ? markBarHtml(movieId) : ''}
                         </div>
+                        ${CONFIG.exampleMode ? markBarHtml(movieId) : ''}
                     </div>
                 `;
             }).join('');
             attachTooltips(container);
             renderApprovalCount();
-            clampPlots(container);
-            layoutGrid(container);
         }
-
-        // Rows are always full: the largest column count that divides the number of movies and still gives each card
-        // its minimum width (20 movies: 10 a row from a 1440 px window, else 5). Display only.
-        const MIN_CARD_PX = 88, CARD_GAP_PX = 8;
-        function gridColumns(n, widthPx) {
-            if (!n) return 5;
-            for (let d = n; d >= 1; d--) {
-                if (n % d === 0 && d * MIN_CARD_PX + (d - 1) * CARD_GAP_PX <= widthPx) return d;
-            }
-            return 1;
-        }
-        function layoutGrid(container) {
-            if (!container) return;
-            const n = container.querySelectorAll('.rec-card').length;
-            if (!n || !container.clientWidth) return;
-            container.style.setProperty('--cols', String(gridColumns(n, container.clientWidth)));
-        }
-        const gridObserver = typeof ResizeObserver === 'function'
-            ? new ResizeObserver(entries => entries.forEach(e => layoutGrid(e.target))) : null;
-        document.querySelectorAll('.recommendations-scroll').forEach(box => {
-            if (gridObserver) gridObserver.observe(box);
-        });
-        window.addEventListener('resize', () => document.querySelectorAll('.recommendations-scroll').forEach(layoutGrid));
 
         // The plot popover: one element, opened beside the card in hover (after a short delay) and in keyboard focus.
         // The card carries the plot in data-overview; nothing is logged.
@@ -1944,18 +2212,6 @@
             document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
         })();
 
-        // The plot shown over a poster on hover and on keyboard focus ends with "…" where it is cut: as many lines as
-        // the poster holds under the genres line (study.css clamps the overlay to --plot-lines). Display only.
-        function clampPlots(root) {
-            (root || document).querySelectorAll('.rec-card[data-overview]').forEach(card => {
-                const poster = card.querySelector('.rec-poster');
-                if (poster && poster.clientHeight) {
-                    card.style.setProperty('--plot-lines', String(Math.max(2, Math.floor((poster.clientHeight - 36) / 17.4))));
-                }
-            });
-        }
-        window.addEventListener('resize', () => clampPlots());
-
         // ------------------------------------------------------------------
         // Card selection logic (like-only)
         // ------------------------------------------------------------------
@@ -1986,6 +2242,7 @@
             const isSelected = !!likedMovies[movieId];
             document.querySelectorAll(`.rec-card[data-movie-id="${movieId}"]`).forEach(card => {
                 card.classList.toggle('selected', isSelected);
+                if (card.hasAttribute('aria-pressed')) card.setAttribute('aria-pressed', String(isSelected));
                 const existingBadge = card.querySelector('.rec-selected-badge');
                 if (isSelected && !existingBadge) {
                     card.insertAdjacentHTML('afterbegin', '<div class="rec-selected-badge">Selected</div>');
@@ -2004,7 +2261,12 @@
 
         function renderApprovalCount() {
             const box = document.getElementById('approval-count');
-            if (box) box.textContent = selectedCountText(document.querySelectorAll('.recommendations-scroll .rec-card.selected').length);
+            if (!box) return;
+            const n = document.querySelectorAll('.recommendations-scroll .rec-card.selected').length;
+            const text = selectedCountText(n);   // "3 movies selected": the number is drawn large, the text is the same string
+            box.innerHTML = '<span class="sk-n">' + n + '</span>' + escapeText(text.slice(String(n).length));
+            box.dataset.count = String(n);
+            renderCoach();
         }
 
         function toggleLike(movieId, title, url, metadata, context = {}) {

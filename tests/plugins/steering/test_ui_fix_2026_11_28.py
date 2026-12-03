@@ -60,7 +60,7 @@ def test_the_three_instructions_have_about_the_same_length():
 def test_the_final_list_hides_step_two_and_says_it_is_the_last_selection():
     page = _markup(_render("sliders", ["sliders", "reset"], iteration=4, iteration_locked_final=True))
     assert "Final list" in page and "This is the last selection in this part." in page
-    assert 'class="control-column is-final"' in page
+    assert 'class="control-column console is-final' in page  # the console classes follow (2026-12-02)
     # rebuild 2026-11-28: "Final list:" is the heading's step label, as "Step 1" is in rounds 1 to 3
     assert 'Final list:</span>select movies you would consider watching' in _function_source("showFinalListCopy")
     assert 'id="final-note"' in page  # step 2 gives way to the note that this is the last selection
@@ -152,7 +152,7 @@ def test_mark_buttons_keep_their_text_and_draw_the_arrows_in_css():
     # rebuild 2026-11-28: the triangles are drawn with CSS borders (as in the approved mockup), not text glyphs
     assert '.mark-btn::before { content: "";' in css and ".mark-btn.mark-less::before" in css
     # green means "selected" only: the "more" state of a mark is not the selection green
-    assert ".mark-btn.mark-more.active { background: var(--more-tint)" in css
+    assert ".mark-btn.mark-more.active { background: var(--sk-more);" in css  # the skin's own blue (console, 2026-12-02)
     assert ".text-bridge-bar.pos { background: var(--more); }" in css
 
 
@@ -189,8 +189,11 @@ def test_reset_starts_disabled_and_follows_what_can_be_reset():
 
 def test_the_plot_overlay_ends_with_an_ellipsis():
     css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
+    # the elicitation page's overlay (unchanged) clamps to --plot-lines; the steering card has no overlay any more: its plot
+    # opens in the popover, which clamps at six lines and ends with an ellipsis (console, 2026-12-02)
     assert re.search(r"-webkit-line-clamp: var\(--plot-lines, \d+\);\s+text-overflow: ellipsis;", css)
-    assert "card.style.setProperty('--plot-lines'" in _function_source("clampPlots")
+    assert re.search(r"\.movie-popover-plot \{[^}]*-webkit-line-clamp: 6;[^}]*overflow: hidden;", css)
+    assert "clampPlots" not in SRC and "--plot-lines" not in SRC
     elic = (ROOT / "server/platform/participant_flow/templates/preference_elicitation.html").read_text(encoding="utf-8")
     assert "card.style.setProperty('--plot-lines'" in elic
 

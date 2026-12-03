@@ -439,6 +439,8 @@ class Walkthrough:
                 conf = json.loads(Path(self.args.config).read_text(encoding="utf-8"))
                 if self.args.prolific_code:
                     conf["prolific_code"] = self.args.prolific_code
+                # the steering page's look is a study setting (console, 2026-12-02): through the real create route
+                conf["steering_theme"] = getattr(self.args, "skin", "light")
                 before = {
                     s["id"] for s in self.request(page).get(self.url("/existing-user-studies")).json()
                 }
@@ -863,8 +865,8 @@ class Walkthrough:
         if page.locator("#approve-preferences-btn").is_visible():
             self.issue("round 1 shows the selection button")
         copy = page.inner_text("#approval-copy").strip() if page.locator("#approval-copy").is_visible() else ""
-        if "panel on the right" not in copy:
-            self.issue("round 1 does not say the panel on the right steers the list", copy)
+        if "controls below" not in copy:   # console (2026-12-02): the controls are under the list
+            self.issue("round 1 does not say the controls below steer the list", copy)
         if page.evaluate("() => document.getElementById('steering-panel').classList.contains('locked')"):
             self.issue("the control panel is locked in round 1")
         if page.locator("#lock-hint").is_visible():
@@ -893,8 +895,10 @@ class Walkthrough:
         text = button.inner_text().strip()
         box = button.bounding_box() or {}
         apply_box = page.locator("#apply-btn").bounding_box() or {}
-        if not box or not apply_box or abs(box["y"] - apply_box["y"]) > 2 or box["height"] > 48:
-            self.issue("the finish button is not on the row of Get Recommendations", f"{box} vs {apply_box}")
+        # console (2026-12-02): zone C stacks the two buttons in one column (Get Recommendations, then Finish with this list below)
+        if (not box or not apply_box or abs(box["x"] - apply_box["x"]) > 2 or abs(box["width"] - apply_box["width"]) > 2
+                or not 0 < box["y"] - apply_box["y"] <= 64 or box["height"] > 48):
+            self.issue("the finish button is not under Get Recommendations in the same column", f"{box} vs {apply_box}")
         self.shoot(page, f"{label}_it2_finish_offered")
         # a change that waits (dropped by the finish)
         if clicks:
@@ -1684,6 +1688,11 @@ def main():
         "(no torch, no port); --base-url is ignored. Checks that need the real models are skipped with a reason",
     )
     parser.add_argument("--work", help="--inprocess: folder for the test databases (default: a new temp folder)")
+    parser.add_argument(
+        "--skin", choices=("light", "dark"), default="light",
+        help="The steering page's look, written as the study setting steering_theme through the create route "
+        "(default light, what participants get; dark is the study setting for the dark look)",
+    )
     parser.add_argument(
         "--early-finish", choices=("none", "all"), default="none",
         help="'all': every block ends in round 2 with 'Finish with this list' (a change waiting is dropped); 'none' (default): "
