@@ -158,7 +158,7 @@
         <div class="control steering-panel {% if (not preferences_approved and not starting_list) or iteration_locked_final %}locked{% endif %}" id="steering-panel" tabindex="-1">
             <div class="steering-lock-overlay"></div>
             {# shown only while the panel waits for the selection to be confirmed (script: panel class awaiting-selection) #}
-            <div class="lock-hint" id="lock-hint" role="status">Confirm your selection to steer the next list</div>
+            <div class="lock-hint" id="lock-hint" role="status"><span class="sk-lock-ic" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span><span class="sk-lock-txt">Confirm your selection to steer the next list</span><span class="sk-lock-go">Press “I'm done” on the right <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
             <div class="control-head steering-header">
                 <h3><span class="step" id="step2-label"{% if starting_list %} hidden{% endif %}>Step 2</span>Steer your recommendations</h3>
             {% if steering_mode == 'none' %}
@@ -187,6 +187,8 @@
             {% endif %}
             </div>
             <div class="steering-lock-target" id="steering-lock-target">
+            {# locked (round 2 on, selection not confirmed): what already acts, read-only and display only (script: renderInForce); nothing in it is a control #}
+            <div class="sk-in-force" id="in-force" aria-label="What already acts on this list"></div>
             <!-- Text Steering -->
             {% if 'text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both' %}
             <div class="text-steering">
@@ -322,6 +324,7 @@
                 {% else %}
                 <p>You have completed all rounds of this approach. Ready for the next one?</p>
                 {% endif %}
+                <p class="sk-lock-sel"></p>
                 <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
                     {% if has_phase_questionnaire_for_current_phase %}
                     Continue to the questionnaire &rarr;
@@ -337,6 +340,7 @@
                 <div class="sk-lock-grid">
                 <h3>All Approaches Complete!</h3>
                 <p>You have completed all approaches. A short questionnaire follows before we finish.</p>
+                <p class="sk-lock-sel"></p>
                 <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
                     Continue &rarr;
                 </a>
@@ -347,6 +351,7 @@
                 <div class="sk-lock-grid">
                 <h3>Study Complete!</h3>
                 <p>You have completed all rounds. A short questionnaire follows.</p>
+                <p class="sk-lock-sel"></p>
                 <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
                     Continue &rarr;
                 </a>
@@ -761,6 +766,118 @@
                 : (!isStudyLocked && !preferencesApproved) ? (isFinalIterationPending ? 'Then a short questionnaire follows.' : 'Steering opens after this.') : '';
         }
 
+        // ---- locked view: what already acts (display only; nothing in it is a control, nothing in it is logged) ----
+        // Pure; unit-tested. ``s``: {kind: 'S' | 'T' | 'C', moved: [{label, value}], chips: [{sign, text, count}], more, less,
+        // reloaded}. Returns what zone B shows: the label, at most four items, how many more there are, a note, an empty line.
+        const IN_FORCE_MAX = 4;
+        const IN_FORCE_RELOAD = 'Your earlier steering is already in this list.';
+        function inForceModel(s) {
+            const out = { kind: s.kind, label: '', items: [], extra: 0, note: '', empty: '' };
+            if (s.kind === 'C') {
+                const total = (s.more || 0) + (s.less || 0);
+                out.label = 'Your marks in force';
+                out.items = [{ sign: 1, n: s.more || 0 }, { sign: -1, n: s.less || 0 }];
+                out.note = total ? 'Marks from earlier rounds act now.' : (s.reloaded ? IN_FORCE_RELOAD : 'No marks yet.');
+            } else if (s.kind === 'T') {
+                const chips = s.chips || [];
+                out.label = 'Your requests in force';
+                out.items = chips.slice(0, IN_FORCE_MAX);
+                out.extra = Math.max(0, chips.length - IN_FORCE_MAX);
+                out.empty = chips.length ? '' : 'No request.';
+            } else {
+                const moved = (s.moved || []).slice().sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+                out.label = 'Concepts you moved (they act now)';
+                out.items = moved.slice(0, IN_FORCE_MAX);
+                out.extra = Math.max(0, moved.length - IN_FORCE_MAX);
+                if (moved.length) out.note = s.reloaded ? IN_FORCE_RELOAD : 'All other concepts are at 0.00.';
+                else out.empty = s.reloaded ? IN_FORCE_RELOAD : 'No concept moved.';
+            }
+            return out;
+        }
+
+        // Bars of the concepts the requests (T) or the marks (C) move: at most three, read-only, no ids.
+        function inForceBarsHtml(atoms) {
+            const list = (Array.isArray(atoms) ? atoms : []).filter(a => a && Number.isFinite(Number(a.coef)))
+                .sort((a, b) => Math.abs(Number(b.coef)) - Math.abs(Number(a.coef))).slice(0, 3);
+            if (!list.length) return '';
+            const top = Math.max(1e-9, ...list.map(a => Math.abs(Number(a.coef))));
+            return '<div class="sk-if-bars">' + list.map(a => {
+                const neg = Number(a.coef) < 0;
+                const pct = Math.round(50 * Math.abs(Number(a.coef)) / top);
+                return `<div class="sk-if-brow ${neg ? 'neg' : 'pos'}"><span class="sk-if-bl"><i class="sk-if-tri"></i><span title="${escapeText(a.label)}">${escapeText(a.label)}</span></span>`
+                    + `<span class="sk-if-btrk"><i class="${neg ? 'neg' : 'pos'}" style="width:${pct}%"></i></span></div>`;
+            }).join('') + '</div>';
+        }
+
+        let inForceSignature = '';
+        function renderInForce() {
+            const box = document.getElementById('in-force');
+            if (!box || !steeringIsLocked()) return;
+            let state;
+            let bars = '';
+            let barsHead = '';
+            const reloaded = loadedMidBlock;
+            if (CONFIG.exampleMode) {
+                state = { kind: 'C', more: blockMarks.more, less: blockMarks.less, reloaded };
+                bars = inForceBarsHtml(markShown);
+                barsHead = 'What your marks change';
+            } else if (document.getElementById('text-input')) {
+                const chips = TEXT_ACCUMULATES
+                    ? reqState.active.map(e => ({ sign: e.sign, text: e.query || e.phrase || '', count: e.count || 1 }))
+                    : (requestInForce ? [{ sign: 0, text: requestInForce, count: 1 }] : []);
+                state = { kind: 'T', chips, reloaded };
+                bars = TEXT_ACCUMULATES ? inForceBarsHtml(reqState.shown) : '';
+                barsHead = 'What your text changes';
+            } else {
+                const moved = Object.entries(sentAdjustments).filter(([, v]) => Math.abs(Number(v)) > 0.001)
+                    .map(([fid, v]) => ({ label: featureLabelMap[fid] || fid, value: snapAdjustmentValue(Number(v)) }));
+                state = { kind: 'S', moved, reloaded };
+            }
+            const m = inForceModel(state);
+            const signature = JSON.stringify([m, bars]);
+            if (signature === inForceSignature) return;
+            inForceSignature = signature;
+            const head = `<div class="sk-lab">${escapeText(m.label)}</div>`;
+            const more = m.extra ? `<span class="sk-if-more">+${m.extra} more</span>` : '';
+            let body = '';
+            if (m.kind === 'S') {
+                body = m.items.length
+                    ? '<div class="sk-if-tiles">' + m.items.map(t => {
+                        const pct = Math.round(50 * Math.min(1, Math.abs(t.value)));
+                        return `<div class="sk-if-tile ${t.value > 0 ? 'more' : 'less'}" title="${escapeText(t.label)}"><div class="sk-if-lab">${escapeText(t.label)}</div>`
+                            + `<div class="sk-if-row"><span class="sk-if-trk"><i class="${t.value > 0 ? 'pos' : 'neg'}" style="width:${pct}%"></i></span>`
+                            + `<span class="sk-if-val">${escapeText(formatAdjustmentValue(t.value))}</span></div></div>`;
+                    }).join('') + '</div>' + more
+                    : `<div class="sk-if-note">${escapeText(m.empty)}</div>`;
+                if (m.note) body += `<div class="sk-if-note">${escapeText(m.note)}</div>`;
+            } else if (m.kind === 'T') {
+                body = m.items.length
+                    ? '<div class="sk-if-chips">' + m.items.map(c => `<span class="sk-if-chip ${c.sign > 0 ? 'more' : c.sign < 0 ? 'less' : ''}">`
+                        + (c.sign ? '<i class="sk-if-tri"></i>' : '') + `<span>${escapeText(c.text)}</span>${c.count > 1 ? ` <b>x${c.count}</b>` : ''}</span>`).join('') + more + '</div>'
+                    : `<div class="sk-if-note">${escapeText(m.empty)}</div>`;
+                if (bars) body += `<div class="sk-lab">${escapeText(barsHead)}</div>` + bars;
+            } else {
+                const stat = t => `<div class="sk-if-stat ${t.n ? (t.sign > 0 ? 'more' : 'less') : 'zero'}"><i class="sk-if-tri ${t.sign > 0 ? 'up' : 'down'}"></i>`
+                    + `<span class="sk-if-n">${t.n}</span><span class="sk-if-k">${t.sign > 0 ? 'more' : 'less'}</span></div>`;
+                body = '<div class="sk-if-cwrap"><div class="sk-if-cl"><div class="sk-if-stats">' + m.items.map(stat).join('') + '</div>'
+                    + `<div class="sk-if-note">${escapeText(m.note)}</div></div>`
+                    + (bars ? `<div class="sk-if-cr"><div class="sk-lab">${escapeText(barsHead)}</div>${bars}</div>` : '') + '</div>';
+            }
+            box.innerHTML = head + body;
+        }
+
+        // The finished part: "Selection confirmed · n movies" above the way on (display only).
+        function renderLockedSelection() {
+            const n = document.querySelectorAll('.recommendations-scroll .rec-card.selected').length;
+            const text = `Selection confirmed · ${n} ${n === 1 ? 'movie' : 'movies'}`;
+            document.querySelectorAll('.sk-lock-sel').forEach(el => {
+                if (el.dataset.text === text) return;
+                el.dataset.text = text;
+                el.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 6.4 2.4 2.4 4.7-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+                    + `<span>${text}</span>`;
+            });
+        }
+
         // The strip holds one line; when what the list follows (or the no-change sentence) does not fit it, it holds two and
         // the solver gives the posters a little less height (never truncated, never title-only).
         function fitStrip() {
@@ -789,6 +906,8 @@
             refreshStripName();
             refreshMicro();
             renderCoach();
+            renderInForce();
+            renderLockedSelection();
             fitStrip();
         }
 
@@ -1377,7 +1496,9 @@
             return `In this round: ${more} “more like this”, ${less} “less like this”.${still ? ' ' + still : ''}`;
         }
 
+        let markShown = [];   // C: the bars last computed for the marks (the locked view shows them)
         function renderExampleBars(shown) {
+            if (Array.isArray(shown)) markShown = shown;
             const box = document.getElementById('example-bars');
             if (box) box.innerHTML = conceptBarsHtml(shown, 'Concepts moved by your marks (read-only)');
             const count = document.getElementById('example-marks-count');
@@ -1517,6 +1638,11 @@
                 document.body.classList.remove('is-busy');
             }
         }
+
+        // The page tells assistive technology it is busy while a request runs (display only; runBusy itself is unchanged).
+        new MutationObserver(() => {
+            document.getElementById('steer-app')?.setAttribute('aria-busy', String(document.body.classList.contains('is-busy')));
+        }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
         // Remove the request in force (its x, or an undo back to no request); the selections stay.
         async function removeRequestInForce(trigger = 'remove', record = true) {
@@ -2306,7 +2432,8 @@
         function showToast(msg, duration = 2500) {
             const container = document.getElementById('toast-container');
             const el = document.createElement('div');
-            el.className = 'toast-msg';
+            // an error stays until its own timer ends: only the other toasts are limited to the last two (display only)
+            el.className = /^(Error|Could not)/i.test(String(msg)) ? 'toast-msg sk-toast-error' : 'toast-msg';
             el.textContent = msg;
             container.appendChild(el);
             setTimeout(() => { el.classList.add('fade-out'); }, duration);

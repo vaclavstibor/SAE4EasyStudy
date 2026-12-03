@@ -630,19 +630,87 @@ body.steer-page .steering-header { position: absolute; width: 1px; height: 1px; 
 body.steer-page .steering-header.sk-none { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
 body.steer-page .steering-lock-overlay { display: none; }
 body.steer-page .steering-lock-target { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0; border: 0; scrollbar-width: thin; scrollbar-color: var(--sk-sbar) transparent; }
-body.steer-page .lock-hint { display: none; flex: none; padding: 0 0 6px; font-size: var(--sk-f-b); font-weight: 650; line-height: 1.3; color: var(--sk-ink); background: transparent; border: 0; }
+body.steer-page .lock-hint { display: none; flex: none; padding: 0; font-size: var(--sk-f-b); font-weight: 650; line-height: 1.3; color: var(--sk-ink); background: transparent; border: 0; }
 body.steer-page .steering-panel.awaiting-selection .lock-hint { display: block; }
-body.steer-page .steering-panel.locked .steering-lock-target { opacity: .5; pointer-events: none; }
+/* locked (round 2 on, selection not confirmed): what already acts on the left, the lock panel on the right; the live control is not shown */
+body.steer-page .console .steering-panel.locked { display: grid; grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr); column-gap: 22px; align-items: stretch; }
+body.steer-page .steering-panel.locked .steering-lock-target { grid-column: 1; grid-row: 1; overflow: hidden; display: flex; flex-direction: column; justify-content: center; }
+body.steer-page .steering-panel.locked .steering-lock-target > :not(.sk-in-force) { display: none !important; }
+body.steer-page .steering-panel:not(.locked) .sk-in-force { display: none; }
+body.steer-page .steering-panel.awaiting-selection .lock-hint {
+    grid-column: 2; grid-row: 1; align-self: center; min-height: 0; padding: 14px 16px; border: 1px dashed var(--sk-line3); border-radius: var(--sk-r-l); background: var(--sk-lock-bg);
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 7px;
+}
+body.steer-page .sk-lock-ic { width: 30px; height: 30px; border-radius: 50%; background: var(--sk-raised); border: 1px solid var(--sk-line3); display: flex; align-items: center; justify-content: center; color: var(--sk-ink2); flex: none; }
+body.steer-page .sk-lock-txt { font-size: var(--sk-f-b); line-height: 1.3; font-weight: 650; color: var(--sk-ink); }
+body.steer-page .sk-lock-go { display: flex; align-items: center; gap: 6px; font-size: var(--sk-f-s); font-weight: 650; line-height: 1.3; color: var(--sk-accent); }
+body.steer-page .sk-lock-go svg { flex: none; }
+/* what already acts: read-only and decorative (no controls, no ids; the script writes it) */
+body.steer-page .sk-in-force { position: relative; display: flex; flex-direction: column; gap: 5px; min-height: 0; justify-content: center; }
+body.steer-page .sk-lab { font-size: var(--sk-f-xs); font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--sk-muted); line-height: 14px; white-space: nowrap; }
+body.steer-page .sk-if-note { font-size: var(--sk-f-s); line-height: 16px; color: var(--sk-ink2); }
+body.steer-page .sk-if-more { font-size: var(--sk-f-xs); line-height: 14px; font-weight: 650; color: var(--sk-muted); }
+body.steer-page .sk-if-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 6px; grid-auto-rows: minmax(40px, 52px); }
+body.steer-page .sk-if-tile { background: var(--sk-tile); box-shadow: var(--sk-tile-sh); border: 1px solid var(--sk-line); border-radius: var(--sk-r-m); padding: 2px 6px 1px; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 0; }
+body.steer-page .sk-if-tile.more { background: var(--sk-more-bg); border-color: var(--sk-more-line); }
+body.steer-page .sk-if-tile.less { background: var(--sk-less-bg); border-color: var(--sk-less-line); }
+body.steer-page .sk-if-lab { font-size: 12px; line-height: 13px; font-weight: 600; color: var(--sk-ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.steer-page .sk-if-row { display: flex; align-items: center; gap: 6px; height: 14px; }
+body.steer-page .sk-if-trk, body.steer-page .sk-if-btrk { position: relative; flex: 1; height: 6px; border-radius: 3px; background: var(--sk-trk); }
+body.steer-page .sk-if-trk i, body.steer-page .sk-if-btrk i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+body.steer-page .sk-if-trk i.pos, body.steer-page .sk-if-btrk i.pos { left: 50%; background: var(--sk-more); }
+body.steer-page .sk-if-trk i.neg, body.steer-page .sk-if-btrk i.neg { right: 50%; background: var(--sk-less); }
+body.steer-page .sk-if-trk::after, body.steer-page .sk-if-btrk::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--sk-line3); }
+body.steer-page .sk-if-val { display: flex; align-items: center; justify-content: flex-end; gap: 3px; width: 54px; font-size: var(--sk-f-s); font-weight: 700; flex: none; }
+body.steer-page .sk-if-tile.more .sk-if-val { color: var(--sk-more); }
+body.steer-page .sk-if-tile.less .sk-if-val { color: var(--sk-less); }
+body.steer-page .sk-if-tile.more .sk-if-val::before, body.steer-page .sk-if-tile.less .sk-if-val::before { content: ""; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; }
+body.steer-page .sk-if-tile.more .sk-if-val::before { border-bottom: 7px solid currentColor; }
+body.steer-page .sk-if-tile.less .sk-if-val::before { border-top: 7px solid currentColor; }
+body.steer-page .sk-if-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+body.steer-page .sk-if-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border-radius: 99px; font-size: var(--sk-f-s); font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; background: var(--sk-tile); border: 1px solid var(--sk-line3); color: var(--sk-ink); }
+body.steer-page .sk-if-chip span { overflow: hidden; text-overflow: ellipsis; }
+body.steer-page .sk-if-chip.more { background: var(--sk-more-bg); color: var(--sk-more); border-color: var(--sk-more-line); }
+body.steer-page .sk-if-chip.less { background: var(--sk-less-bg); color: var(--sk-less); border-color: var(--sk-less-line); }
+body.steer-page .sk-if-tri { display: inline-block; flex: none; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid currentColor; }
+body.steer-page .sk-if-chip.less .sk-if-tri, body.steer-page .sk-if-tri.down, body.steer-page .sk-if-brow.neg .sk-if-tri { border-bottom: 0; border-top: 7px solid currentColor; }
+body.steer-page .sk-if-bars { display: flex; flex-direction: column; min-height: 0; max-width: 470px; }
+body.steer-page .sk-if-brow { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); align-items: center; gap: 10px; height: 22px; flex: 0 1 26px; min-height: 20px; }
+body.steer-page .sk-if-bl { font-size: var(--sk-f-s); color: var(--sk-ink); white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: 6px; }
+body.steer-page .sk-if-bl > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+body.steer-page .sk-if-brow.pos .sk-if-tri { color: var(--sk-more); }
+body.steer-page .sk-if-brow.neg .sk-if-tri { color: var(--sk-less); }
+body.steer-page .sk-if-btrk { height: 8px; border-radius: 4px; background: var(--sk-trk2); flex: none; }
+body.steer-page .sk-if-btrk i { border-radius: 4px; }
+body.steer-page .sk-if-cwrap { display: flex; gap: 14px; min-height: 0; }
+body.steer-page .sk-if-cl { flex: 0 0 34%; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+body.steer-page .sk-if-cr { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+body.steer-page .sk-if-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+body.steer-page .sk-if-stat { border-radius: var(--sk-r-m); border: 1px solid var(--sk-line); background: var(--sk-tile); padding: 0 12px; height: 40px; display: flex; align-items: center; gap: 9px; }
+body.steer-page .sk-if-n { font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; min-width: 16px; }
+body.steer-page .sk-if-k { font-size: var(--sk-f-s); line-height: 15px; color: var(--sk-ink2); font-weight: 550; }
+body.steer-page .sk-if-stat.more { border-color: var(--sk-more-line); background: var(--sk-more-bg); color: var(--sk-more); }
+body.steer-page .sk-if-stat.less { border-color: var(--sk-less-line); background: var(--sk-less-bg); color: var(--sk-less); }
+body.steer-page .sk-if-stat.zero { background: transparent; border-color: var(--sk-line); color: var(--sk-faint); }
+@media (min-height: 800px) { body.steer-page .sk-if-stat { height: 48px; } body.steer-page .sk-if-n { font-size: 28px; } }
 body.steer-page .final-note .control-head, body.steer-page .steering-lock-message .control-head { padding: 0; flex: none; }
 body.steer-page .final-note { justify-content: center; }
 body.steer-page .final-note h3, body.steer-page .steering-lock-message h3 { margin: 0; font-size: calc(var(--sk-f-m) + 2px); font-weight: 700; letter-spacing: -.01em; line-height: 1.3; color: var(--sk-ink); }
 body.steer-page .final-note p, body.steer-page .steering-lock-message p { margin: 7px 0 0; font-size: calc(var(--sk-f-b) + 1px); line-height: 1.4; color: var(--sk-ink2); max-width: 60ch; }
-body.steer-page .steering-lock-message { justify-content: center; padding-right: var(--sk-side); }
+body.steer-page .console .steering-lock-message {
+    justify-content: center; padding-right: var(--sk-side); border-left: 1px solid var(--sk-zline);
+    background: linear-gradient(to right, var(--sk-zB) calc(100% - var(--sk-cC)), var(--sk-zC) calc(100% - var(--sk-cC)));
+}
+body.steer-page .console .steering-lock-message::after { content: ""; position: absolute; top: 0; bottom: 0; right: var(--sk-cC); width: 1px; background: var(--sk-zline); pointer-events: none; }
 /* the finished part: the text left, the one way on right, in the column of the buttons (layout on an inner wrapper: the script writes display on the head) */
-body.steer-page .sk-lock-grid { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--sk-cC) - var(--sk-side)); column-gap: 24px; align-items: center; }
+body.steer-page .sk-lock-grid { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--sk-cC) - var(--sk-side) - var(--sk-zpad)); column-gap: 0; align-items: center; align-content: center; }
 body.steer-page .sk-lock-grid > h3, body.steer-page .sk-lock-grid > p { grid-column: 1; }
-body.steer-page .sk-lock-grid > a { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
-body.steer-page .steering-lock-message .lock-msg-btn { margin-top: 0; font-size: var(--sk-f-b); padding: 0 6px; }
+body.steer-page .sk-lock-grid > .sk-lock-sel { grid-column: 2; grid-row: 1; align-self: end; margin: 0 0 8px; display: flex; align-items: center; gap: 6px; max-width: none; font-size: var(--sk-f-s); font-weight: 600; color: var(--sk-ink); }
+body.steer-page .sk-lock-sel svg { color: var(--sk-accent); flex: none; }
+body.steer-page .sk-lock-grid > a { grid-column: 2; grid-row: 2; align-self: start; margin: 0; }
+body.steer-page .sk-lock-grid > h3 { grid-row: 1; align-self: end; }
+body.steer-page .sk-lock-grid > p:not(.sk-lock-sel) { grid-row: 2; align-self: start; padding-right: 24px; }
+body.steer-page .console .steering-lock-message .lock-msg-btn { margin-top: 0; font-size: var(--sk-f-b); padding: 0 6px; }
 
 /* zone A: the steps of the round */
 body.steer-page .sk-coach-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; min-height: 0; }
@@ -684,7 +752,9 @@ body.steer-page .control-state.has-pending { color: var(--sk-ink); font-weight: 
 body.steer-page .control-state.has-pending::before { content: ""; width: 7px; height: 7px; margin-top: 4px; border-radius: 50%; background: var(--sk-accent); flex: none; }
 body.steer-page .approval-group { display: none; flex-direction: column; gap: 6px; flex: none; }
 body.steer-page .console.sk-selecting .approval-group { display: flex; }
-body.steer-page .console.sk-selecting .control-state, body.steer-page .console.sk-selecting .action-buttons, body.steer-page .console.sk-selecting .control-bar { display: none; }
+body.steer-page .console.sk-selecting .action-buttons, body.steer-page .console.sk-selecting .control-bar { display: none; }
+/* the state line says "Finish step 1 first." while the selection is open: for screen readers only (the count above the button is what shows) */
+body.steer-page .console.sk-selecting .control-state { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 body.steer-page .approval-count { display: flex; align-items: baseline; gap: 8px; line-height: 1.15; font-size: var(--sk-f-b); font-weight: 550; color: var(--sk-ink2); min-height: 0; }
 body.steer-page .approval-count .sk-n { font-size: 32px; font-weight: 700; letter-spacing: -.03em; color: var(--sk-ink); margin-right: 4px; }
 body.steer-page #approve-preferences-btn.readonly-state { display: none; }
@@ -751,6 +821,15 @@ body.steer-page .toast-container {
     display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none;
 }
 body.steer-page .toast-msg { background: var(--sk-toast-bg); color: var(--sk-toast-ink); padding: 7px 14px; border-radius: 99px; font-size: var(--sk-f-b); font-weight: 600; box-shadow: 0 8px 24px var(--sk-sh-toast); }
+body.steer-page .toast-msg { opacity: 0; animation: toast-in .2s ease forwards; }
+body.steer-page .toast-msg.fade-out { animation: toast-out .3s ease forwards; }
+@keyframes toast-in { to { opacity: 1; } }
+@keyframes toast-out { to { opacity: 0; } }
+/* the last two toasts show; an error toast stays until its own timer ends */
+body.steer-page .toast-container .toast-msg:nth-last-child(n+3):not(.sk-toast-error) { display: none; }
+/* while a request runs the console takes no clicks (the overlay already covers the page once the list is being fetched) */
+body.steer-page.is-busy .console { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { body.steer-page .toast-msg, body.steer-page .toast-msg.fade-out { animation-duration: .01s; } }
 @media (prefers-reduced-motion: reduce) { body.steer-page .spinner { animation: spin 1.6s linear infinite !important; } }
 @media (forced-colors: active) {
     body.steer-page .rec-card.selected::before { outline: 3px solid Highlight; }

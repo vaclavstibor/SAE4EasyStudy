@@ -78,9 +78,10 @@ def test_request_text_is_normalised_to_single_spaces_on_the_client():
 def test_lock_hint_text_and_dimming_rules_exist():
     assert 'id="lock-hint"' in HTML and "Confirm your selection to steer the next list" in HTML
     assert ".steering-panel.awaiting-selection .lock-hint { display: block; }" in CSS
-    # console (2026-12-02): the locked control is shown dimmed and inert (the read-only view of what acts comes with the console's
-    # locked state); the dimming rule moved from awaiting-selection to locked
-    assert "steering-panel.locked .steering-lock-target { opacity: .5; pointer-events: none; }" in CSS
+    # console (2026-12-02, B1b): the locked control is not shown; what already acts is (a read-only view, #in-force) next to the lock
+    # panel; the dimming rule of the page before is gone
+    assert "steering-panel.locked .steering-lock-target > :not(.sk-in-force) { display: none !important; }" in CSS
+    assert "opacity: .5; pointer-events: none;" not in CSS[CSS.index("11f the console"):CSS.index("zone A: the steps")]
     assert "setSteeringLocked(locked, locked)" in HTML  # only in the plain "not confirmed yet" state
 
 

@@ -256,3 +256,114 @@ def test_the_look_is_normalised_into_the_config_snapshot_of_the_export():
     assert normalize_study_config({"steering_theme": "dark"})["steering_theme"] == "dark"
     assert normalize_study_config({"steering_theme": "neon"})["steering_theme"] == "light"
     assert normalize_study_config({"steering_theme": None})["steering_theme"] == "light"
+
+
+# ---- package B1b: the locked view, the finished part, the finish question, loading and toasts ------------------------------
+
+IN_FORCE = """const escapeText = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    const IN_FORCE_MAX = 4; const IN_FORCE_RELOAD = 'Your earlier steering is already in this list.';"""
+
+
+@needs_node
+def test_the_locked_view_model_shows_at_most_four_items_in_every_condition():
+    got = _node(IN_FORCE + _function_source("inForceModel") + """
+        const moved = [0.1, -0.9, 0.5, 0.35, -0.2, 0.05, 0.6].map((v, i) => ({label: 'c' + i, value: v}));
+        const chips = [1, 2, 3, 4, 5, 6].map(i => ({sign: i % 2 ? 1 : -1, text: 'r' + i, count: 1}));
+        const a = inForceModel({kind: 'S', moved}), b = inForceModel({kind: 'T', chips}), c = inForceModel({kind: 'C', more: 2, less: 1});
+        console.log(JSON.stringify({
+            s: [a.items.map(x => x.label), a.extra, a.note], t: [b.items.length, b.extra, b.empty], c: [c.items, c.note],
+            s0: inForceModel({kind: 'S', moved: []}), s0r: inForceModel({kind: 'S', moved: [], reloaded: true}),
+            sr: inForceModel({kind: 'S', moved: [moved[0]], reloaded: true}).note, t0: inForceModel({kind: 'T', chips: []}).empty,
+            c0: inForceModel({kind: 'C', more: 0, less: 0}).note, c0r: inForceModel({kind: 'C', more: 0, less: 0, reloaded: true}).note,
+            labels: [a.label, b.label, c.label]}));""")
+    assert got["s"] == [["c1", "c6", "c2", "c3"], 3, "All other concepts are at 0.00."]       # the strongest first, the rest as "+3 more"
+    assert got["t"] == [4, 2, ""] and got["c"][0] == [{"sign": 1, "n": 2}, {"sign": -1, "n": 1}]
+    assert got["c"][1] == "Marks from earlier rounds act now."
+    assert got["s0"]["empty"] == "No concept moved." and got["t0"] == "No request." and got["c0"] == "No marks yet."
+    # after a reload the page cannot know what acts: the neutral line, never "No concept moved." / "No marks yet."
+    assert got["s0r"]["empty"] == got["sr"] == got["c0r"] == "Your earlier steering is already in this list."
+    assert got["labels"] == ["Concepts you moved (they act now)", "Your requests in force", "Your marks in force"]
+
+
+@needs_node
+def test_the_locked_view_bars_show_three_rows_escape_the_labels_and_hold_no_control():
+    got = _node(IN_FORCE + _function_source("inForceBarsHtml") + """
+        const atoms = [{label: 'a', coef: 0.2}, {label: '<script>x</script>', coef: -1}, {label: 'c', coef: 0.5}, {label: 'd', coef: 0.4}];
+        console.log(JSON.stringify([inForceBarsHtml(atoms), inForceBarsHtml([]), inForceBarsHtml(null), inForceBarsHtml([{label: 'z', coef: 'x'}])]));""")
+    html = got[0]
+    assert html.count('class="sk-if-brow') == 3 and "<script>" not in html and "&lt;script&gt;" in html
+    assert got[1] == got[2] == got[3] == ""
+    assert not re.search(r"<(button|a|input|select|textarea)\b|\sid=|tabindex|role=|data-log", html)
+
+
+def test_the_locked_view_is_display_only_and_not_a_control():
+    """What the log records is controls: the view and the lines of the finished part carry none of the logged selectors."""
+    code = _function_source("renderInForce") + _function_source("inForceBarsHtml") + _function_source("renderLockedSelection")
+    assert not re.search(r"<(button|a|input|select|textarea|summary)\b|\sid=|tabindex|role=|slider-card|movie-card|data-log-control", code)
+    page = _markup(_render("sliders", ["sliders", "reset"], iteration=2, block_goal="G"))
+    target = page[page.index('id="steering-lock-target"'):]
+    assert target.index('id="in-force"') < target.index('class="sliders-section"')      # first in the target, before the live control
+    assert page.count('id="in-force"') == 1
+    assert re.search(r'<div class="sk-in-force" id="in-force" aria-label="[^"]+"></div>', page)
+    # it is written when the console's state changes, and only while the panel is locked
+    assert "renderInForce();" in _function_source("refreshConsoleView") and "if (!box || !steeringIsLocked()) return;" in _function_source("renderInForce")
+
+
+def test_the_lock_panel_keeps_the_apps_line_and_the_way_out():
+    page = _markup(_render("sliders", ["sliders", "reset"], iteration=2, block_goal="G"))
+    hint = page[page.index('id="lock-hint"'):]
+    hint = hint[:hint.index("</div>")]
+    assert "Confirm your selection to steer the next list" in hint and "Press “I'm done” on the right" in hint
+    assert 'aria-hidden="true"' in hint                                    # the icon and the arrow are drawings
+    css = SECTION11
+    # the live control is not shown while locked; the lock panel sits right of what acts; the state line is for screen readers only
+    assert "steering-panel.locked .steering-lock-target > :not(.sk-in-force) { display: none !important; }" in css
+    assert re.search(r"\.steering-panel\.awaiting-selection \.lock-hint \{\s*grid-column: 2;", css)
+    assert re.search(r"\.console\.sk-selecting \.control-state \{ position: absolute; width: 1px;", css)
+    assert "opacity: .5" not in css[css.index("/* 11f the console"):css.index("/* zone A: the steps")]
+
+
+def test_the_finished_part_has_its_line_and_the_buttons_keep_the_columns_of_zone_c():
+    page = _markup(_render("sliders", ["sliders", "reset"], iteration=4, iteration_locked_final=True))
+    assert page.count('class="sk-lock-sel"') == page.count("lock-msg-btn") == 2      # one per way on (the sequential page has two; the other variant has one)
+    assert _markup(_render("sliders", ["sliders", "reset"], iteration=4, iteration_locked_final=True, is_sequential=False)).count('class="sk-lock-sel"') == 1
+    code = _function_source("renderLockedSelection")
+    assert "Selection confirmed \u00b7 ${n}" in code and "'movie' : 'movies'" in code
+    # the way on stands exactly where zone C's buttons stand: its column is zone C minus the right gutter and the zone's padding
+    assert "calc(var(--sk-cC) - var(--sk-side) - var(--sk-zpad))" in SECTION11
+    assert re.search(r"\.console \.steering-lock-message \.lock-msg-btn \{[^}]*font-size: var\(--sk-f-b\)", SECTION11)   # wins over .btn.big
+
+
+def test_the_finish_question_keeps_its_text_and_drops_what_it_says_it_drops():
+    """The question says: changes you have not sent are dropped. The three conditions' waiting changes are dropped in the
+    page (marks, the text box, slider values back to what was sent) and the server discards the draft request."""
+    body = _function_source("finishBlockEarly")
+    assert "delete exampleMarks[movieId]" in body                                   # C: marks
+    assert "box.value = ''" in body                                                  # T: the box
+    assert "featureAdjustments[fid] = sentAdjustments[fid] || 0" in body             # S: slider values back to what was sent
+    actions = (ROOT / "server/plugins/steering/routes/steering/actions.py").read_text(encoding="utf-8")
+    assert 'text_requests.save(draft_state={"text": "", "clauses": []})' in actions   # T: the draft request of the round
+    show = _function_source("showFinishConfirm") + _function_source("hideFinishConfirm")
+    assert "getElementById('finish-no-btn')?.focus()" in show and "moveFocus('#finish-early-btn')" in show
+    assert "event.key === 'Escape') hideFinishConfirm()" in SRC
+
+
+@needs_node
+def test_an_error_toast_is_not_one_of_the_two_that_the_stylesheet_may_hide():
+    got = _node("""const el = {}; const container = {appendChild() {}};
+        const document = {getElementById: () => container, createElement: () => el};
+        const setTimeout = () => 0;""" + _function_source("showToast") + """
+        const out = {};
+        for (const m of ['Error: x', 'Error getting recommendations: y', 'Could not finish this part. Please try again.', 'Could not record the mark. Please try again.',
+                         'Your last change was undone.', 'Concept set back to 0.']) { showToast(m); out[m] = el.className; }
+        console.log(JSON.stringify(out));""")
+    assert [c for c in got.values()].count("toast-msg sk-toast-error") == 4 and got["Your last change was undone."] == "toast-msg"
+    assert ".toast-msg:nth-last-child(n+3):not(.sk-toast-error) { display: none; }" in SECTION11
+    assert "@keyframes toast-in" in SECTION11 and "@keyframes toast-out" in SECTION11
+
+
+def test_a_running_request_is_marked_busy_and_the_console_takes_no_clicks():
+    assert "body.steer-page.is-busy .console { pointer-events: none; }" in SECTION11
+    assert "setAttribute('aria-busy'" in SRC and "attributeFilter: ['class']" in SRC
+    assert "document.body.classList.add('is-busy')" in _function_source("runBusy")      # runBusy itself is unchanged
+    assert 'role="status"' in SRC[SRC.index('id="loading-overlay"'):SRC.index('id="loading-overlay"') + 400]
