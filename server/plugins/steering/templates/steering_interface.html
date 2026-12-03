@@ -22,7 +22,11 @@
             const lg = tall ? 10 : 2;
             const st = (tall ? 24 : 22) + 18 * (stripLines - 1);
             const padT = tall ? 12 : 6, foot = tall ? 30 : 28, fg = tall ? 6 : 4, extra = foot + fg;
-            const conMin = H >= 800 ? 214 : H >= 690 ? 186 : H >= 600 ? (W > 1330 ? 186 : 172) : 150;
+            // the console is never lower than what condition S needs for its three rows of tiles (16 concepts in a 6x3 grid):
+            // 186 px with the small type, 220 px with the large type of wide windows (from 1700 px). A wide window that is
+            // very low (under about 636 px) keeps 186: there the posters would get narrower than their More / Less buttons.
+            let conMin = H < 600 ? 150 : H >= 800 ? 214 : H >= 690 ? 186 : (W > 1330 ? 186 : 172);
+            if (big && H >= 600 && Math.floor((H - bar - 220 - 2 * padT - gap - st - lg) / 2 - extra) / 1.4 >= 96) conMin = 220;
             const conMax = H >= 800 ? 226 : H >= 690 ? 230 : 190;
             const colW = (W - 2 * side - 9 * gap) / 10, phMax = Math.floor(colW * 1.5);
             // the poster takes the full column at 5:7; the console gets what is left, between its minimum and its cap

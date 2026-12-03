@@ -10,7 +10,8 @@ below the study's minimum, there only "nothing throws, the gate shows" is checke
 Checks per window: no page scroll; 20 cards in two rows of ten, all inside the window; the main button inside; no text under 12 px;
 nothing overflowing in the console (A0.17 whitelist); text not clipped sideways; rendered-pixel text contrast 4.5:1 (3:1 from 18 px);
 at most one filled primary button; the same console, zone and card boxes in S, T and C (rule 4); the skin attribute and token equal the
-study setting; the plot popover opened on the first and on the last card of a row fits the window; the cards sit centred in wide windows.
+study setting; the plot popover opened on the first and on the last card of a row fits the window; the cards sit centred in wide windows;
+in S all 16 concept tiles complete at every window wider than 1330 px (INFO only: width 1280, and from 1700 px wide under 650 px high).
 Exit 0 only when every check passes.  Pictures: DIR/<skin>/<COND>_<state>_<W>x<H>.png only for --pictures.
 """
 import argparse
@@ -70,7 +71,9 @@ def check_probe(p, win, skin, cond, state):
             bad.append("the plot popover did not open on card %s of the row" % ("first" if k == 0 else "last"))
         elif pb["l"] < -0.5 or pb["t"] < -0.5 or pb["r"] > pb["w"] + 0.5 or pb["b"] > pb["h"] + 0.5:
             bad.append("the plot popover leaves the window: %s" % pb)
-    if cond == "S" and state == "r1-start" and p.get("tiles") and (W, H) in ((1920, 950), (1536, 730), (1440, 900), (1366, 650)):
+    # every window wider than 1330 px shows all 16 concepts (6x3 grid); up to 1330 px the grid is 4x4 and scrolls inside (INFO lines).
+    # One exception: a window from 1700 px wide that is lower than 650 px (large type, low console) shows 12 (INFO).
+    if cond == "S" and state == "r1-start" and p.get("tiles") and W > 1330 and not (W >= 1700 and H < 650):
         if p["tiles"]["inside"] != p["tiles"]["n"] or p["tiles"]["n"] != 16:
             bad.append("S: %d of %d tiles complete in the grid (16 of 16 expected)" % (p["tiles"]["inside"], p["tiles"]["n"]))
     if W >= 1920 and p.get("centred") and abs(p["centred"][0] - p["centred"][1]) > 2:

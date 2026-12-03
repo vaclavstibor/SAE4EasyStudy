@@ -1,7 +1,7 @@
 # The console steering page: what to run on the Mac, and what only a person can judge (2026-12-03)
 
-Branch `console-2026-12-02` (five commits on `ui-items-2026-12-01`: skeleton and skins, locked and finished states, condition S,
-conditions T and C, qa and sheet). Run from `SAE4EasyStudy/` on the branch. Logs go to `qa/*.log` (git-ignored, readable from the
+Branch `console-2026-12-02` (on `ui-items-2026-12-01`: five packages (skeleton and skins, locked and finished states, condition S,
+conditions T and C, qa and sheet), two fix rounds after four reviews, and one follow-up: every window wider than 1330 px shows all 16 concepts). Run from `SAE4EasyStudy/` on the branch. Logs go to `qa/*.log` (git-ignored, readable from the
 container); pictures to `qa/screenshots/`. Nothing here touches a real study's database. Before you start: power plus
 `caffeinate -s` in a spare terminal.
 
