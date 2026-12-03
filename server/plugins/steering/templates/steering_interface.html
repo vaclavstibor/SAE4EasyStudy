@@ -254,7 +254,12 @@
                                onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('feature-search-btn').click();}">
                         <button type="button" id="feature-search-btn" class="btn small">Search</button>
                     </div>
-                    <div class="feature-search-status" id="feature-search-status" aria-live="polite"></div>
+                    {# left of the head row: the status of the search, the way back to the 16 concepts, and the hint (display only) #}
+                    <div class="sk-shead-l">
+                        <div class="feature-search-status" id="feature-search-status" aria-live="polite"></div>
+                        <button type="button" id="feature-search-back" hidden>Back to the 16 concepts</button>
+                        <span class="sk-shint" id="sk-shint"></span>
+                    </div>
                     <div id="feature-search-results" class="sliders-grid"></div>
                 </div>
                 {% endif %}
@@ -900,6 +905,75 @@
             }
         }
 
+        // ---- S: the 16 concepts (display only; no events, no ids, nothing here is a control) ----
+        // A tile whose value differs from the value the list was built with waits for Get Recommendations: the same rule as
+        // pendingChangeCount (a dashed edge). Search-result tiles follow the same rule.
+        function markPendingTiles() {
+            document.querySelectorAll('#sliders-container .slider-card, #feature-search-results .slider-card').forEach(card => {
+                const fid = card.id.replace('search-slider-card-', '').replace('slider-card-', '');
+                const waits = Math.abs((featureAdjustments[fid] || 0) - (sentAdjustments[fid] || 0)) > 0.001;
+                card.classList.toggle('sk-pending', waits);
+            });
+        }
+
+        // The words of the hint (pure; unit-tested). ``s``: {scrolls, movedFirst, pending}.
+        function sliderHintText(s) {
+            const parts = [];
+            if (s.scrolls) parts.push('Scroll for the rest');
+            else if (s.movedFirst) parts.push('Applied concepts come first');
+            if (s.pending) parts.push('dashed: waits for Get Recommendations');
+            return parts.join(' \u00b7 ');
+        }
+
+        // The grid shows 18 tiles (6x3; 16 in 4x4); more (or a small window) scroll inside it with a fade at the bottom.
+        // Measured on the tiles, not on scrollHeight (the keyboard-focus description is a box that hangs below its tile).
+        function gridOverflow(el) {
+            const box = el.getBoundingClientRect();
+            let bottom = 0;
+            Array.from(el.children).forEach(c => { bottom = Math.max(bottom, c.getBoundingClientRect().bottom); });
+            return { over: bottom - box.bottom + el.scrollTop > 1, atEnd: bottom - box.bottom <= 1 };
+        }
+        function fitSliderGrid() {
+            const section = document.getElementById('sliders-section');
+            if (!section) return;
+            let scrolls = false;
+            ['sliders-container', 'feature-search-results'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                const upd = () => { const g = gridOverflow(el); el.classList.toggle('sk-scrolls', g.over && !g.atEnd); return g.over; };
+                if (!el.dataset.skFit) { el.dataset.skFit = '1'; el.addEventListener('scroll', upd, { passive: true }); }
+                if (el.offsetParent !== null && upd()) scrolls = true;
+            });
+            renderSliderHint(scrolls);
+        }
+
+        let sliderScrolls = false;
+        function renderSliderHint(scrolls) {
+            const hint = document.getElementById('sk-shint');
+            if (!hint) return;
+            if (typeof scrolls === 'boolean') sliderScrolls = scrolls;
+            markPendingTiles();
+            const container = document.getElementById('sliders-container');
+            const text = sliderHintText({
+                scrolls: sliderScrolls,
+                movedFirst: !!(container && container.querySelector('.moved-slider-header')),
+                pending: !!document.querySelector('.slider-card.sk-pending'),
+            });
+            if (hint.textContent !== text) hint.textContent = text;
+            hint.classList.toggle('sk-scroll', sliderScrolls);
+        }
+
+        // The search shows its results in the place of the 16 tiles; the way back is a button (it clears the search).
+        function skSearchView(searching, noHits) {
+            const section = document.getElementById('sliders-section');
+            if (!section) return;
+            section.classList.toggle('sk-searching', !!searching);
+            section.classList.toggle('sk-nohits', !!noHits);
+            const back = document.getElementById('feature-search-back');
+            if (back) back.hidden = !searching;
+            fitSliderGrid();
+        }
+
         // Everything that shows the page's state outside the three controls (display only).
         function refreshConsoleView() {
             mirrorConsole();
@@ -909,6 +983,7 @@
             renderInForce();
             renderLockedSelection();
             fitStrip();
+            fitSliderGrid();
         }
 
         // The window's size changed: the solver again, then what depends on it (coalesced; never at the end of a render).
@@ -916,7 +991,7 @@
         function scheduleLayout() {
             if (layoutQueued) return;
             layoutQueued = true;
-            requestAnimationFrame(() => { layoutQueued = false; applyLayout(); fitStrip(); });
+            requestAnimationFrame(() => { layoutQueued = false; applyLayout(); fitStrip(); fitSliderGrid(); });
         }
         window.addEventListener('resize', scheduleLayout);
         window.addEventListener('orientationchange', scheduleLayout);
@@ -978,6 +1053,7 @@
             if (reset) reset.disabled = !somethingToReset();
             document.getElementById('apply-btn')?.classList.toggle('idle', pending === 0);   // style only: the button stays enabled
             renderCoach();
+            renderSliderHint();
         }
 
         // ---- the strip above the list: what the list on screen follows (display only, no events) ----
@@ -2059,6 +2135,7 @@
                         rebuildSliderGrid(data.updated_features);
                     }
                     keepMovedSlidersOnScreen();
+                    fitSliderGrid();
                     showNoChangeNote(data);
                     renderListBasis(data);
 
@@ -2996,6 +3073,7 @@
                 });
             });
 
+            fitSliderGrid();
         }
 
         function clientSideSearch(query) {
@@ -3060,6 +3138,7 @@
                     lastSearchResultIds = [];
                     searchResultsData = [];
                     searchShowAll = false;
+                    skSearchView(false, false);
                     return;
                 }
                 const data = clientSideSearch(q);
@@ -3071,6 +3150,7 @@
                 searchResultsData = data;
                 searchShowAll = false;
                 renderSearchResults();
+                skSearchView(true, data.length === 0);
                 const area = document.getElementById('steering-lock-target');
                 if (area) area.scrollTop = 0;   // the results sit at the top of the control area
 
@@ -3083,6 +3163,12 @@
             }
 
             btn.addEventListener('click', executeSearch);
+            // The way back to the 16 concepts: the same as an empty search (it clears the results and the status). Own button, own click row.
+            document.getElementById('feature-search-back')?.addEventListener('click', () => {
+                input.value = '';
+                executeSearch();
+                input.focus();
+            });
         })();
 
         // ------------------------------------------------------------------

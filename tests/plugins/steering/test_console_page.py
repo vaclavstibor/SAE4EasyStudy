@@ -367,3 +367,48 @@ def test_a_running_request_is_marked_busy_and_the_console_takes_no_clicks():
     assert "setAttribute('aria-busy'" in SRC and "attributeFilter: ['class']" in SRC
     assert "document.body.classList.add('is-busy')" in _function_source("runBusy")      # runBusy itself is unchanged
     assert 'role="status"' in SRC[SRC.index('id="loading-overlay"'):SRC.index('id="loading-overlay"') + 400]
+
+
+# ---- package B2a: condition S (the 16 concepts) --------------------------------------------------------------------------
+
+@needs_node
+def test_the_slider_hint_says_only_what_is_true_and_never_the_app_instruction_again():
+    got = _node(_function_source("sliderHintText") + """
+        const t = [{}, {movedFirst: true}, {pending: true}, {scrolls: true}, {scrolls: true, movedFirst: true, pending: true}].map(sliderHintText);
+        console.log(JSON.stringify(t));""")
+    assert got == ["", "Applied concepts come first", "dashed: waits for Get Recommendations",
+                   "Scroll for the rest", "Scroll for the rest · dashed: waits for Get Recommendations"]
+    assert "right is more" not in _function_source("sliderHintText")       # the pinned S instruction already says it
+
+
+def test_the_tiles_keep_the_apps_markup_and_text_and_the_search_gets_one_new_control():
+    page = _markup(_render("sliders", ["sliders", "reset"], block_goal="G"))
+    assert re.search(r'<button type="button" id="feature-search-back" hidden>Back to the 16 concepts</button>', page)
+    assert 'id="feature-search-btn" class="btn small">Search</button>' in page and 'placeholder="Search concepts, e.g. war"' in page
+    assert 'id="sk-shint"' in page and page.count('id="feature-search-back"') == 1
+    # the way back is an empty search: no query is added to the search history, no event of its own
+    code = SRC[SRC.index("getElementById('feature-search-back')?.addEventListener"):][:400]
+    assert "input.value = ''" in code and "executeSearch();" in code and "searchQueryHistory" not in code
+    # the grid, the card and the control are the app's own elements
+    for name in ('id="sliders-container"', 'class="slider-label"', 'class="slider-description-snippet"', 'class="slider-control"', 'class="slider-value"',
+                 'class="slider-local-impact"', 'id="feature-search-results"'):
+        assert name in page
+
+
+def test_a_tile_that_waits_is_marked_by_the_same_rule_as_the_count_of_changes():
+    code = _function_source("markPendingTiles")
+    assert "featureAdjustments[fid] || 0) - (sentAdjustments[fid] || 0)) > 0.001" in code
+    assert "Math.abs((featureAdjustments[k] || 0) - (sentAdjustments[k] || 0)) > 0.001" in _function_source("pendingChangeCount")
+    assert "renderSliderHint();" in _function_source("renderControlState")
+
+
+def test_the_tiles_are_laid_out_as_in_the_mock_up_and_the_impact_text_stays_for_screen_readers():
+    for rule in ("grid-template-columns: repeat(var(--sk-scols), minmax(0, 1fr)); grid-template-rows: repeat(var(--sk-srows), minmax(45px, 1fr));",
+                 "body.steer-page .slider-description-snippet { display: none; }",
+                 "-webkit-line-clamp: 2",
+                 "body.steer-page .slider-card.sk-pending {",
+                 "body.steer-page .sliders-grid.sk-scrolls {"):
+        assert rule in SECTION11, rule
+    impact = SECTION11[SECTION11.index("body.steer-page .slider-local-impact {"):][:250]
+    assert "clip: rect(0, 0, 0, 0)" in impact and "display: none" not in impact     # still announced ("more" / "less")
+    assert "scrollHeight" not in _function_source("gridOverflow")                    # a hanging focus description is not an overflow
