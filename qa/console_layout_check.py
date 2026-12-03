@@ -28,7 +28,7 @@ STUDY = [(w, h) for w in WS for h in HS]
 EXTRA_WINDOWS = [(2560, 1440), (3440, 1000), (1920, 1200), (1600, 1000)]
 ZOOM = [(1491, 709)]                  # browser zoom that stays inside the study's minimum window
 BELOW = [(1100, 560), (1000, 500), (1164, 545), (1242, 591)]   # below the study's minimum (1280x600; the last two are 1280x600 at 110 % and 1366x650 at 110 % browser zoom): the gate shows
-STATES = ["r1-start", "r1-changes-waiting", "r2-locked"]
+STATES = ["r1-start", "r1-changes-waiting", "r2-locked", "r2-finish-confirm"]
 def check_probe(p, win, skin, cond, state):
     """The failed checks of one probe result as a list of text lines."""
     W, H = win
