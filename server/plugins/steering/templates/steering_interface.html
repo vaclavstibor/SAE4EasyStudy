@@ -694,7 +694,8 @@
                 return [{ label: pick, state: 'cur', guide: s.criterion, sub: s.copy, long: true },
                         { label: 'Steer the list', state: 'lock' }, { label: next, state: 'lock' }];
             }
-            const confirmed = { label: 'Selection confirmed', small: `${n} ${n === 1 ? 'movie' : 'movies'} selected`, state: 'done' };
+            // after a reload the posters are not restored as selected: the count is then left out (it would say 0)
+            const confirmed = { label: 'Selection confirmed', small: s.selectedKnown === false ? '' : `${n} ${n === 1 ? 'movie' : 'movies'} selected`, state: 'done' };
             if (s.finishAsk) {
                 return [confirmed, { label: 'Steer the list', state: 'done' },
                         { label: 'Finish or keep going', state: 'cur', guide: 'Finish here, or keep going?', sub: 'Choose on the right.' }];
@@ -728,6 +729,7 @@
                 pending: Math.max(0, pendingChangeCount() - (draft ? 1 : 0)),
                 round: currentIteration, maxRound: CONFIG.maxIterations,
                 selected: document.querySelectorAll('.recommendations-scroll .rec-card.selected').length,
+                selectedKnown: !(loadedMidBlock && !document.querySelector('.recommendations-scroll .rec-card.selected')),
                 steer: sentence('.steering-instructions'),
                 criterion: 'Select movies you would consider watching in the near future',
                 copy: 'Click a poster to select it, click it again to undo. Then confirm with the button on the right.',
@@ -801,7 +803,7 @@
             if (s.kind === 'C') {
                 const total = (s.more || 0) + (s.less || 0);
                 out.label = 'Your marks in force';
-                out.items = [{ sign: 1, n: s.more || 0 }, { sign: -1, n: s.less || 0 }];
+                out.items = total ? [{ sign: 1, n: s.more || 0 }, { sign: -1, n: s.less || 0 }] : [];   // no 0 / 0 tiles: they would say that nothing steers
                 out.note = total ? 'Marks from earlier rounds act now.' : (s.reloaded ? IN_FORCE_RELOAD : 'No marks yet.');
             } else if (s.kind === 'T') {
                 const chips = s.chips || [];
@@ -841,7 +843,9 @@
             let state;
             let bars = '';
             let barsHead = '';
-            const reloaded = loadedMidBlock;
+            // after a reload the sentence "earlier steering is already in this list" must not stand beside the strip's "nothing was changed"
+            const ncNote = document.getElementById('no-change-note');
+            const reloaded = loadedMidBlock && !(ncNote && ncNote.style.display !== 'none' && ncNote.textContent.trim());
             if (CONFIG.exampleMode) {
                 state = { kind: 'C', more: blockMarks.more, less: blockMarks.less, reloaded };
                 bars = inForceBarsHtml(markShown);
@@ -894,7 +898,7 @@
         // The finished part: "Selection confirmed · n movies" above the way on (display only).
         function renderLockedSelection() {
             const n = document.querySelectorAll('.recommendations-scroll .rec-card.selected').length;
-            const text = `Selection confirmed · ${n} ${n === 1 ? 'movie' : 'movies'}`;
+            const text = (loadedMidBlock && !n) ? 'Selection confirmed' : `Selection confirmed · ${n} ${n === 1 ? 'movie' : 'movies'}`;   // after a reload the posters are not restored: no false 0
             document.querySelectorAll('.sk-lock-sel').forEach(el => {
                 if (el.dataset.text === text) return;
                 el.dataset.text = text;
@@ -1727,7 +1731,9 @@
                 reset();
                 if (!chips.length || box.style.display === 'none') return;
                 const zone = box.closest('.text-steering');
-                const room = () => !zone || zone.scrollHeight <= zone.clientHeight + 1;   // the box and its hint keep their room
+                const field = document.getElementById('text-input');
+                // the box and its hint keep their room: the zone does not overflow and the box keeps about three lines (56 px)
+                const room = () => !zone || (zone.scrollHeight <= zone.clientHeight + 1 && (!field || field.offsetHeight >= 56));
                 const rows = extra => new Set(chips.filter(chip => chip.style.display !== 'none').concat(extra ? [extra] : [])
                     .map(node => node.offsetTop)).size;
                 const attempt = (limit, compact) => {
@@ -1811,7 +1817,8 @@
         function markTextApply() {
             const btn = document.getElementById('parse-text-btn');
             const box = document.getElementById('text-input');
-            if (btn && box) btn.classList.toggle('sk-apply-on', !!box.value.trim());
+            // lit only while the box holds text that is not applied yet (a second press would repeat the request)
+            if (btn && box) btn.classList.toggle('sk-apply-on', !!pendingTextToApply(box.value, appliedTextQuery));
         }
 
         // T: the bars of the whole acting state (the active clauses and this round's draft), under their heading
@@ -2053,6 +2060,7 @@
                 requestInForce = query;
                 if (TEXT_ACCUMULATES && data.requests) reqState = data.requests;
                 renderRequestsInForce();
+                markTextApply();
                 // no "applied" toast: the list has not changed yet; the footer line says when the request acts
                 if (trigger === 'undo') showToast('Your last change was undone.');
                 return true;
@@ -2387,7 +2395,11 @@
                 counter.classList.toggle('text-danger', length >= TEXT_STEERING_MAX_CHARS);
             };
             textInput.addEventListener('input', update);
-            textInput.addEventListener('input', () => renderControlState());
+            textInput.addEventListener('input', () => {
+                const nm = document.getElementById('text-steering-no-match');   // a "nothing found" line belongs to the text it quoted
+                if (nm && nm.style.display !== 'none') nm.style.display = 'none';
+                renderControlState();
+            });
             update();
         })();
 
@@ -2461,7 +2473,7 @@
 
                 let posterContent;
                 if (rec.url && rec.url !== 'None' && rec.url !== null && rec.url !== '') {
-                    posterContent = `<img src="${rec.url}" alt="${escapeText(naturalTitle(rec.title || ''))}" onerror="this.style.display='none';" />`;
+                    posterContent = `<img src="${rec.url}" alt="${escapeText(naturalTitle(rec.title || ''))}" onerror="this.style.display='none'; this.parentNode.classList.add('sk-nopic');" />`;
                 } else {
                     posterContent = '';
                 }
