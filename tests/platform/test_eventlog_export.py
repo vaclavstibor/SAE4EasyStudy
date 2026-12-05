@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover
 
 from server.platform.eventlog import export  # noqa: E402
 from server.platform.eventlog.dictionary import render  # noqa: E402
-from server.platform.persistence.base_models import Participation  # noqa: E402
+from server.platform.persistence.base_models import Participation, UserStudy  # noqa: E402
 from server.platform.persistence.db import db  # noqa: E402
 from server.plugins.steering.service import audit, export_spec  # noqa: E402,F401
 from tests._minimal_app import add_participation, make_app  # noqa: E402
@@ -137,6 +137,42 @@ def test_manifest_is_versioned_and_counts_match(app):
     assert m["columns"]["events.csv"][0] == "participant_code"
     zf = zipfile.ZipFile(io.BytesIO(export.zip_bytes(files)))
     assert "manifest.json" in zf.namelist() and "events.csv" in zf.namelist()
+
+
+def _set_settings(**changes):
+    study = UserStudy.query.filter(UserStudy.guid == "g1").first()
+    settings = json.loads(study.settings or "{}")
+    settings.update(changes)
+    study.settings = json.dumps(settings)
+    db.session.commit()
+
+
+def _study_settings(**kwargs):
+    return json.loads(export.build_export("g1", **kwargs)["manifest.json"])["study_settings"]
+
+
+def test_manifest_records_how_the_steering_page_was_shown(app):
+    """2026-12-05: the look of the page and T's example requests are study settings; the export names them itself."""
+    _populate()
+    # absent settings: what the page does by default (light, examples on)
+    assert _study_settings() == {"steering_theme": "light", "text_examples": True}
+    _set_settings(steering_theme="dark", text_examples=False)
+    assert _study_settings() == _study_settings(anonymise=False) == {"steering_theme": "dark", "text_examples": False}
+    # as the page reads them: anything but "dark" is light, only an explicit false turns the examples off
+    _set_settings(steering_theme="sepia", text_examples=None)
+    assert _study_settings() == {"steering_theme": "light", "text_examples": True}
+
+
+def test_manifest_copies_only_the_registered_settings(app):
+    _populate()
+    _set_settings(steering_theme="dark", prolific_code="C0MPLETE77")
+    raw = export.build_export("g1")["manifest.json"].decode()
+    assert "C0MPLETE77" not in raw and "prolific_code" not in raw
+    assert set(json.loads(raw)["study_settings"]) == set(export.registered_manifest_settings()) == {
+        "steering_theme", "text_examples"}
+    # settings that cannot be read count as absent
+    assert export.manifest_settings("not json") == export.manifest_settings(None) == export.manifest_settings("[1]") == {
+        "steering_theme": "light", "text_examples": True}
 
 
 def test_events_are_complete_and_ordered_per_participant(app):

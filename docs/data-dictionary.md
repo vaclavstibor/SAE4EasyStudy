@@ -43,7 +43,16 @@ schema version of every event type, the columns of every file and the row counts
 | `sae_study_run.csv` | Derived table `sae_study_run`. |
 | `sae_text_steering_match.csv` | Derived table `sae_text_steering_match`. |
 | `sae_text_steering_query.csv` | Derived table `sae_text_steering_query`. |
-| `manifest.json` | Version, schema versions, columns, counts, policy. |
+| `manifest.json` | Version, schema versions, columns, counts, policy, study settings. |
+
+## Study settings in the manifest (`manifest.json`, key `study_settings`)
+
+How the study was shown, as the app acted on it. No participant data.
+
+| Setting | Meaning |
+|---|---|
+| `steering_theme` | The look of the steering page: `light` or `dark` (a study setting; participants cannot switch it). |
+| `text_examples` | Whether the text condition showed its three example requests under the box. |
 
 ## Participant columns (`participants.csv`, besides the timing and order columns)
 

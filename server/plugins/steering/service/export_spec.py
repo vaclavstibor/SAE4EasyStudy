@@ -1,6 +1,18 @@
-"""Which steering tables the versioned export contains, and which columns are free text."""
+"""Which steering tables the versioned export contains, which columns are free text, and which study settings
+the manifest records."""
 
-from server.platform.eventlog.export import register_export_table
+from server.platform.eventlog.export import register_export_table, register_manifest_setting
+
+# How the steering page was shown (author 2026-12-05): the anonymised export has to say it on its own, because the
+# study's settings do not travel with it. Normalised exactly as the page reads them (session_controller.py).
+register_manifest_setting(
+    "steering_theme", lambda value: "dark" if value == "dark" else "light",
+    "The look of the steering page: `light` or `dark` (a study setting; participants cannot switch it).",
+)
+register_manifest_setting(
+    "text_examples", lambda value: value is not False,
+    "Whether the text condition showed its three example requests under the box.",
+)
 
 # tables with a participation_id column
 register_export_table("sae_study_run")

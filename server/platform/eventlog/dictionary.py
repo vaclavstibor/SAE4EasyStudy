@@ -94,8 +94,19 @@ def render() -> str:
     w("| `participants.csv` | One row per participation: timings, order, labels, completeness, channel. |")
     for name, spec in sorted(export.registered_tables().items()):
         w("| `%s.csv` | Derived table `%s`. |" % (name, name))
-    w("| `manifest.json` | Version, schema versions, columns, counts, policy. |")
+    w("| `manifest.json` | Version, schema versions, columns, counts, policy, study settings. |")
     w("")
+    settings = export.registered_manifest_settings()
+    if settings:
+        w("## Study settings in the manifest (`manifest.json`, key `study_settings`)")
+        w("")
+        w("How the study was shown, as the app acted on it. No participant data.")
+        w("")
+        w("| Setting | Meaning |")
+        w("|---|---|")
+        for key, doc in sorted(settings.items()):
+            w("| `%s` | %s |" % (key, doc))
+        w("")
     w("## Participant columns (`participants.csv`, besides the timing and order columns)")
     w("")
     w("| Column | Meaning |")

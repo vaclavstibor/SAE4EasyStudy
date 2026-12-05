@@ -2,7 +2,8 @@
 
 ``build_export`` returns ``{filename: bytes}``; ``zip_bytes`` packs them. Files:
 
-* ``manifest.json``     export version, event schema versions, columns, counts, policy
+* ``manifest.json``     export version, event schema versions, columns, counts, policy, and the study
+  settings registered with ``register_manifest_setting`` (how the study was shown)
 * ``events.csv`` / ``events.jsonl``   the complete ordered event log (one row per event)
 * ``participants.csv``  one row per participation (timings, order, completeness)
 * ``<table>.csv``       the derived tables registered with ``register_export_table``
@@ -27,7 +28,7 @@ import os
 import re
 import secrets
 import zipfile
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import select
 
@@ -63,6 +64,36 @@ def register_export_table(
 
 def registered_tables() -> Dict[str, dict]:
     return dict(_TABLES)
+
+
+# study setting -> (normaliser, meaning); registered by plugins. Only these settings reach the manifest: the settings
+# also hold what must stay with the researcher (e.g. a completion code), so nothing is copied unless it is named here.
+_MANIFEST_SETTINGS: Dict[str, Tuple[Callable[[Any], Any], str]] = {}
+
+
+def register_manifest_setting(key: str, normalise: Callable[[Any], Any], doc: str = "") -> None:
+    """Record one study setting in the manifest's ``study_settings`` (how the study was shown; no participant data).
+
+    ``normalise`` gets the stored value (None when the setting is absent) and returns the value the app acts on, so
+    the manifest says what participants saw, not what the form happened to store.
+    """
+    _MANIFEST_SETTINGS[key] = (normalise, doc)
+
+
+def registered_manifest_settings() -> Dict[str, str]:
+    """key -> meaning, for the data dictionary."""
+    return {key: doc for key, (_normalise, doc) in _MANIFEST_SETTINGS.items()}
+
+
+def manifest_settings(raw_settings: Any) -> Dict[str, Any]:
+    """The registered settings of a study (its settings JSON text), normalised; unreadable settings count as absent."""
+    try:
+        settings = json.loads(raw_settings or "{}")
+    except (TypeError, ValueError):
+        settings = {}
+    if not isinstance(settings, dict):
+        settings = {}
+    return {key: normalise(settings.get(key)) for key, (normalise, _doc) in sorted(_MANIFEST_SETTINGS.items())}
 
 
 _ANSWER_FREE_KEY = re.compile(r"comment|text|free|open|feedback|other|why|reason|describe|suggest|note", re.I)
@@ -464,6 +495,7 @@ def build_export(
         "event_counts_by_type": dict(sorted(type_counts.items())),
         "row_counts": counts,
         "left_out": n_left_out,
+        "study_settings": manifest_settings(study.settings),
         "columns": columns,
         "ordering": "events: sorted by participant_code, seq (seq = write order; use server_ts "
         "for time order, replayed=true marks events restored from the outbox)",
