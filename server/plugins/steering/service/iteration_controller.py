@@ -24,6 +24,7 @@ from ..constants import (
 from ..modalities.registry import get_modality_strategy
 from ..modalities.sliders import compute_updated_sliders
 from ..recommendation.semantic_registry import expand_feature_adjustments
+from ..recommendation.unit_effect import text_acting, without_unit_effect
 from ..recommendation.service import (
     generate_steered_recommendations,
     generate_steered_recommendations_for_model,
@@ -110,7 +111,12 @@ def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str, cla
         if not beta or beta <= 0:
             raise ValueError("text-bridge needs a step operator with beta > 0 (latent-centroid or latent-encoder)")
         out = runtime.text_bridge(query, model_cfg.get("text_bridge") or DEFAULT_TEXT_BRIDGE, beta, clauses=clauses)
-        return {**params, "text_vector": [float(x) / beta for x in out["step"]]}
+        try:  # the record is extra: whatever goes wrong, the request goes on without it
+            acting = text_acting(out)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[unit_effect] text code not recorded: {type(exc).__name__}: {exc}")
+            acting = None
+        return {**params, "text_vector": [float(x) / beta for x in out["step"]], "text_acting": acting}
     out = runtime.text_centroid(query, model_cfg.get("text_centroid") or DEFAULT_TEXT_CENTROID)
     return {**params, "text_vector": [float(x) for x in out["vector"]]}
 
@@ -668,7 +674,8 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             session["current_features"] = updated_features
             response_data["updated_features"] = updated_features
 
-    response_data["debug_insights"] = debug_insights or {}
+    # the browser gets the debug without the unit-effect record; the audit has stored its own (untouched) copy above
+    response_data["debug_insights"] = without_unit_effect(debug_insights) or {}
     session["iteration"] = current_iteration + 1
     session["iteration_preferences_approved"] = False
     session["iteration_locked_final"] = bool(is_final_iteration_in_phase)

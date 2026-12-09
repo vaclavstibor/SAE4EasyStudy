@@ -25,6 +25,7 @@ from ..service.assignment import DEFAULT_DROPOUT_TIMEOUT
 from ..service.channel import channel_of, extra_of
 from ..service.study_monitor import code_of, condition_names, flag_of, where_now
 from . import steps
+from .unit_line import unit_line
 
 #: how many titles a long list of movies shows before "and N more" (the rest open on a click)
 FIRST_MOVIES = 3
@@ -134,6 +135,7 @@ class _Words:
             if p.get("replaced_share") is not None:
                 notes.append("replaced share %s against the list without this round's change"
                              % _plain_num(p.get("replaced_share")))
+            notes.append(unit_line(p))
             detail = "; ".join(notes) or None
             movies = self.movies([it.get("movie_id") for it in p.get("items") or [] if isinstance(it, dict)])
         elif t == "movie-feedback":

@@ -1,7 +1,7 @@
 """Which steering tables the versioned export contains, which columns are free text, and which study settings
 the manifest records."""
 
-from server.platform.eventlog.export import register_export_table, register_manifest_setting
+from server.platform.eventlog.export import register_export_table, register_manifest_section, register_manifest_setting
 
 # How the steering page was shown (author 2026-12-05): the anonymised export has to say it on its own, because the
 # study's settings do not travel with it. Normalised exactly as the page reads them (session_controller.py).
@@ -12,6 +12,21 @@ register_manifest_setting(
 register_manifest_setting(
     "text_examples", lambda value: value is not False,
     "Whether the text condition showed its three example requests under the box.",
+)
+
+
+def _app_identity():
+    from ..recommendation.artifact_identity import manifest_identity
+
+    return manifest_identity()
+
+
+register_manifest_section(
+    "app_identity", _app_identity,
+    "What produced the numbers: the application's commit, and per model file name, resolved name, size and SHA-256 "
+    "(checkpoint, item embeddings, item SAE features, concept labels, concept map, slider pools, text-bridge artefact), "
+    "the sentence encoder's name (no revision is pinned) and library versions. Hashed by the process that wrote the "
+    "export; each list carries the identity of the serving process in debug.unit_effect.identity.",
 )
 
 # tables with a participation_id column

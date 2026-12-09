@@ -334,7 +334,9 @@ register(
         F("list_without_step", "list", required=False,
           doc="R11: the movie ids of that list without this round's change, in rank order (the list itself when "
           "no_steering is true)."),
-        F("debug", "dict", required=False, doc="Strategy, beta, matcher and other run details."),
+        F("debug", "dict", required=False, doc="Strategy, beta, matcher and other run details; for the latent operators the "
+          "record `unit_effect` (what the step did to the participant's SAE reading, see the section on it above), "
+          "from 2026-12-09."),
         F("list_number", "int", required=False,
           doc="Which list of the block this is (1 = the first list; the number of rounds + 1 = the final list). The "
           "event's iteration is the round of the request that produced the list (the first list and the list after "

@@ -459,6 +459,7 @@ class SAERecommender:
                 operator=strategy,
                 beta=latent_beta(strategy, params),
                 text_vector=params.get("text_vector"),
+                text_acting=params.get("text_acting"),
             )
         device = self.item_features.device
         n_items_total = self.item_features.shape[0]
@@ -731,6 +732,7 @@ class SAERecommender:
         operator: str = "latent-share",
         beta: Optional[float] = None,
         text_vector=None,
+        text_acting=None,
     ) -> Union[List[Dict], Dict]:
         """The latent strategies: edit the user's SAE code with the operator,
         decode with the reconstruction error kept, rank by ELSA scores only.
@@ -780,6 +782,17 @@ class SAERecommender:
             top_k=5,
         )
         moved = ranked["moved_share"]
+        try:  # the record is extra: whatever goes wrong here, the list is returned as before
+            from .artifact_identity import current as current_identity
+            from .unit_effect import with_context
+
+            effect = with_context(
+                ranked.get("unit_effect"), text_acting,
+                lambda: current_identity(self, self.model_id or DEFAULT_TOPK_SAE_MODEL_ID),
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[unit_effect] not recorded: {type(exc).__name__}: {exc}")
+            effect = {"error": f"{type(exc).__name__}: {exc}"[:300]}
         # Debug keys name the operator's own knob, so a latent-share payload
         # keeps exactly its historical keys.
         if operator == "latent-additive":
@@ -817,6 +830,8 @@ class SAERecommender:
                 "constrained_subset_survivors": None,
                 "top_up": movers.get("top_up", []),
                 "top_down": movers.get("top_down", []),
+                # only when the runtime produced a record: the payload of a runtime without one keeps its keys
+                **({"unit_effect": effect} if effect is not None else {}),
             },
         }
 

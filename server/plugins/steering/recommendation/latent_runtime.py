@@ -71,6 +71,7 @@ from .latent_steering import (
 )
 from .example_step import block_step as example_block_step
 from .semantic_registry import load_semantic_clusters
+from .unit_effect import safe_unit_effect
 from .text_bridge import (
     ARTIFACT_BUILDER as TEXT_BRIDGE_BUILDER,
     TextBridgeArtifact,
@@ -487,12 +488,18 @@ class LatentRuntime:
             # profile moved (latent-share: total-variation distance when only
             # raising; latent-additive: 0.5 * beta * sum |v_c| / m).
             moved = float(0.5 * np.abs(z_new - state.z).sum() / max(state.z.sum(), 1e-12))
-        return {
+        out = {
             "base_scores": self.steering.scores(state),
             "scores": self.steering.scores(state, z_new),
             "cluster_values": values,
             "moved_share": moved,
         }
+        # What the step did to the participant's SAE reading, for the log (recommendation/unit_effect.py). Built after
+        # the scores, from copies; any failure becomes {"error": ...} and never changes the list.
+        out["unit_effect"] = safe_unit_effect(
+            self.steering, getattr(self, "labels", None), state, z_new, operator=operator, moved_share=moved
+        )
+        return out
 
     def ground(self, text: str, kind: Optional[str] = None) -> List[dict]:
         """Request -> grounded phrases, with the text map ``kind`` (an

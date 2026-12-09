@@ -31,6 +31,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
+from .unit_line import unit_line
+
 WITHHELD = "[withheld: free text]"
 # browser bookkeeping without a participant action of its own (shown with verbose=True)
 QUIET = {"net.request", "net.response", "ui.click", "autosave", "client.queue-overflow", "completeness-checked"}
@@ -228,6 +230,7 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
         if p.get("replaced_share") is not None:
             notes.append("replaced share %s vs. the list without this round's change %s"
                          % (_num(p.get("replaced_share"), 2), _ids(p.get("list_without_step"), 5)))
+        notes.append(unit_line(p))
         items = [it.get("movie_id") for it in p.get("items") or []]
         return "list shown", obj, _ids(items) + ("; " + "; ".join(notes) if notes else "")
     if t == "movie-feedback":

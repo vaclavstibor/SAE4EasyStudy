@@ -85,6 +85,31 @@ def registered_manifest_settings() -> Dict[str, str]:
     return {key: doc for key, (_normalise, doc) in _MANIFEST_SETTINGS.items()}
 
 
+# manifest key -> (provider, meaning); registered by plugins. A provider returns a JSON-serialisable value that describes
+# what produced the numbers (e.g. the hashes of the model files); a provider that fails leaves its key out.
+_MANIFEST_SECTIONS: Dict[str, Tuple[Callable[[], Any], str]] = {}
+
+
+def register_manifest_section(key: str, provider: Callable[[], Any], doc: str = "") -> None:
+    """Add a top-level manifest key whose value ``provider()`` computes when the export is built."""
+    _MANIFEST_SECTIONS[key] = (provider, doc)
+
+
+def registered_manifest_sections() -> Dict[str, str]:
+    """key -> meaning, for the data dictionary."""
+    return {key: doc for key, (_provider, doc) in _MANIFEST_SECTIONS.items()}
+
+
+def manifest_sections() -> Dict[str, Any]:
+    out = {}
+    for key, (provider, _doc) in sorted(_MANIFEST_SECTIONS.items()):
+        try:
+            out[key] = provider()
+        except Exception as exc:  # noqa: BLE001 - an export must not fail because of a description
+            out[key] = {"error": "%s: %s" % (type(exc).__name__, exc)}
+    return out
+
+
 def manifest_settings(raw_settings: Any) -> Dict[str, Any]:
     """The registered settings of a study (its settings JSON text), normalised; unreadable settings count as absent."""
     try:
@@ -501,6 +526,7 @@ def build_export(
         "for time order, replayed=true marks events restored from the outbox)",
         "dictionary": "docs/data-dictionary.md",
     }
+    manifest.update(manifest_sections())
     files["manifest.json"] = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
     if id_map_path:
         rows = []

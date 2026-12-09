@@ -107,6 +107,19 @@ def render() -> str:
         for key, doc in sorted(settings.items()):
             w("| `%s` | %s |" % (key, doc))
         w("")
+    sections = export.registered_manifest_sections()
+    if sections:
+        w("## Further manifest keys (`manifest.json`)")
+        w("")
+        w("| Key | Meaning |")
+        w("|---|---|")
+        for key, doc in sorted(sections.items()):
+            w("| `%s` | %s |" % (key, doc))
+        w("")
+    from server.plugins.steering.recommendation.unit_effect import DICTIONARY as UNIT_EFFECT_DOC
+
+    out.extend(UNIT_EFFECT_DOC)
+    w("")
     w("## Participant columns (`participants.csv`, besides the timing and order columns)")
     w("")
     w("| Column | Meaning |")
