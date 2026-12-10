@@ -101,9 +101,15 @@ def round_step(marks, items: np.ndarray, index_of: Dict[int, int], centre: np.nd
 
 def block_step(rounds, items: np.ndarray, index_of: Dict[int, int], centre: np.ndarray, art, cfg: dict,
                step_norm: float) -> dict:
-    """The block's accumulated step: the sum of its requests' steps (``rounds`` = the marks of each request in
-    order); ``code`` = all requests' codes (the read-only bars merge them by label, as the text bridge merges its
-    clauses), so the bars show what acts."""
+    """The block's step from its requests (``rounds`` = the marks of each request in order); ``code`` = all requests'
+    codes (the read-only bars merge them by label, as the text bridge merges its clauses), so the bars show what acts.
+
+    Default: the sum of the requests' steps, so every request adds a full ``step_norm``.
+    ``cfg["step_per_action"]``: ONE step from the state, as sliders and text build theirs: all requests in force give
+    one step of length ``step_norm`` along the unit vector of the sum of their unit directions. With one request the
+    two rules give the same step. A sum that cancels (relative guard) gives no step and no bars; the bars are scaled
+    by the same factor as the step (``action_scale``)."""
+    per_action = bool(cfg.get("step_per_action"))
     total = np.zeros(items.shape[1], dtype=np.float64)
     per_round, code = [], []
     for marks in rounds or ():
@@ -111,5 +117,16 @@ def block_step(rounds, items: np.ndarray, index_of: Dict[int, int], centre: np.n
         total += out["step"]
         code += out["code"]
         per_round.append(out)
+    action_scale = 1.0
+    if per_action:
+        in_force = sum(1 for o in per_round if o["step_norm"] > 0)  # requests that gave a step (each of length step_norm)
+        tn = float(np.linalg.norm(total))
+        if in_force and float(step_norm) > 0 and informative(tn, in_force * float(step_norm)):
+            action_scale = float(step_norm) / tn
+            total = total * action_scale
+        else:
+            action_scale, total = 0.0, np.zeros_like(total)
+        code = [{**c, "coef": c["coef"] * action_scale, "coef_raw": c["coef_raw"] * action_scale}
+                for c in code] if action_scale else []
     return {"step": total, "rounds": per_round, "code": code, "step_norm": float(np.linalg.norm(total)),
-            "step_norm_group": float(step_norm)}
+            "step_norm_group": float(step_norm), "step_per_action": per_action, "action_scale": action_scale}

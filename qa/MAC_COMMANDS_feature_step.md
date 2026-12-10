@@ -46,6 +46,9 @@ export STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B
   again one step for the positions in force.
 * Text (T): type "more space, less romance"; the read-only bars show at most 20 units per clause; send a nonsense text (a
   clause with no effect gives no step and no bars).
+* Clicks over rounds (C, step_per_action): mark movies in round 1 and other movies in round 2. The click step is ONE step of
+  0.1322625 from all requests in force (check `step_norm` in the example-step log line; `action_scale` is below 1 in round 2),
+  not 0.1322625 per round. Marking the same movie more and then less cancels: no step.
 * A sentence with two clauses (T, step_per_action): "more space, less romance" is ONE step of 0.1322625 (check `step_norm`
   in the text record of `debug.unit_effect`; it must not be twice that). Ask the same clause twice in two rounds (count 2):
   the step is then twice as long (the strongest clause's count); add a second clause with count 1: still length 2 x 0.1322625.

@@ -252,6 +252,33 @@ def test_clicks_with_a_noise_difference_give_no_step_but_a_real_one_does():
     assert np.linalg.norm(coded["step"]) in (pytest.approx(ETA), 0.0)
 
 
+def test_clicks_per_action_give_one_step_from_all_requests_in_force():
+    ss, art, _rows = _setup()
+    index_of = {m: i for i, m in enumerate(ITEM_IDS)}
+    cfg = {"act": "dense", "k": 3, "nonneg": False, "dictionary": "unit", "top_n": 2}
+    items, centre = ss.items, ss.items.mean(axis=0)
+    r1 = [{"movie_id": ITEM_IDS[2], "direction": 1}]
+    r2 = [{"movie_id": ITEM_IDS[4], "direction": 1}, {"movie_id": ITEM_IDS[1], "direction": -1}]
+    r3 = [{"movie_id": ITEM_IDS[0], "direction": -1}]
+    one_old = es.block_step([r1], items, index_of, centre, art, cfg, ETA)
+    one_new = es.block_step([r1], items, index_of, centre, art, {**cfg, "step_per_action": True}, ETA)
+    assert np.allclose(one_old["step"], one_new["step"]) and one_new["action_scale"] == pytest.approx(1.0)
+    old = es.block_step([r1, r2, r3], items, index_of, centre, art, cfg, ETA)
+    new = es.block_step([r1, r2, r3], items, index_of, centre, art, {**cfg, "step_per_action": True}, ETA)
+    assert not old["step_per_action"] and old["action_scale"] == 1.0
+    assert np.linalg.norm(old["step"]) != pytest.approx(ETA)  # the old rule: every request adds its own step
+    assert np.linalg.norm(new["step"]) == pytest.approx(ETA) and new["step_norm"] == pytest.approx(ETA)
+    assert np.allclose(new["step"], ETA * old["step"] / np.linalg.norm(old["step"]))  # the direction of the sum
+    assert new["action_scale"] == pytest.approx(ETA / np.linalg.norm(old["step"]))
+    for a, b in zip(old["code"], new["code"]):  # the bars are scaled like the step
+        assert b["coef"] == pytest.approx(a["coef"] * new["action_scale"])
+    # the same marks with opposite signs cancel: no step and no bars
+    r1_back = [{"movie_id": ITEM_IDS[2], "direction": -1}]
+    gone = es.block_step([r1, r1_back], items, index_of, centre, art, {**cfg, "step_per_action": True}, ETA)
+    assert np.linalg.norm(gone["step"]) == 0 and gone["code"] == [] and gone["action_scale"] == 0.0
+    assert np.linalg.norm(es.block_step([], items, index_of, centre, art, {**cfg, "step_per_action": True}, ETA)["step"]) == 0
+
+
 def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     import json
     from pathlib import Path

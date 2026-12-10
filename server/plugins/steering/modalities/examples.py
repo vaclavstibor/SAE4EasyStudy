@@ -167,6 +167,8 @@ def compute_example_step(rounds, *, conf: dict, active_model: dict) -> dict:
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
     runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
     cfg = active_model.get("example_step") or DEFAULT_EXAMPLE_STEP
+    if params.get("step_per_action"):  # one step from the state, as for sliders and text (config key step_per_action)
+        cfg = {**cfg, "step_per_action": True}
     out = runtime.example_step(rounds, cfg, default_latent_beta(strategy))
     out["beta"] = latent_beta(strategy, params)
     return out
