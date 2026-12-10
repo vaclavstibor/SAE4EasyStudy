@@ -286,13 +286,20 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     qa = Path(__file__).resolve().parents[3] / "qa/configs"
     old = json.loads((qa / "study_s_t_c.json").read_text(encoding="utf-8"))
     new = json.loads((qa / "study_s_t_c_feature.json").read_text(encoding="utf-8"))
-    assert "PROPOSAL" in new.pop("_comment")
+    comment = new.pop("_comment")
+    assert "Approved by the author on 2026-12-10" in comment and "NOT frozen" in comment
+    assert new.pop("num_sliders") == 16  # the code's default made explicit
     assert new.pop("slider_step_norm") == ETA and new.pop("reranking_strategy") == "latent-feature"
     assert new.pop("step_per_action") is True
     old.pop("reranking_strategy")
     assert new["slider_pool"] == "not_mixed"
     models = {m["id"]: m for m in new["models"]}
     assert models["t"]["text_bridge"].pop("step_norm") == ETA and models["c"]["example_step"].pop("step_norm") == ETA
+    # the bridge forces "accumulate" whatever the setting says (routes/steering/actions.py); the config says what happens
+    assert new["text_steering"].pop("composition_mode") == "accumulate" == models["t"].pop("text_composition_mode")
+    old["text_steering"].pop("composition_mode")
+    for m in old["models"]:
+        m.pop("text_composition_mode", None)
     assert new == old
 
 

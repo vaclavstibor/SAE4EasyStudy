@@ -1,16 +1,17 @@
 {
-  "_comment": "PROPOSAL for the author's approval (2026-12-10), not an approved study. Copy of study_s_t_c.json with the SAE feature step: sliders use latent-feature, one full slider notch = one text clause = one click request = 0.1322625 long. step_per_action: one user action (a Get Recommendations press with sliders, one text request) is ONE step, as long as its strongest part, along the unit vector of the signed sum of its parts. study_s_t_c.json is untouched.",
+  "_comment": "Approved by the author on 2026-12-10: SAE feature step, common length 0.1322625, one step from the state (step_per_action). NOT frozen: the Mac acceptance test, the study dates, recruitment and ethics are open. Sliders use latent-feature; one full slider notch = one text clause = one click request = 0.1322625 long. study_s_t_c.json is untouched.",
   "dataset": "ml-32m-filtered",
   "enable_comparison": true,
   "comparison_mode": "sequential",
   "reranking_strategy": "latent-feature",
   "slider_step_norm": 0.1322625,
+  "num_sliders": 16,
   "step_per_action": true,
   "interaction_mode": "cumulative",
   "num_recommendations": 20,
   "num_iterations": 3,
   "text_steering": {
-    "composition_mode": "replace",
+    "composition_mode": "accumulate",
     "max_query_chars": 200
   },
   "show_general_features": false,
@@ -44,7 +45,7 @@
         "reset"
       ],
       "feature_selection_algorithm": "personalized_grouped_topk",
-      "text_composition_mode": "replace",
+      "text_composition_mode": "accumulate",
       "text_evidence": "text-bridge",
       "text_suggestions": false,
       "text_bridge": {

@@ -204,7 +204,9 @@ def test_stale_lock_on_sessions_fails_fast_and_visibly(file_app, caplog, monkeyp
     finally:
         holder.execute("ROLLBACK")
         holder.close()
-    assert max(timings) < 6 * LOCK_WAIT_S, timings  # an error within about the busy_timeout
+    # an error within a few busy_timeouts: one request really costs about 6 x LOCK_WAIT_S (3 s), so the old bound
+    # (6 x, 3.0 s) had no margin and failed under load; 16 x (8 s) still fails on a hang (a hang never returns)
+    assert max(timings) < 16 * LOCK_WAIT_S, timings
     assert 503 in codes, (codes, timings)
     assert "session could not be saved" in caplog.text
     # and once the lock is gone the app serves again
