@@ -128,6 +128,10 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=Non
     runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
     cfg = active_model.get("text_bridge") or DEFAULT_TEXT_BRIDGE
     strategy = str(conf.get("reranking_strategy") or "").strip().lower()
+    from ..study_config import get_reranking_settings
+
+    if get_reranking_settings(conf, active_model)[1]["step_per_action"]:  # the bars show the step that is applied
+        cfg = {**cfg, "step_per_action": True}
     out = runtime.text_bridge(query, cfg, default_latent_beta(strategy), clauses=clauses)
     shown = [
         {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4), "atoms": list(c.get("atoms", []))}

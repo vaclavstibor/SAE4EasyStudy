@@ -440,13 +440,15 @@ class LatentRuntime:
         operator: str = "latent-share",
         beta: Optional[float] = None,
         text_vector=None,
+        step_per_action: bool = False,
     ) -> dict:
         """Base and steered ELSA scores. ``operator`` is the strategy's edit:
         ``latent-share`` (alpha_max, Section 11.2), ``latent-additive`` (beta,
         Section 12), ``latent-centroid`` (beta, Section 13) or ``latent-encoder``
         (beta, Section 15); beta defaults per operator; with no slider
         value all return the ELSA scores. ``text_vector`` (design A, Section 16) is the
-        request's vector in ELSA space: a step operator adds beta * text_vector to its step."""
+        request's vector in ELSA space: a step operator adds beta * text_vector to its step. ``step_per_action``
+        (``latent-feature`` sliders): the slider values are one step of the strongest slider's length."""
         if operator not in LATENT_STRATEGIES:
             raise ValueError(f"unknown latent operator: {operator!r}")
         if beta is None:
@@ -458,7 +460,7 @@ class LatentRuntime:
             text_shift = float(beta) * np.asarray(text_vector, dtype=np.float64)
         z_new = (
             self.steering.edit_with_operator(
-                state.z, values, operator, alpha_max=alpha_max, beta=beta, state=state
+                state.z, values, operator, alpha_max=alpha_max, beta=beta, state=state, per_action=step_per_action
             )
             if values
             else state.z
@@ -466,7 +468,7 @@ class LatentRuntime:
         if text_shift is not None:
             # The request's step is added to the sliders' step in ELSA space, then decoded as one.
             base_shift = (
-                self.steering.step_shift(values, operator, beta, state)
+                self.steering.step_shift(values, operator, beta, state, step_per_action)
                 if values
                 else np.zeros_like(state.h)
             )
@@ -476,7 +478,7 @@ class LatentRuntime:
             # |delta_h| / |h| (the minimum-norm code edit spreads over all units
             # and its L1 size says nothing about the list).
             shift = (
-                self.steering.step_shift(values, operator, beta, state)
+                self.steering.step_shift(values, operator, beta, state, step_per_action)
                 if values
                 else np.zeros_like(state.h)
             )

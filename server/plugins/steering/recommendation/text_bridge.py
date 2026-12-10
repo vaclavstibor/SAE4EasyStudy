@@ -368,7 +368,11 @@ def request_step(
     direction, with its sign: step = sum_k s_k step_norm unit(D a_k). Returns ``f`` (sum_k s_k f(q~_k)),
     ``D`` (= step / step_norm), ``step``, ``beta`` (kernel only), ``k``, ``nonneg`` (the values used), ``clauses`` (query, sign, residual, code), ``code`` (all clauses' atoms,
     coefficients signed by the clause), ``residual`` (median over clauses of ||f_k - D a_k|| / ||f_k||; 0.0 for
-    the dense ablation), ``step_norm`` and ``latency_ms`` (embed, bridge, omp)."""
+    the dense ablation), ``step_norm`` and ``latency_ms`` (embed, bridge, omp).
+
+    ``cfg["step_per_action"]`` (default off = the rule above): the whole request is ONE step. Its length is
+    step_norm * max_k count_k and its direction the unit vector of sum_k count_k s_k unit(D a_k); with one clause (or
+    all clauses in one direction) it is the rule above. A sum that cancels (relative guard) gives no step."""
     form, dictionary = cfg["form"], cfg["dictionary"]
     if form not in art.forms():
         raise ValueError(f"the artifact has no {form} bridge (it holds {art.forms()}); rebuild with {ARTIFACT_BUILDER}")
@@ -380,6 +384,9 @@ def request_step(
     f = np.zeros(art.atoms.shape[1], dtype=np.float64)
     step = np.zeros_like(f)
     out_clauses, code, residuals = [], [], []
+    per_action = bool(cfg.get("step_per_action"))  # one request = one step of the strongest clause's length
+    unit_sum = np.zeros_like(f)  # per action: sum_k count_k s_k unit(D a_k)
+    counts_in_force, weight_total = [], 0.0
     # Exploratory (OFF in the study): every clause after the first attends within the first clause's pool.
     conditional = bool(cfg.get("conditional_pool")) and form == "kernel"
     w_pool = None
@@ -416,6 +423,9 @@ def request_step(
         # direction D a against its target fk. An uninformative direction gives no step (and no bars).
         if informative(float(np.linalg.norm(fk)), item_scale) and informative(dn, float(np.linalg.norm(fk))):
             step += count * (p["sign"] * float(step_norm) * dk / dn)
+            unit_sum += count * (p["sign"] * dk / dn)
+            counts_in_force.append(count)
+            weight_total += count
         else:
             ck = []
         if count != 1:  # a repeated clause: the bars show the repeated step
@@ -424,8 +434,24 @@ def request_step(
         residuals.append(rk)
         out_clauses.append({"clause": p["phrase"], "query": p["query"], "sign": int(p["sign"]), "residual": rk,
                             "code": ck, "pool": pool, "count": count})
+    action_scale = 1.0
+    if per_action:
+        # One user action = one step: its length is that of the strongest clause (step_norm * max count), its direction
+        # the unit vector of the signed sum. A sum that cancelled (relative guard) gives no step and no bars. Each
+        # clause's bars are scaled by the same factor, so they describe the step that is applied.
+        sn = float(np.linalg.norm(unit_sum))
+        if counts_in_force and informative(sn, weight_total):
+            action_scale = max(counts_in_force) / sn
+            step = float(step_norm) * action_scale * unit_sum
+        else:
+            action_scale, step = 0.0, np.zeros_like(step)
+        for oc in out_clauses:
+            oc["code"] = [{**c, "coef": c["coef"] * action_scale, "coef_raw": c["coef_raw"] * action_scale}
+                          for c in oc["code"]] if action_scale else []
+        code = [c for oc in out_clauses for c in oc["code"]]
     s_norm = float(np.linalg.norm(step))
     return {
+        "step_per_action": per_action, "action_scale": action_scale,
         "f": f, "D": step / float(step_norm) if step_norm else step, "step": step, "clauses": out_clauses, "code": code,
         "residual": float(np.median(residuals)) if residuals else 0.0, "step_norm": s_norm,
         "step_norm_clause": float(step_norm),

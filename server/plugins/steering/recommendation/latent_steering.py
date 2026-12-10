@@ -333,27 +333,45 @@ class ShareSteering:
             self._feature_dirs[c] = direction / norm if norm > max(FEATURE_REL_TOL * scale, 1e-12) else np.zeros_like(direction)
         return self._feature_dirs[c]
 
-    def feature_shift(self, cluster_values: Dict[str, float], eta: float) -> np.ndarray:
-        """The feature step in ELSA space: delta_h = eta * sum_c clip(v_c, -1, 1) * unit(sum_u p_cu d_u). It is the
-        same for every user, and a full slider (|v| = 1) on one concept has length eta."""
+    def feature_shift(self, cluster_values: Dict[str, float], eta: float, per_action: bool = False) -> np.ndarray:
+        """The feature step in ELSA space. Default: delta_h = eta * sum_c clip(v_c, -1, 1) * unit(sum_u p_cu d_u); the
+        parts add, so two sliders at full are up to 2 eta long. ``per_action``: ONE step per action, of the length of
+        the strongest slider, along the unit vector of the signed sum,
+
+            delta_h = eta * max_c |v_c| * unit(sum_c v_c D_c),
+
+        and nothing when the sum cancels (norm below ``FEATURE_REL_TOL`` of sum_c |v_c|). Both are the same for every
+        user, and with one slider they are equal: a full slider on one concept has length eta."""
         shift = np.zeros(self.items.shape[1], dtype=np.float64)
+        top, weight = 0.0, 0.0
         for c, v in cluster_values.items():
             if str(c) in self.cluster_map and abs(v) >= 1e-6:
-                shift += float(np.clip(v, -1.0, 1.0)) * self.feature_direction(str(c))
-        return float(eta) * shift
+                v = float(np.clip(v, -1.0, 1.0))
+                direction = self.feature_direction(str(c))
+                shift += v * direction
+                if np.any(direction):  # a concept without a direction (its units cancel) sets no length
+                    top, weight = max(top, abs(v)), weight + abs(v)
+        if not per_action:
+            return float(eta) * shift
+        norm = float(np.linalg.norm(shift))
+        if norm <= max(FEATURE_REL_TOL * weight, 1e-12):
+            return np.zeros_like(shift)
+        return float(eta) * top * shift / norm
 
     def edit_feature_from_cluster_values(
-        self, state: "UserState", cluster_values: Dict[str, float], eta: float
+        self, state: "UserState", cluster_values: Dict[str, float], eta: float, per_action: bool = False
     ) -> np.ndarray:
         """The feature step decoded like the other step operators: ``scores(state, z')`` ranks by <e_i, h + delta_h>."""
-        return self._edit_from_shift(state, self.feature_shift(cluster_values, eta))
+        return self._edit_from_shift(state, self.feature_shift(cluster_values, eta, per_action))
 
     def step_shift(
-        self, cluster_values: Dict[str, float], operator: str, beta: float, state: "UserState"
+        self, cluster_values: Dict[str, float], operator: str, beta: float, state: "UserState",
+        per_action: bool = False,
     ) -> np.ndarray:
-        """delta_h of the step operators (``latent-centroid``, ``latent-encoder``, ``latent-feature``)."""
+        """delta_h of the step operators (``latent-centroid``, ``latent-encoder``, ``latent-feature``);
+        ``per_action`` (``latent-feature`` only) makes the sliders one step of the strongest slider's length."""
         if operator == "latent-feature":
-            return self.feature_shift(cluster_values, beta)
+            return self.feature_shift(cluster_values, beta, per_action)
         if operator == "latent-centroid":
             return self.centroid_shift(cluster_values, beta)
         if operator == "latent-encoder":
@@ -376,6 +394,7 @@ class ShareSteering:
         alpha_max: Optional[float] = None,
         beta: Optional[float] = None,
         state: Optional["UserState"] = None,
+        per_action: bool = False,
     ) -> np.ndarray:
         """Slider values -> edited code with the strategy's operator:
         ``latent-share`` (``edit_from_cluster_values`` at alpha_max),
@@ -407,7 +426,7 @@ class ShareSteering:
                 raise ValueError("the latent-feature operator needs beta (the slider step length)")
             if state is None:
                 raise ValueError("the latent-feature operator needs the user state")
-            return self.edit_feature_from_cluster_values(state, cluster_values, beta)
+            return self.edit_feature_from_cluster_values(state, cluster_values, beta, per_action)
         raise ValueError(f"unknown latent operator: {operator!r}")
 
     # -- decoding ----------------------------------------------------------

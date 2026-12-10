@@ -261,8 +261,161 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     new = json.loads((qa / "study_s_t_c_feature.json").read_text(encoding="utf-8"))
     assert "PROPOSAL" in new.pop("_comment")
     assert new.pop("slider_step_norm") == ETA and new.pop("reranking_strategy") == "latent-feature"
+    assert new.pop("step_per_action") is True
     old.pop("reranking_strategy")
     assert new["slider_pool"] == "not_mixed"
     models = {m["id"]: m for m in new["models"]}
     assert models["t"]["text_bridge"].pop("step_norm") == ETA and models["c"]["example_step"].pop("step_norm") == ETA
     assert new == old
+
+
+# -- strength per user action (step_per_action; 2026-12-10) -------------------------------------------------------
+#
+# One action = one step: length eta * (the strongest part), direction = the unit vector of the signed sum of the parts.
+# Default off keeps every part at a full step of its own (the old rule).
+
+
+def _unit_of(x):
+    return x / np.linalg.norm(x)
+
+
+def test_per_action_sliders_one_part_is_the_old_rule():
+    st = _steering()
+    for v in (1.0, 0.25, -0.6, 7.0):
+        np.testing.assert_allclose(st.feature_shift({"c1": v}, ETA, True), st.feature_shift({"c1": v}, ETA), atol=1e-15)
+
+
+def test_per_action_sliders_k_parts_have_the_strongest_length_and_the_signed_sum_direction():
+    st = _steering()
+    vals = {"c0": 1.0, "c1": -0.5, "c2": 0.25}
+    shift = st.feature_shift(vals, ETA, True)
+    assert np.linalg.norm(shift) == pytest.approx(ETA * 1.0)  # the strongest part, not the sum of lengths
+    raw = sum(v * st.feature_direction(c) for c, v in vals.items())
+    np.testing.assert_allclose(shift / np.linalg.norm(shift), _unit_of(raw), atol=1e-12)
+    old = st.feature_shift(vals, ETA)  # the default rule is longer and has the same direction
+    assert np.linalg.norm(old) > np.linalg.norm(shift)
+    np.testing.assert_allclose(old / np.linalg.norm(old), shift / np.linalg.norm(shift), atol=1e-12)
+    # two full sliders: eta, not up to 2 eta
+    two = st.feature_shift({"c0": 1.0, "c1": 1.0}, ETA, True)
+    assert np.linalg.norm(two) == pytest.approx(ETA)
+
+
+def test_per_action_sliders_cancelling_parts_give_no_step():
+    st = _steering()
+    st._feature_dirs["a"] = np.array([1.0, 0, 0, 0, 0, 0, 0, 0])
+    st._feature_dirs["b"] = -st._feature_dirs["a"]
+    st.cluster_map = {**st.cluster_map, "a": [0], "b": [1]}
+    assert np.all(st.feature_shift({"a": 1.0, "b": 1.0}, ETA, True) == 0)
+    assert np.linalg.norm(st.feature_shift({"a": 1.0, "b": 1.0}, ETA)) == 0  # the old rule cancels too
+    # a part without a direction does not set the length
+    st._feature_dirs["z"] = np.zeros(8)
+    st.cluster_map["z"] = [2]
+    assert np.linalg.norm(st.feature_shift({"a": 0.3, "z": 1.0}, ETA, True)) == pytest.approx(ETA * 0.3)
+
+
+def test_per_action_flows_through_the_step_and_the_edit_and_the_default_is_unchanged():
+    st = _unit_rows(_steering())
+    vals = {"c0": 1.0, "c1": -0.5}
+    state = st.user_state(_seed(st).astype(np.float64))
+    np.testing.assert_allclose(st.step_shift(vals, "latent-feature", ETA, state), st.feature_shift(vals, ETA), atol=1e-15)
+    np.testing.assert_allclose(st.step_shift(vals, "latent-feature", ETA, state, True), st.feature_shift(vals, ETA, True),
+                               atol=1e-15)
+    z_old = st.edit_with_operator(state.z, vals, "latent-feature", beta=ETA, state=state)
+    z_off = st.edit_with_operator(state.z, vals, "latent-feature", beta=ETA, state=state, per_action=False)
+    z_on = st.edit_with_operator(state.z, vals, "latent-feature", beta=ETA, state=state, per_action=True)
+    np.testing.assert_array_equal(z_old, z_off)
+    assert not np.allclose(z_on, z_off)
+
+
+def test_rank_reports_the_per_action_step_length():
+    st = _steering()
+    runtime = _runtime(st)
+    st.centroids = getattr(st, "centroids", None)
+    seed = _seed(st)
+    state = st.user_state(np.asarray(seed, dtype=np.float64))
+    # two sliders at full: neuron values are v * slider_scale on every neuron of the concept
+    adj = {}
+    st_map = {}
+    for c in ("c0", "c1"):
+        for u in st.cluster_map[c]:
+            adj[u] = 2.0
+            st_map[u] = c
+    runtime.steering = st
+    st.neuron_to_cluster = st_map
+    on = runtime.rank(seed, adj, 0.3, operator="latent-feature", beta=ETA, step_per_action=True)
+    off = runtime.rank(seed, adj, 0.3, operator="latent-feature", beta=ETA)
+    hn = np.linalg.norm(state.h)
+    assert on["moved_share"] == pytest.approx(ETA / hn)
+    assert off["moved_share"] > on["moved_share"]
+    one = runtime.rank(seed, {u: 2.0 for u in st.cluster_map["c0"]} | {}, 0.3, operator="latent-feature", beta=ETA,
+                       step_per_action=True)
+    assert one["moved_share"] == pytest.approx(ETA / hn)
+
+
+def _clause(query, sign=1, count=1):
+    return {"phrase": query, "query": query, "sign": sign, "count": count}
+
+
+def _text_step(clauses, per_action, ss, art, rows, table):
+    cfg = {**CFG, "step_per_action": per_action}
+    return tb.request_step("", lambda q: table[q], art, ss.items, rows, cfg, ETA, clauses=clauses)
+
+
+def test_per_action_text_one_clause_is_the_old_rule_and_the_flag_is_reported():
+    ss, art, rows = _setup()
+    table = _table(art)
+    for cl in ([_clause("space")], [_clause("space", -1, 3)]):
+        off = _text_step(cl, False, ss, art, rows, table)
+        on = _text_step(cl, True, ss, art, rows, table)
+        np.testing.assert_allclose(on["step"], off["step"], atol=1e-12)
+        assert on["step_per_action"] is True and off["step_per_action"] is False
+        for a, b in zip(on["code"], off["code"]):
+            assert a["coef"] == pytest.approx(b["coef"])
+
+
+def test_per_action_text_k_clauses_length_is_the_strongest_count_and_direction_the_signed_sum():
+    ss, art, rows = _setup()
+    table = _table(art)
+    cl = [_clause("space", 1, 1), _clause("romance", -1, 2), _clause("comedy", 1, 3)]
+    one = {q: _text_step([_clause(q)], False, ss, art, rows, table)["step"] / ETA for q in table}
+    expected = 1 * one["space"] - 2 * one["romance"] + 3 * one["comedy"]
+    on = _text_step(cl, True, ss, art, rows, table)
+    off = _text_step(cl, False, ss, art, rows, table)
+    assert np.linalg.norm(on["step"]) == pytest.approx(ETA * 3)  # eta * max count
+    np.testing.assert_allclose(on["step"] / np.linalg.norm(on["step"]), _unit_of(expected), atol=1e-12)
+    np.testing.assert_allclose(off["step"], ETA * expected, atol=1e-12)  # the default rule is unchanged
+    # the bars describe the step that is applied: step = eta * sum coef * atom
+    applied = sum(c["coef"] * art.atoms[list(art.atom_ids).index(c["atom_id"])] for c in on["code"]) * ETA
+    if CFG["dictionary"] == "unit":
+        np.testing.assert_allclose(applied, on["step"], atol=1e-9)
+    # equal counts, many clauses: still one clause's length at most
+    three = _text_step([_clause(q) for q in table], True, ss, art, rows, table)
+    assert np.linalg.norm(three["step"]) <= ETA + 1e-12
+
+
+def test_per_action_text_cancelling_clauses_give_no_step_and_no_bars():
+    ss, art, rows = _setup()
+    table = _table(art)
+    table["space2"] = table["space"]  # the same direction under another query
+    cl = [_clause("space", 1, 1), _clause("space2", -1, 1)]
+    off = _text_step(cl, False, ss, art, rows, table)
+    on = _text_step(cl, True, ss, art, rows, table)
+    assert np.linalg.norm(off["step"]) < 1e-9
+    assert np.linalg.norm(on["step"]) == 0 and on["code"] == [] and all(c["code"] == [] for c in on["clauses"])
+
+
+def test_the_default_settings_keep_the_old_rule_and_the_proposed_config_sets_the_flag():
+    import json
+    from pathlib import Path
+
+    from server.plugins.steering.study_config import get_reranking_settings
+
+    assert get_reranking_settings({"reranking_strategy": "latent-feature"}, {})[1]["step_per_action"] is False
+    assert get_reranking_settings({"reranking_strategy": "latent-feature", "step_per_action": True}, {})[1][
+        "step_per_action"] is True
+    assert get_reranking_settings({"reranking_strategy": "latent-feature", "step_per_action": True},
+                                  {"step_per_action": False})[1]["step_per_action"] is False  # the approach wins
+    qa = Path(__file__).resolve().parents[3] / "qa/configs"
+    new = json.loads((qa / "study_s_t_c_feature.json").read_text(encoding="utf-8"))
+    old = json.loads((qa / "study_s_t_c.json").read_text(encoding="utf-8"))
+    assert new["step_per_action"] is True and "step_per_action" not in old

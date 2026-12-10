@@ -110,7 +110,10 @@ def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str, cla
         beta = latent_beta(conf.get("reranking_strategy"), params)
         if not beta or beta <= 0:
             raise ValueError("text-bridge needs a step operator with beta > 0 (latent-centroid or latent-encoder)")
-        out = runtime.text_bridge(query, model_cfg.get("text_bridge") or DEFAULT_TEXT_BRIDGE, beta, clauses=clauses)
+        bridge_cfg = model_cfg.get("text_bridge") or DEFAULT_TEXT_BRIDGE
+        if params.get("step_per_action"):  # one request = one step (config key step_per_action)
+            bridge_cfg = {**bridge_cfg, "step_per_action": True}
+        out = runtime.text_bridge(query, bridge_cfg, beta, clauses=clauses)
         try:  # the record is extra: whatever goes wrong, the request goes on without it
             acting = text_acting(out)
         except Exception as exc:  # noqa: BLE001

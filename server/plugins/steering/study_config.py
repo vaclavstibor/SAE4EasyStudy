@@ -319,6 +319,9 @@ def get_reranking_settings(conf: dict, model_cfg: dict):
         "latent_centroid_beta": knob("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA),
         "latent_encoder_beta": knob("latent_encoder_beta", DEFAULT_LATENT_ENCODER_BETA),
         "slider_step_norm": knob("slider_step_norm", DEFAULT_SLIDER_STEP_NORM),
+        # One user action = one step (the strongest part's length, the signed sum's direction): sliders and text.
+        # False (default) = every slider and every clause adds a full step of its own, as before.
+        "step_per_action": bool(model_cfg.get("step_per_action", conf.get("step_per_action", False))),
     }
     return strategy, params
 
