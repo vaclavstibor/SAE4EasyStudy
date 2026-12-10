@@ -46,6 +46,27 @@ def _unit(x: np.ndarray) -> np.ndarray:
     return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-12)
 
 
+#: Relative guard of every step that is rescaled to a fixed length. A direction whose norm is below this share of the
+#: typical scale of its inputs is noise (a sum that cancelled, a difference of two equal means): it gets no step, because
+#: rescaling it to ``step_norm`` would amplify rounding error into a full-length step in a random direction. The
+#: absolute 1e-12 guards stay; this one is added beside them.
+REL_TOL = 1e-6
+
+
+def typical_norm(rows: np.ndarray, n: int = 256) -> float:
+    """The reference scale of a direction built from item vectors: the mean norm of (the first ``n``) item rows
+    (1.0 for the unit item embeddings of the steering engine; 1.0 when there are no rows)."""
+    rows = np.asarray(rows)
+    if rows.ndim != 2 or rows.shape[0] == 0:
+        return 1.0
+    return float(np.linalg.norm(rows[:n].astype(np.float64), axis=1).mean()) or 1.0
+
+
+def informative(norm: float, scale: float, rel: float = REL_TOL) -> bool:
+    """True when ``norm`` is a real direction: above the absolute 1e-12 and above ``rel`` times ``scale``."""
+    return float(norm) > max(1e-12, float(rel) * float(scale))
+
+
 @dataclass
 class TextBridgeArtifact:
     """Everything the bridge and the dictionary need. ``linear`` fields (``W``) and ``kernel`` fields
@@ -362,6 +383,7 @@ def request_step(
     # Exploratory (OFF in the study): every clause after the first attends within the first clause's pool.
     conditional = bool(cfg.get("conditional_pool")) and form == "kernel"
     w_pool = None
+    item_scale = typical_norm(items)  # the reference of the relative guard below
     for idx, p in enumerate(parse_clauses(text, cfg.get("stoplist", ())) if clauses is None else clauses):
         count = int(p.get("count", 1) or 1)
         t0 = time.perf_counter()
@@ -390,8 +412,12 @@ def request_step(
         t_embed, t_bridge, t_omp = t_embed + t1 - t0, t_bridge + t2 - t1, t_omp + t3 - t2
         f += count * (p["sign"] * fk)  # intensity words are ignored: every clause has weight 1 (times its count)
         dn = float(np.linalg.norm(dk))
-        if dn > 1e-12:
+        # Relative guard: the clause's target fk is judged against the item vectors it is built from, the coded
+        # direction D a against its target fk. An uninformative direction gives no step (and no bars).
+        if informative(float(np.linalg.norm(fk)), item_scale) and informative(dn, float(np.linalg.norm(fk))):
             step += count * (p["sign"] * float(step_norm) * dk / dn)
+        else:
+            ck = []
         if count != 1:  # a repeated clause: the bars show the repeated step
             ck = [{**c, "coef": c["coef"] * count, "coef_raw": c["coef_raw"] * count} for c in ck]
         code += ck

@@ -147,7 +147,7 @@ class ExampleSteering(SteeringModality):
 # -- condition C ("clicks"): more like this / less like this on the movie cards -----------------------------
 
 #: The operators whose step is a vector in ELSA space (the click step is added to it, like the text bridge's).
-CLICK_STEP_OPERATORS = ("latent-centroid", "latent-encoder")
+CLICK_STEP_OPERATORS = ("latent-centroid", "latent-encoder", "latent-feature")
 
 
 def compute_example_step(rounds, *, conf: dict, active_model: dict) -> dict:

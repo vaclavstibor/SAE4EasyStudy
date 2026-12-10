@@ -60,6 +60,8 @@ import numpy as np
 _EMBED_LOCK = threading.RLock()  # see TextGrounder._embed
 
 MAX_TOTAL_RAISE = 0.95
+#: A feature direction whose norm is below this share of the total weight of its inputs is treated as no direction.
+FEATURE_REL_TOL = 1e-6
 MAX_TOTAL_LOWER = 1.0
 
 # Concepts one text phrase spreads its step over. Adding X needs the concepts
@@ -129,6 +131,7 @@ class ShareSteering:
         self.centroids = (concepts.T @ self.items) / total[:, None] - self.items.mean(axis=0)
         self._decoder_pinv: Optional[np.ndarray] = None
         self._encoder_dirs: Optional[np.ndarray] = None  # built once, on first use
+        self._feature_dirs: Dict[str, np.ndarray] = {}  # concept -> unit feature direction, built on first use
 
     # -- encoding ----------------------------------------------------------
     def _standardise(self, h: np.ndarray) -> Tuple[np.ndarray, float]:
@@ -308,10 +311,49 @@ class ShareSteering:
                 shift += float(np.clip(v, -1.0, 1.0)) * self.encoder_directions[self.centroid_ids.index(str(c))]
         return beta * float(sigma) * shift
 
+    def feature_direction(self, cluster_id: str) -> np.ndarray:
+        """The concept's feature direction (``latent-feature``): the unit vector along
+
+            D_c = sum_u p_cu d_u,
+
+        with p_c the concept's prototype weights over its units (the user-independent fallback of
+        ``cluster_direction``; non-negative, sums to 1) and d_u the decoder row of unit u scaled to unit length. The
+        direction lives in the recommender's space and does not depend on the user. If the norm of D_c is below
+        ``FEATURE_REL_TOL`` of the total weight (the units cancel out) there is no direction and the zero vector is
+        returned: a step of fixed length must not amplify noise."""
+        c = str(cluster_id)
+        if c not in self._feature_dirs:
+            units = self.cluster_map[c]
+            rows = np.asarray(self.decoder_w, dtype=np.float64)[units]
+            rows = rows / np.maximum(np.linalg.norm(rows, axis=1, keepdims=True), 1e-12)
+            w = np.asarray(self.prototypes[c], dtype=np.float64)
+            direction = w @ rows
+            norm = float(np.linalg.norm(direction))
+            scale = float(np.abs(w).sum())  # the typical size of the sum: unit rows weighted by w
+            self._feature_dirs[c] = direction / norm if norm > max(FEATURE_REL_TOL * scale, 1e-12) else np.zeros_like(direction)
+        return self._feature_dirs[c]
+
+    def feature_shift(self, cluster_values: Dict[str, float], eta: float) -> np.ndarray:
+        """The feature step in ELSA space: delta_h = eta * sum_c clip(v_c, -1, 1) * unit(sum_u p_cu d_u). It is the
+        same for every user, and a full slider (|v| = 1) on one concept has length eta."""
+        shift = np.zeros(self.items.shape[1], dtype=np.float64)
+        for c, v in cluster_values.items():
+            if str(c) in self.cluster_map and abs(v) >= 1e-6:
+                shift += float(np.clip(v, -1.0, 1.0)) * self.feature_direction(str(c))
+        return float(eta) * shift
+
+    def edit_feature_from_cluster_values(
+        self, state: "UserState", cluster_values: Dict[str, float], eta: float
+    ) -> np.ndarray:
+        """The feature step decoded like the other step operators: ``scores(state, z')`` ranks by <e_i, h + delta_h>."""
+        return self._edit_from_shift(state, self.feature_shift(cluster_values, eta))
+
     def step_shift(
         self, cluster_values: Dict[str, float], operator: str, beta: float, state: "UserState"
     ) -> np.ndarray:
-        """delta_h of the step operators (``latent-centroid``, ``latent-encoder``)."""
+        """delta_h of the step operators (``latent-centroid``, ``latent-encoder``, ``latent-feature``)."""
+        if operator == "latent-feature":
+            return self.feature_shift(cluster_values, beta)
         if operator == "latent-centroid":
             return self.centroid_shift(cluster_values, beta)
         if operator == "latent-encoder":
@@ -340,7 +382,8 @@ class ShareSteering:
         ``latent-additive`` (``edit_additive_from_cluster_values`` at beta) or
         ``latent-centroid`` (``edit_centroid_from_cluster_values`` at beta, which
         needs the user ``state`` for the decoder's scale) or ``latent-encoder``
-        (``edit_encoder_from_cluster_values`` at beta, likewise)."""
+        (``edit_encoder_from_cluster_values`` at beta, likewise) or ``latent-feature``
+        (``edit_feature_from_cluster_values`` at beta = the slider step length, likewise)."""
         if operator == "latent-share":
             return self.edit_from_cluster_values(z, cluster_values, alpha_max)
         if operator == "latent-additive":
@@ -359,6 +402,12 @@ class ShareSteering:
             if state is None:
                 raise ValueError("the latent-encoder operator needs the user state")
             return self.edit_encoder_from_cluster_values(state, cluster_values, beta)
+        if operator == "latent-feature":
+            if beta is None:
+                raise ValueError("the latent-feature operator needs beta (the slider step length)")
+            if state is None:
+                raise ValueError("the latent-feature operator needs the user state")
+            return self.edit_feature_from_cluster_values(state, cluster_values, beta)
         raise ValueError(f"unknown latent operator: {operator!r}")
 
     # -- decoding ----------------------------------------------------------
@@ -1604,7 +1653,7 @@ class SuggestionEngine:
         """Explore and trim chips, each previewed with the strategy's operator
         (``latent-share`` at alpha_max, ``latent-additive`` at beta), so the
         faithfulness filter tests the edit the participant will get."""
-        if operator not in ("latent-share", "latent-additive", "latent-centroid", "latent-encoder"):
+        if operator not in ("latent-share", "latent-additive", "latent-centroid", "latent-encoder", "latent-feature"):
             raise ValueError(f"unknown latent operator: {operator!r}")
         if operator != "latent-share" and beta is None:
             raise ValueError(f"the {operator} operator needs beta")

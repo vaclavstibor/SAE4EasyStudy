@@ -103,6 +103,10 @@ SUPPORTED_RERANKING_STRATEGIES = {
     # concept's units are exactly the concept's prototype w_c (W_{e,M} d_c = w_c).
     # Same grounded text and suggestions. See docs/equations.md §15.
     "latent-encoder",
+    # Latent feature steering (the SAE feature step). Moves h by eta_s * Sum_c v_c unit(Sum_u p_cu d_u): along the
+    # unit-length decoder rows of the concept's units, weighted by the concept's prototype p_c. The same mechanism as
+    # the text bridge's step (units named, a step in the recommender's space); here the person sets the weights.
+    "latent-feature",
 }
 
 #: Default α used by the ``latent-perturbation`` strategy. The seed
@@ -164,6 +168,11 @@ DEFAULT_LATENT_CENTROID_BETA = 2.15
 #: operator at alpha_max = 0.2 (bench-taste/out/spike_encoder_step.txt, M3).
 DEFAULT_LATENT_ENCODER_BETA = 12.0123
 
+#: Default step length eta_s of the ``latent-feature`` strategy (the config key ``slider_step_norm``): the length of
+#: one full slider. It equals the ``step_norm`` of the shipped text-bridge artifact (0.264525), so a slider, a text
+#: clause and a click request are equally long by default. The study proposal sets 0.1322625 in its config.
+DEFAULT_SLIDER_STEP_NORM = 0.264525
+
 #: Influence-label thresholds (Low below the first, Medium below the second) for
 #: the moved share each latent operator reports. latent-share and latent-additive
 #: report half the L1 change of the code over its mass, where a full step away is
@@ -177,13 +186,16 @@ LATENT_INFLUENCE_THRESHOLDS = {
     # latent-encoder reports |delta_h| / |h| like latent-centroid; the same bands
     # are used until the encoder step's own size has been calibrated.
     "latent-encoder": (0.30, 0.90),
+    # latent-feature reports |delta_h| / |h| as well; a full slider is eta_s long (see DEFAULT_SLIDER_STEP_NORM), the
+    # same bands are used until its size has been calibrated against the others.
+    "latent-feature": (0.30, 0.90),
 }
 
 #: Strategies served by the latent backend (``recommendation/latent_runtime.py``):
 #: they edit the user's SAE code, rank by ELSA only, ground text on the concept
 #: sliders and offer steering suggestions.
 LATENT_STRATEGIES = frozenset(
-    {"latent-share", "latent-additive", "latent-centroid", "latent-encoder"}
+    {"latent-share", "latent-additive", "latent-centroid", "latent-encoder", "latent-feature"}
 )
 
 #: Operators with a β knob: (study/approach config key, default).
@@ -191,6 +203,9 @@ LATENT_BETA_KNOBS = {
     "latent-additive": ("latent_additive_beta", DEFAULT_LATENT_ADDITIVE_BETA),
     "latent-centroid": ("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA),
     "latent-encoder": ("latent_encoder_beta", DEFAULT_LATENT_ENCODER_BETA),
+    # latent-feature: its "beta" is the step length itself (no sigma, no direction scale), so it is a length in the
+    # recommender's space, like the text step_norm.
+    "latent-feature": ("slider_step_norm", DEFAULT_SLIDER_STEP_NORM),
 }
 
 

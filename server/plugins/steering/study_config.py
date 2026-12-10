@@ -10,6 +10,7 @@ from .constants import (
     DEFAULT_LATENT_ADDITIVE_BETA,
     DEFAULT_LATENT_CENTROID_BETA,
     DEFAULT_LATENT_ENCODER_BETA,
+    DEFAULT_SLIDER_STEP_NORM,
     DEFAULT_LATENT_PERTURBATION_ALPHA,
     DEFAULT_EXAMPLE_STEP,
     DEFAULT_LATENT_SHARE_ALPHA_MAX,
@@ -317,6 +318,7 @@ def get_reranking_settings(conf: dict, model_cfg: dict):
         "latent_additive_beta": knob("latent_additive_beta", DEFAULT_LATENT_ADDITIVE_BETA),
         "latent_centroid_beta": knob("latent_centroid_beta", DEFAULT_LATENT_CENTROID_BETA),
         "latent_encoder_beta": knob("latent_encoder_beta", DEFAULT_LATENT_ENCODER_BETA),
+        "slider_step_norm": knob("slider_step_norm", DEFAULT_SLIDER_STEP_NORM),
     }
     return strategy, params
 

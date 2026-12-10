@@ -27,7 +27,7 @@ from typing import Dict, Iterable, List, Optional
 
 import numpy as np
 
-from .text_bridge import code_direction
+from .text_bridge import code_direction, informative, typical_norm
 
 ACT_CHOICES = ("dense", "coded")
 
@@ -87,11 +87,12 @@ def round_step(marks, items: np.ndarray, index_of: Dict[int, int], centre: np.nd
            "kind": kind, "direction_norm": 0.0, "residual": None, "code": [], "act": act, "k": k, "nonneg": nonneg,
            "step_norm_group": float(step_norm)}
     dn = float(np.linalg.norm(d)) if d is not None else 0.0
-    if dn > 1e-12:
+    # relative guard (text_bridge.REL_TOL): d is judged against the item vectors it is a difference of means of
+    if informative(dn, typical_norm(items)):
         dk, code, residual = code_direction(art, d, k, nonneg, 1, unit_norm=None if act == "coded" else dn)
         applied = dk if act == "coded" else d
         an = float(np.linalg.norm(applied))
-        if an > 1e-12:
+        if informative(an, dn):  # the coded direction against d
             step = float(step_norm) * applied / an
         out.update(direction_norm=dn, residual=residual, code=code)
     out.update(step=step, step_norm=float(np.linalg.norm(step)))

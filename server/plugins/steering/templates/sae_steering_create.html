@@ -137,6 +137,7 @@
                         <select class="form-select" id="reranking-strategy">
                             <option value="latent-centroid" selected>Centroid step (both interface studies)</option>
                             <option value="latent-encoder">Encoder step</option>
+                            <option value="latent-feature">Feature step (unit directions; config key slider_step_norm)</option>
                             <option value="latent-additive">Decoder step</option>
                             <option value="latent-share">Concept shares (Knots to Knobs)</option>
                             <option value="feature-conditioned">Score blend (the 2025 slider study)</option>
@@ -337,7 +338,7 @@
             [QUESTIONNAIRES.final, 'The old final questionnaire (2025 demos)'],
         ];
         const STRATEGY_NAMES = {
-            'latent-centroid': 'centroid step', 'latent-encoder': 'encoder step', 'latent-additive': 'decoder step',
+            'latent-centroid': 'centroid step', 'latent-encoder': 'encoder step', 'latent-feature': 'feature step', 'latent-additive': 'decoder step',
             'latent-share': 'concept shares', 'feature-conditioned': 'score blend (2025 slider study)',
             'latent-perturbation': 'latent perturbation (legacy)', 'constrained-subset': 'constrained subset (legacy)',
         };
@@ -345,6 +346,7 @@
         const STRATEGY_HELP = {
             'latent-centroid': 'Moves the user vector towards the concept\'s movies: their mean minus the mean of all (β = 2.15). Thesis, Ch. 4; equations.md §13.',
             'latent-encoder': 'Moves the user vector along the direction the SAE reads the concept with. Thesis, Ch. 4; equations.md §15.',
+            'latent-feature': 'Moves the user vector along the unit decoder directions of the concept\'s units, one full slider = slider_step_norm (config).',
             'latent-additive': 'Adds to the concept\'s units in the SAE code and decodes it. Thesis, Ch. 4; equations.md §12.',
             'feature-conditioned': 'Blends an SAE score into the recommender\'s score; the mechanism of the 2025 slider study. Thesis, Ch. 5; equations.md §10.',
             'latent-share': 'Moves a share of the profile towards or away from a concept (Knots to Knobs). Equations.md §11.',

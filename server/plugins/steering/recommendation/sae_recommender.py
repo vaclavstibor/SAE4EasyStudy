@@ -797,7 +797,7 @@ class SAERecommender:
         # keeps exactly its historical keys.
         if operator == "latent-additive":
             prefix, knob_name, knob_value = "latent_additive", "beta", beta
-        elif operator in ("latent-centroid", "latent-encoder"):
+        elif operator in ("latent-centroid", "latent-encoder", "latent-feature"):
             prefix, knob_name, knob_value = operator.replace("-", "_"), "beta", beta
         else:
             prefix, knob_name, knob_value = "latent_share", "alpha_max", alpha_max

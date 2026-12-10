@@ -454,7 +454,7 @@ class LatentRuntime:
         state = self.steering.user_state(np.asarray(seed, dtype=np.float64))
         values = self.cluster_values(neuron_adjustments)
         text_shift = None
-        if text_vector is not None and operator in ("latent-centroid", "latent-encoder"):
+        if text_vector is not None and operator in ("latent-centroid", "latent-encoder", "latent-feature"):
             text_shift = float(beta) * np.asarray(text_vector, dtype=np.float64)
         z_new = (
             self.steering.edit_with_operator(
@@ -471,7 +471,7 @@ class LatentRuntime:
                 else np.zeros_like(state.h)
             )
             z_new = self.steering._edit_from_shift(state, base_shift + text_shift)
-        if operator in ("latent-centroid", "latent-encoder"):
+        if operator in ("latent-centroid", "latent-encoder", "latent-feature"):
             # The step is defined in ELSA space, so its size is reported there:
             # |delta_h| / |h| (the minimum-norm code edit spreads over all units
             # and its L1 size says nothing about the list).

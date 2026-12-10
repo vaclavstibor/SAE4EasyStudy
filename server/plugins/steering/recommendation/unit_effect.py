@@ -22,7 +22,7 @@ import numpy as np
 VERSION = 1
 TOP_UNITS = 20  # units that gained / lost most, each
 TOP_CONCEPTS = 10  # concepts that gained / lost most, each
-STEP_OPERATORS = ("latent-centroid", "latent-encoder")  # the operators that add text and clicks as a step
+STEP_OPERATORS = ("latent-centroid", "latent-encoder", "latent-feature")  # the operators that add text and clicks as a step
 _EPS = 1e-9  # a difference below this is no difference (float32 noise of the decoder round trip is ~1e-7)
 
 

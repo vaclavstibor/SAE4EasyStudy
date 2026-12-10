@@ -31,7 +31,7 @@ from .base import SteeringResult
 
 
 #: The operators whose step is a vector in ELSA space, so a text vector can be added to it.
-STEP_OPERATORS = ("latent-centroid", "latent-encoder")
+STEP_OPERATORS = ("latent-centroid", "latent-encoder", "latent-feature")
 
 
 def text_centroid_acts_as_vector(conf: dict, active_model: dict) -> bool:
