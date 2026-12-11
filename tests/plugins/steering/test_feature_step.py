@@ -295,7 +295,7 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     assert new["slider_pool"] == "not_mixed"
     models = {m["id"]: m for m in new["models"]}
     assert models["t"]["text_bridge"].pop("step_norm") == ETA and models["c"]["example_step"].pop("step_norm") == ETA
-    # the bridge forces "accumulate" whatever the setting says (routes/steering/actions.py); the config says what happens
+    # the word is "accumulate" in the file, after the normaliser and in the route (test below)
     assert new["text_steering"].pop("composition_mode") == "accumulate" == models["t"].pop("text_composition_mode")
     old["text_steering"].pop("composition_mode")
     for m in old["models"]:
@@ -398,7 +398,7 @@ def _text_step(clauses, per_action, ss, art, rows, table):
 def test_per_action_text_one_clause_is_the_old_rule_and_the_flag_is_reported():
     ss, art, rows = _setup()
     table = _table(art)
-    for cl in ([_clause("space")], [_clause("space", -1, 3)]):
+    for cl in ([_clause("space")], [_clause("space", -1, 1)]):
         off = _text_step(cl, False, ss, art, rows, table)
         on = _text_step(cl, True, ss, art, rows, table)
         np.testing.assert_allclose(on["step"], off["step"], atol=1e-12)
@@ -407,7 +407,7 @@ def test_per_action_text_one_clause_is_the_old_rule_and_the_flag_is_reported():
             assert a["coef"] == pytest.approx(b["coef"])
 
 
-def test_per_action_text_k_clauses_length_is_the_strongest_count_and_direction_the_signed_sum():
+def test_per_action_text_k_clauses_length_is_eta_and_direction_the_count_weighted_signed_sum():
     ss, art, rows = _setup()
     table = _table(art)
     cl = [_clause("space", 1, 1), _clause("romance", -1, 2), _clause("comedy", 1, 3)]
@@ -415,13 +415,14 @@ def test_per_action_text_k_clauses_length_is_the_strongest_count_and_direction_t
     expected = 1 * one["space"] - 2 * one["romance"] + 3 * one["comedy"]
     on = _text_step(cl, True, ss, art, rows, table)
     off = _text_step(cl, False, ss, art, rows, table)
-    assert np.linalg.norm(on["step"]) == pytest.approx(ETA * 3)  # eta * max count
+    assert np.linalg.norm(on["step"]) == pytest.approx(ETA)  # eta, whatever the counts (they are relative weights)
     np.testing.assert_allclose(on["step"] / np.linalg.norm(on["step"]), _unit_of(expected), atol=1e-12)
     np.testing.assert_allclose(off["step"], ETA * expected, atol=1e-12)  # the default rule is unchanged
     # the bars describe the step that is applied: step = eta * sum coef * atom
     applied = sum(c["coef"] * art.atoms[list(art.atom_ids).index(c["atom_id"])] for c in on["code"]) * ETA
     if CFG["dictionary"] == "unit":
         np.testing.assert_allclose(applied, on["step"], atol=1e-9)
+    assert on["action_scale"] == pytest.approx(1.0 / np.linalg.norm(expected))
     # equal counts, many clauses: still one clause's length at most
     three = _text_step([_clause(q) for q in table], True, ss, art, rows, table)
     assert np.linalg.norm(three["step"]) <= ETA + 1e-12
@@ -453,3 +454,60 @@ def test_the_default_settings_keep_the_old_rule_and_the_proposed_config_sets_the
     new = json.loads((qa / "study_s_t_c_feature.json").read_text(encoding="utf-8"))
     old = json.loads((qa / "study_s_t_c.json").read_text(encoding="utf-8"))
     assert new["step_per_action"] is True and "step_per_action" not in old
+
+
+def test_per_action_text_a_repeated_clause_has_the_same_step_for_count_1_2_3():
+    """Text budget (addendum 8): one clause asked again changes nothing in the step; its length stays eta."""
+    ss, art, rows = _setup()
+    table = _table(art)
+    steps = [_text_step([_clause("space", 1, n)], True, ss, art, rows, table) for n in (1, 2, 3)]
+    for out in steps:
+        assert np.linalg.norm(out["step"]) == pytest.approx(ETA, abs=1e-12)
+        np.testing.assert_allclose(out["step"], steps[0]["step"], atol=1e-12)
+        assert out["clauses"][0]["count"] in (1, 2, 3)
+        # the bars show the step that is applied: the same amounts for any count
+        assert [c["coef"] for c in out["code"]] == pytest.approx([c["coef"] for c in steps[0]["code"]])
+    less = [_text_step([_clause("space", -1, n)], True, ss, art, rows, table)["step"] for n in (1, 3)]
+    np.testing.assert_allclose(less[1], less[0], atol=1e-12)
+    np.testing.assert_allclose(less[0], -steps[0]["step"], atol=1e-12)
+
+
+def test_per_action_text_counts_are_relative_weights_between_clauses():
+    """Counts (2, 1): length eta; the direction lies between the equal-weight one and the first clause alone."""
+    ss, art, rows = _setup()
+    table = _table(art)
+    unit = {q: _unit_of(_text_step([_clause(q)], True, ss, art, rows, table)["step"]) for q in ("space", "romance")}
+    equal = _text_step([_clause("space"), _clause("romance")], True, ss, art, rows, table)["step"]
+    skew = _text_step([_clause("space", 1, 2), _clause("romance", 1, 1)], True, ss, art, rows, table)["step"]
+    first = _text_step([_clause("space")], True, ss, art, rows, table)["step"]
+    assert np.linalg.norm(skew) == pytest.approx(ETA, abs=1e-12) and np.linalg.norm(equal) == pytest.approx(ETA, abs=1e-12)
+    np.testing.assert_allclose(_unit_of(skew), _unit_of(2 * unit["space"] + unit["romance"]), atol=1e-12)
+    cos = lambda a, b: float(_unit_of(a) @ _unit_of(b))
+    assert cos(skew, first) > cos(equal, first)  # closer to the first clause than the equal weights are
+    assert cos(skew, first) < 1 - 1e-6  # but not the first clause alone
+    # the same clause asked "more" and "less" cancels: no step
+    cancel = _text_step([_clause("space", 1, 1), _clause("space", -1, 1)], True, ss, art, rows, table)
+    assert np.linalg.norm(cancel["step"]) == 0
+
+
+def test_composition_mode_is_one_word_in_the_file_after_the_normaliser_and_in_the_route():
+    """Addendum 8: the study config says "accumulate"; the normaliser keeps it; the route runs the bridge with it."""
+    import json
+    from pathlib import Path
+
+    from server.plugins.steering.routes.steering import actions
+    from server.plugins.steering.study_config import normalize_study_config
+
+    raw = json.loads((Path(__file__).resolve().parents[3] / "qa/configs/study_s_t_c_feature.json").read_text(encoding="utf-8"))
+    conf = normalize_study_config(raw)
+    t = {m["id"]: m for m in conf["models"]}["t"]
+    in_file = (raw["text_steering"]["composition_mode"], [m for m in raw["models"] if m["id"] == "t"][0]["text_composition_mode"])
+    assert in_file == ("accumulate", "accumulate")
+    assert conf["text_steering"]["composition_mode"] == t["text_composition_mode"] == "accumulate"
+    assert actions._text_composition_mode(t, conf["text_steering"], bridge=True) == "accumulate"
+    # the bridge accumulates whatever an older config said; the older text paths keep their behaviour
+    assert actions._text_composition_mode({"text_composition_mode": "replace"}, {}, bridge=True) == "accumulate"
+    assert actions._text_composition_mode(t, conf["text_steering"], bridge=False) == "replace"
+    assert actions._text_composition_mode({"text_composition_mode": "add"}, {}, bridge=False) == "add"
+    assert actions._compose_text_adjustments("accumulate", {"a": 0.3}, {"b": 0.2}) == {"b": 0.2}  # as before
+    assert normalize_study_config({"text_steering": {"composition_mode": "replace"}})["text_steering"]["composition_mode"] == "replace"

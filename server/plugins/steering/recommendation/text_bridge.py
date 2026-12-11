@@ -370,9 +370,9 @@ def request_step(
     coefficients signed by the clause), ``residual`` (median over clauses of ||f_k - D a_k|| / ||f_k||; 0.0 for
     the dense ablation), ``step_norm`` and ``latency_ms`` (embed, bridge, omp).
 
-    ``cfg["step_per_action"]`` (default off = the rule above): the whole request is ONE step. Its length is
-    step_norm * max_k count_k and its direction the unit vector of sum_k count_k s_k unit(D a_k); with one clause (or
-    all clauses in one direction) it is the rule above. A sum that cancels (relative guard) gives no step."""
+    ``cfg["step_per_action"]`` (default off = the rule above): the whole request is ONE step of length step_norm
+    (the counts do not lengthen it) and direction unit(sum_k count_k s_k unit(D a_k)), the counts being relative
+    weights between the clauses; with one clause (or all clauses in one direction) it is the rule above for count 1. A sum that cancels (relative guard) gives no step."""
     form, dictionary = cfg["form"], cfg["dictionary"]
     if form not in art.forms():
         raise ValueError(f"the artifact has no {form} bridge (it holds {art.forms()}); rebuild with {ARTIFACT_BUILDER}")
@@ -436,12 +436,13 @@ def request_step(
                             "code": ck, "pool": pool, "count": count})
     action_scale = 1.0
     if per_action:
-        # One user action = one step: its length is that of the strongest clause (step_norm * max count), its direction
-        # the unit vector of the signed sum. A sum that cancelled (relative guard) gives no step and no bars. Each
-        # clause's bars are scaled by the same factor, so they describe the step that is applied.
+        # One user action = one step of length step_norm (the shared maximum length eta): its direction is the unit
+        # vector of the signed sum, in which the counts are only relative weights. A sum that cancelled (relative
+        # guard) gives no step and no bars. Each clause's bars are scaled by the same factor, so they describe the
+        # step that is applied.
         sn = float(np.linalg.norm(unit_sum))
         if counts_in_force and informative(sn, weight_total):
-            action_scale = max(counts_in_force) / sn
+            action_scale = 1.0 / sn
             step = float(step_norm) * action_scale * unit_sum
         else:
             action_scale, step = 0.0, np.zeros_like(step)

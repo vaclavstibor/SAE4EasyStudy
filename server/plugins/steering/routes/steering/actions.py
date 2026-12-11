@@ -72,7 +72,9 @@ def _compose_text_adjustments(mode: str, previous: dict, current: dict) -> dict:
     mode = (mode or DEFAULT_TEXT_COMPOSITION_MODE).strip().lower()
     if mode not in SUPPORTED_TEXT_COMPOSITION_MODES:
         mode = DEFAULT_TEXT_COMPOSITION_MODE
-    if not previous or mode == "replace":
+    if not previous or mode in ("replace", "accumulate"):
+        # "accumulate" (the text bridge): the requests in force are already summed in the clause state
+        # (service/text_requests.py), so the adjustments of this request are the whole state, as before
         return dict(current or {})
     if mode == "intersect":
         keys = set(previous.keys()) & set((current or {}).keys())
@@ -81,6 +83,22 @@ def _compose_text_adjustments(mode: str, previous: dict, current: dict) -> dict:
     for key, value in (current or {}).items():
         merged[key] = round(max(-0.95, min(0.95, float(merged.get(key, 0.0)) + float(value))), 2)
     return merged
+
+
+def _text_composition_mode(active_model: dict, text_cfg: dict, bridge: bool) -> str:
+    """The mode the route runs with. The text bridge always accumulates (its requests in force add up, see
+    service/text_requests.py) and the normalised study config says the same word; the older text paths know only
+    replace / add / intersect, and "accumulate" asked of them stays the default, as it was."""
+    mode = str(
+        (active_model or {}).get("text_composition_mode")
+        or (text_cfg or {}).get("composition_mode")
+        or DEFAULT_TEXT_COMPOSITION_MODE
+    ).strip().lower()
+    if mode not in SUPPORTED_TEXT_COMPOSITION_MODES:
+        mode = DEFAULT_TEXT_COMPOSITION_MODE
+    if bridge:
+        return "accumulate"
+    return DEFAULT_TEXT_COMPOSITION_MODE if mode == "accumulate" else mode
 
 
 def _text_steering_scope() -> str:
@@ -176,16 +194,7 @@ def parse_text_steering():
     else:
         resolved = get_modality_strategy("text").apply(data, conf=conf, active_model=active_model)
 
-    composition_mode = (
-        active_model.get("text_composition_mode")
-        or text_cfg.get("composition_mode")
-        or DEFAULT_TEXT_COMPOSITION_MODE
-    )
-    composition_mode = str(composition_mode).strip().lower()
-    if composition_mode not in SUPPORTED_TEXT_COMPOSITION_MODES:
-        composition_mode = DEFAULT_TEXT_COMPOSITION_MODE
-    if bridge:
-        composition_mode = "accumulate"  # the block's requests add up (not one of the old composition modes)
+    composition_mode = _text_composition_mode(active_model, text_cfg, bridge)
     # A-19: True when the text was applied by "Get Recommendations" instead of
     # an explicit "Apply Text Preferences" click.
     implicit = data.get("implicit") is True

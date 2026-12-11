@@ -187,7 +187,7 @@ def test_text_less_is_one_step_of_length_eta_with_the_sign_reversed_over_three_r
         np.testing.assert_allclose(less.step(), -more.step(), atol=1e-12)
 
 
-def test_text_two_clauses_in_force_are_one_step_of_eta_times_the_strongest_count_in_every_round():
+def test_text_two_clauses_in_force_are_one_step_of_length_eta_in_every_round():
     """Two different clauses over three rounds: the list moves by one step, not two."""
     t = _Text()
     for query, expected in (("space", 1), ("romance", 1), ("comedy", 1)):
@@ -196,13 +196,13 @@ def test_text_two_clauses_in_force_are_one_step_of_eta_times_the_strongest_count
     assert len(t.active) == 3
 
 
-def test_text_a_repeated_clause_counts_twice_and_less_removes_one_count():
-    """"more space" asked in two rounds moves the list twice as far; "less space" takes one count back; again takes the last."""
+def test_text_a_repeated_clause_counts_twice_keeps_the_length_and_less_removes_one_count():
+    """"more space" asked in two rounds is not a longer step (the count is a relative weight); "less space" takes one count back; again takes the last."""
     t = _Text()
     t.ask("space")
     assert _norm(t.step()) == pytest.approx(ETA, abs=1e-12)
     t.ask("space")
-    assert t.active[0]["count"] == 2 and _norm(t.step()) == pytest.approx(2 * ETA, abs=1e-12)
+    assert t.active[0]["count"] == 2 and _norm(t.step()) == pytest.approx(ETA, abs=1e-12)
     t.ask("space", -1)
     assert t.active[0]["count"] == 1 and _norm(t.step()) == pytest.approx(ETA, abs=1e-12)
     t.ask("space", -1)
@@ -268,6 +268,57 @@ def test_clicks_a_mark_taken_back_gives_no_step_and_no_request_gives_the_first_l
     empty.request()
     empty.request()
     assert not np.any(empty.block()["step"])
+
+
+# -- same state, same step (addendum 8) -----------------------------------------------------------------------------
+
+
+def _page(scores, seen, n):
+    """The recommender's rule in numpy (sae_recommender.py masks the seen movies, then sorts by score): the top n."""
+    order = np.argsort(-np.asarray(scores), kind="stable")
+    return [int(i) for i in order if int(i) not in seen][:n]
+
+
+def test_the_same_control_state_gives_the_same_step_and_ranking_and_the_seen_movies_only_cut_the_page():
+    """The step is a function of the control state (sliders, clauses with counts, click requests), not of how it was reached
+    and not of what was shown. With another set of shown movies removed, the page differs, the order of the rest does not."""
+    # sliders: the same positions reached in two histories
+    a, b = _Sliders(), _Sliders()
+    a.move(c0=0.5, c1=-0.25)
+    a.move(c0=0.25)
+    b.move(c1=-0.25)
+    b.move(c0=0.75)
+    np.testing.assert_allclose(a.step(), b.step(), atol=1e-12, rtol=0)
+    np.testing.assert_allclose(a.rank()["scores"], b.rank()["scores"], atol=1e-12, rtol=0)
+    # text: the same clauses with the same counts, asked in another order and round split
+    t1, t2 = _Text(), _Text()
+    for q, sg in (("space", 1), ("comedy", 1), ("space", 1), ("romance", -1)):
+        t1.ask(q, sg)
+    for q, sg in (("romance", -1), ("space", 1), ("space", 1), ("comedy", 1)):
+        t2.ask(q, sg)
+    assert sorted((e["query"], e["sign"], e["count"]) for e in t1.active) == sorted((e["query"], e["sign"], e["count"]) for e in t2.active)
+    np.testing.assert_allclose(t1.step(), t2.step(), atol=1e-12, rtol=0)
+    assert _norm(t1.step()) == pytest.approx(ETA, abs=1e-12)
+    # clicks: the same requests split over rounds in two ways keep the same state only if the requests are the same
+    c1, c2 = _Clicks(), _Clicks()
+    for marks in ([(2, 1)], [(4, 1), (1, -1)]):
+        c1.request(*marks)
+        c2.request(*marks)
+    np.testing.assert_allclose(c1.block()["step"], c2.block()["step"], atol=1e-12, rtol=0)
+    # the ranking from one step is the same for an identical candidate set, and seen movies cut the page, not the order
+    for items, h, step in (
+        (a.st.items, a.st.user_state(np.asarray(a.seed, dtype=np.float64)).h, a.step()),
+        (t1.ss.items, np.random.default_rng(3).normal(size=t1.ss.items.shape[1]), t1.step()),
+    ):
+        scores = items @ (h + step)
+        np.testing.assert_array_equal(scores, items @ (h + step.copy()))
+        n = len(scores)
+        full = _page(scores, set(), n)
+        for seen in ({full[0]}, {full[1], full[3]}, set(full[:2]) | {full[-1]}):
+            rest = _page(scores, seen, n)
+            assert rest == [i for i in full if i not in seen]  # the order of the remaining movies is unchanged
+        assert _page(scores, {full[0]}, 3) != _page(scores, set(), 3)  # another seen set: another page
+        assert _page(scores, {full[0]}, 3) == full[1:4]
 
 
 # -- reset --------------------------------------------------------------------------------------------------------

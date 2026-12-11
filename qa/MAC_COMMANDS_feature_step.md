@@ -28,7 +28,7 @@ git log -1 --format='%h %s' | tee qa/feature_step_commit.log
 tail -1 qa/pytest_feature_step.log
 ```
 
-Expected: `0 failed`, no error, about 918 passed (the container's 892, the 12 below, the 14 of `test_blending.py`), at most 10 skipped
+Expected: `0 failed`, no error, about 922 passed (the container's 896, the 12 below, the 14 of `test_blending.py`), at most 10 skipped
 (6 in `test_slider_pool.py` when the registry data files are absent, 3 that need the thesis repo's `bench-taste` beside the app,
 1 in `test_unit_effect.py` that needs torch and so should NOT skip here). Any failure is a stop: send the log.
 
@@ -72,8 +72,8 @@ request really hung: stop.
   tests/platform/test_eventlog_tabs_and_stale_work_file.py 2>&1 | tee qa/pytest_three_rounds.log
 ```
 
-Expected: 13 + 25 + 4 = 42 passed. `test_three_rounds.py` drives the real step functions over three rounds for S, T and C
-(length, order of moves, back to zero, less, several controls, repeated clause, reset of the requests and marks).
+Expected: 14 + 28 + 4 = 46 passed. `test_three_rounds.py` drives the real step functions over three rounds for S, T and C
+(length, order of moves, back to zero, less, several controls, repeated clause, reset of the requests and marks, same state same step).
 
 ## (iv) Hand test: three rounds in S, T and C
 
@@ -83,6 +83,8 @@ each; selection weight is 0, so the picks fix the user vector and only the steer
 approaches is random: do the block that shows sliders as S, the text box as T, the poster buttons as C.
 Read the step of each round from the server log:
 `grep unit_effect qa/server_feature_step.log | tail -3` (field `norms.delta_h`), or from the participant's "Steps" page.
+
+Same state, same step: the state is the slider positions, the clauses in force with their counts and the click requests in force. The same state gives the same step vector and the same ranking, however it was reached; only the movies already shown (which every list leaves out) differ, and they cut the page without changing the order of the movies that remain.
 
 Fact from the code: every list leaves out every movie already shown in the block. So "back to zero" does NOT bring the first list
 back: it gives the unsteered ranking without the movies shown before, with `step_zero: true` and `replaced_share 0.0`.
@@ -94,7 +96,7 @@ The first list itself is only restored by the step being zero, not by the movies
 | P1 T | "more slow science fiction" | "less romance" (two chips) | remove both chips with their x, Get | `step norm` 0.1323, 0.1323 (two clauses, ONE step); R3: no step, `replaced_share 0.0` |
 | P1 C | plus on movie M1 | plus on M2, minus on M3 | mark M4, press the same mark again to take it back (a mark button toggles; if it does not, skip this cell), Get | `step norm` 0.1323 in all three rounds, never 0.2646 or 0.3968; R2 log has `action_scale` below 1 |
 | P2 S | slider B to -0.50 ("less") | slider A to +0.50 | nothing | R1: `delta_h` 0.0661 and the list moves away from B; R2: `delta_h` 0.0661 and the unit_effect `by_concept` equal to P1's round 2 (same final positions A +0.5, B -0.5 in another order: compare the record, not the list, because shown movies are left out) |
-| P2 T | "less slow science fiction" | the same sentence again (chip shows x2) | "more slow science fiction" | `step norm` 0.1323, 0.2646 (count 2), 0.1323 (more took one count back); R1 moves the list away from the genre |
+| P2 T | "less slow science fiction" | the same sentence again (chip shows x2) | "more slow science fiction" | `step norm` 0.1323 in all three rounds: R2 the chip shows x2 and the norm stays 0.1323 (a repeated clause is a relative weight, not a longer step); R3 "more" took one count back, the chip shows no count; R1 moves the list away from the genre |
 | P2 C | minus on M1, then press it again to remove it, Get | minus on M2 | minus on M3 | R1: no step (`replaced_share 0.0`); R2, R3: `step norm` 0.1323 and the lists move away from the marked movies |
 | P3 S | A to +0.50 | press "Reset all controls", Get | nothing | R2: sliders back at 0, `step_zero: true` |
 | P3 T | "more slow science fiction" | "Reset all controls", Get | nothing | R2: chips gone, no step |

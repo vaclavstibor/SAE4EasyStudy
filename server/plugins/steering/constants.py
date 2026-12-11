@@ -61,7 +61,9 @@ TEXT_STEERING_MAX_QUERY_CHARS = 200
 SLIDER_AMPLIFICATION = 2.0
 
 DEFAULT_TEXT_COMPOSITION_MODE = "replace"
-SUPPORTED_TEXT_COMPOSITION_MODES = {"replace", "add", "intersect"}
+#: "accumulate" is the text bridge's mode: the requests in force add up (service/text_requests.py). The old text paths
+#: do not know it and treat it as the default (routes/steering/actions.py), so they behave as before.
+SUPPORTED_TEXT_COMPOSITION_MODES = {"replace", "add", "intersect", "accumulate"}
 
 DEFAULT_RERANKING_STRATEGY = "feature-conditioned"
 SUPPORTED_RERANKING_STRATEGIES = {
