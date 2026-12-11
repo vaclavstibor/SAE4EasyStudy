@@ -124,6 +124,8 @@ class _Words:
             text, movies = "Picked %d movies they like" % len(chosen), self.movies(chosen)
         elif t == "goal-text":
             text, detail = "Goal", _q(p.get("text"))
+        elif t == "study-goal":
+            text, detail = "Goal for the whole study", _q(p.get("text"))
         elif t == "recommendations-shown":
             n = s.get("round") or 0
             final = s.get("final")

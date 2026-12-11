@@ -30,16 +30,21 @@ from ..recommendation.service import (
     unwrap_recommendation_payload,
 )
 from ..study_config import (
+    UI_VERSION,
     get_active_model_config,
     get_reranking_settings,
     get_steering_guidance,
     get_steering_subtitle,
     get_study_dataset_variant,
     model_page_control,
+    grid_columns_of,
+    grid_rows_of,
     normalize_study_config,
+    selection_scope_of,
     slider_pool_of,
+    step_state_of,
 )
-from . import audit, block_finish, example_marks, goals, steering_state, text_requests
+from . import audit, block_finish, click_history, example_marks, goals, selections, steering_state, text_requests
 from .participation import get_effective_models, phase_display_name
 
 
@@ -375,6 +380,34 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         ),
         "preferences_approved": bool(session.get("iteration_preferences_approved", False)),
         "iteration_locked_final": bool(session.get("iteration_locked_final", False)),
+        # the study page of 2026-12-11 (contract.md): the grid, the selection step, the flags, the one goal
+        "ui_version": UI_VERSION,
+        "grid_rows": grid_rows_of(conf),
+        "grid_columns": grid_columns_of(conf),
+        "selection_scope": selection_scope_of(conf),
+        "step_state": step_state_of(
+            conf,
+            iteration=int(session.get("iteration", 1) or 1),
+            approved=bool(session.get("iteration_preferences_approved", False)),
+            locked_final=bool(session.get("iteration_locked_final", False)),
+        ),
+        "list_number": int(session.get("iteration", 1) or 1),
+        "is_starting_list": int(session.get("iteration", 1) or 1) == 1,
+        "selection_state": selections.page_state(),
+        # the block's selections made on EARLIER lists (the page keeps the selection cumulative and sends it on approve; a
+        # reload must not drop them, or final_liked_* would depend on whether the participant reloaded)
+        "earlier_selection": sorted(
+            get_approach_movie_set("persistent_liked_by_phase", int(current_phase or 0) if is_sequential else 0)
+            - set(selections.current_ids())
+        ),
+        "allow_finish_early": bool(conf.get("allow_finish_early")),
+        "click_history_editable": bool(conf.get("click_history_editable")),
+        "click_history": (
+            click_history.entries(conf) if active_model_cfg.get("steering_mode") == "examples" else []
+        ),
+        "goal_scope": goals.scope_of(conf),
+        "require_goal": goals.goal_required(conf),
+        "study_goal": goals.goal_for_block(conf, int(current_phase or 0) if is_sequential else 0),
         # the participant ended this block with the list on screen (round 2 on): the page is the final-list page
         "finished_early": block_finish.finished_early(),
         "num_recommendations": num_recommendations,
@@ -407,15 +440,6 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         # The text bridge sets no slider: its page has no slider grid (preregistration section 3).
         "text_bridge_mode": (active_model if is_sequential else active_model_cfg).get("text_evidence") == "text-bridge",
         # The same goal reminder in every condition (the goal written before the block).
-        "block_goal": goals.get_goal(int(current_phase or 0)) if is_sequential else goals.get_goal(0),
-        # "Your Steering History" under the list (study option show_steering_history, default on; the three-way
-        # study turns it off: author 2026-11-28). Off, the moved sliders stay on screen instead (page JS).
-        "show_steering_history": conf.get("show_steering_history", True) is not False,
-        # T's three example requests under the box (study option text_examples, default on; the three-way study keeps
-        # only the hint and "Press Enter to apply.": author 2026-11-28, Q2)
-        "text_examples": conf.get("text_examples", True) is not False,
-        # The look of the steering page: a study setting, never a control on the page (a look chosen by the participant
-        # would be an uncontrolled difference between participants). "light" is the default; anything but "dark" is light.
-        "steering_theme": "dark" if conf.get("steering_theme") == "dark" else "light",
+        "block_goal": goals.goal_for_block(conf, int(current_phase or 0) if is_sequential else 0),
         "reranking_strategy": conf.get("reranking_strategy", "feature-conditioned"),
     }

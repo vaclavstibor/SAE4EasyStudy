@@ -38,7 +38,8 @@ from tests._minimal_app import make_app  # noqa: E402
 from tests.plugins.steering.flow_env import REGISTRY, Loader  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
-CONF = json.loads((REPO / "qa/configs/study_s_t_c.json").read_text(encoding="utf-8"))
+# the configuration before the study-page redesign of 2026-12-11: these tests build whole participations from events
+CONF = json.loads((REPO / "qa/configs/study_s_t_c_legacy_ui.json").read_text(encoding="utf-8"))
 CONF["prolific_code"] = "TESTC0DE"
 MODELS = CONF["models"]  # s, t, c
 BLOCKQ = "sae_interface_study_block_questionnaire.html"

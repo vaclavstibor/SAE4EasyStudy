@@ -5,6 +5,8 @@ single request's), the route flow (apply = draft, apply again replaces it, Get R
 removes a clause, a block starts empty) and what is logged. Runs without torch: the bridge is the toy artifact of
 test_text_bridge, the recommender and the text modality are stubbed (tests/plugins/steering/flow_env.py)."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -14,6 +16,7 @@ from server.plugins.steering.recommendation import text_bridge as tb
 from server.plugins.steering.service import iteration_controller as ic
 from server.plugins.steering.service import text_requests as tr
 from tests.plugins.steering.flow_env import adjust, client_for, close, make_flow, post, show_first_list
+from tests.plugins.steering.test_interface_js_logic import _function_source, _node, needs_node
 from tests.plugins.steering.test_text_bridge import CFG, _setup, _table
 
 PARSE = "/sae_steering/parse-text-steering"
@@ -115,7 +118,8 @@ def _settings():
              "enabled_modalities": ["sliders", "reset"], "selection_signal_weight": 0}
     return {"models": [model, other], "comparison_mode": "sequential", "enable_comparison": True,
             "randomize_approach_order": False, "reranking_strategy": "latent-centroid", "num_iterations": 3,
-            "num_recommendations": 20, "selection_signal_weight": 0}
+            "num_recommendations": 20, "selection_signal_weight": 0,
+            "allow_finish_early": True}  # test_finish_early.py: "Finish with this list" is an option of the study page
 
 
 class FakeText:
@@ -320,15 +324,26 @@ def test_the_page_restores_the_chips_the_draft_and_the_bars_from_the_server_stat
              "acting": [dict(C("space", 1, 2), key="space", new=False), dict(C("action", -1), key="action", new=True)],
              "draft_text": "less action", "shown": [{"id": "u", "label": "Space", "coef": 2.0, "atoms": []}]}
     page = _page(text_requests_state=state)
-    assert "more: space" in page and "x2" in page and "less: action" in page and 'data-remove-key="action"' in page
-    assert "text-request-chip is-new" in page  # the clause this round's request added
     assert ">less action</textarea>" in page.replace("\n", "")  # the box holds the applied draft
+    assert 'id="prev-adjustments-body"' in page               # the chips are written into this one slot by the script
+    from tests.plugins.steering.test_interface_js_logic import _function_source
     from tests.plugins.steering.test_study_features import _render
 
     raw = _render("text", ["text", "reset"], text_bridge_mode=True, text_requests_state=state)
     assert "const TEXT_ACCUMULATES = true" in raw and '"draft_text": "less action"' in raw
     old = _render("text", ["text", "reset"], text_bridge_mode=True, previous_text_query="dark thrillers")
-    assert "const TEXT_ACCUMULATES = false" in old and 'data-remove-request="1"' in old  # the other text modes
+    assert "const TEXT_ACCUMULATES = false" in old and 'data-remove-request="1"' in _function_source("requestChips")  # the other text modes
+
+
+@needs_node
+def test_the_chips_of_the_restored_state_are_written_with_their_x_and_the_new_one_dashed():
+    state = {"active": [dict(C("space", 1, 2), key="space")],
+             "acting": [dict(C("space", 1, 2), key="space", new=False), dict(C("action", -1), key="action", new=True)]}
+    html = _node(_function_source("escapeText") + _function_source("requestChipHtml") + """
+        const reqState = %s;
+        console.log(JSON.stringify(reqState.acting.map(e => requestChipHtml(e, true))));""" % json.dumps(state))
+    assert "more: space" in html[0] and "x2" in html[0] and "less: action" in html[1]
+    assert 'data-remove-key="action"' in html[1] and "text-request-chip is-new" in html[1] and "text-request-chip is-new" not in html[0]
 
 
 def test_a_removal_waits_for_the_next_list_like_every_other_change():

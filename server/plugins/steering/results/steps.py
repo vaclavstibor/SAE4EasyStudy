@@ -220,6 +220,8 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
         return "block started", "%s (%s)" % (e.get("approach_id"), p.get("steering_mode")), p.get("approach_name") or ""
     if t == "goal-text":
         return "stated goal", repr(p.get("text")), ""
+    if t == "study-goal":
+        return "stated the goal of the whole study", repr(p.get("text")), ""
     if t == "recommendations-shown":
         n = p.get("list_number") or ctx["lists"].get(e["approach_index"], 0)
         final = n == ctx["rounds"] + 1

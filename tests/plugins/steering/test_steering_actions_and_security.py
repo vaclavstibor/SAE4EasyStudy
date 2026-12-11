@@ -206,7 +206,9 @@ def test_reset_writes_one_audit_row_and_clears_session(app_ctx):
         assert sess["last_text_steering"] == {}
         assert sess["last_example_steering"] == {}
         assert sess["boosted_liked_ids"] == []
-        assert sess["persistent_liked_by_phase"]["0"] == []
+        # 2026-12-11: this study has selection_scope every_list (the default): a reset of the controls leaves the monitoring
+        # selection (legacy takes it back: tests/plugins/steering/test_study_ui_backend.py)
+        assert sess["persistent_liked_by_phase"]["0"] == [11, 22, 33]
         # Preference-elicitation pool is intentionally never touched by /reset.
         assert sess["elicitation_selected_movies"] == [101, 102]
 

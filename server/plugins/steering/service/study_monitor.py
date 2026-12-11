@@ -89,7 +89,9 @@ def where_now(events: List[dict], conf: dict, order: Optional[List[int]]) -> dic
     def part(idx: int, stage: str, lists: Optional[int] = None) -> dict:
         model_idx = order[idx] if idx < len(order) else idx
         name = names[model_idx] if 0 <= model_idx < len(names) else "?"
-        word = {"goal": "goal" if conf.get("require_goal") else "first list", "round": "round %s" % lists,
+        # the study's one goal (goal_scope study, the default) is asked before the first block only
+        asks_goal = conf.get("require_goal") and (conf.get("goal_scope", "study") == "block" or idx == 0)
+        word = {"goal": "goal" if asks_goal else "first list", "round": "round %s" % lists,
                 "final-list": "final list", "questionnaire": "questionnaire"}[stage]
         return {"stage": stage, "part": idx + 1, "parts": n_parts, "condition": name,
                 "round": lists if stage == "round" else None,

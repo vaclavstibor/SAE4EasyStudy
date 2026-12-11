@@ -21,7 +21,7 @@ from ...constants import (
 from ...modalities.registry import get_modality_strategy
 from ...plugin import bp
 from ...recommendation.semantic_registry import load_semantic_clusters
-from ...service import audit, block_finish, text_requests
+from ...service import audit, block_finish, selections, text_requests
 from ...service.audit import AuditContractError
 from ...service.engine import update_elsa_seed_with_likes
 from ...service.participation import get_effective_models
@@ -33,8 +33,10 @@ from ...study_config import (
     get_reranking_settings,
     normalize_study_config,
     selection_signal_weight_of,
+    selection_scope_of,
     selections_feed_recommendations,
     slider_pool_of,
+    step_state_of,
 )
 
 
@@ -521,6 +523,72 @@ def example_mark():
         return _audit_error_response("example-mark", exc)
 
 
+@bp.route("/remove-example-mark", methods=["POST"])
+def remove_example_mark():
+    """Condition C, the collapsed history (study option click_history_editable, default on): take one mark of an EARLIER
+    request out of the marks in force. The marks of the block's committed requests are stored again without it (the
+    existing operation), the answer carries the read-only bars of what would act now (the committed requests plus this
+    list's marks) and nothing acts before "Update recommendations", as for a text chip's x or a slider put back to 0.
+    Logged as an example-mark event with direction 0, trigger "history" and the request it belonged to (``round``)."""
+    from ...modalities.examples import compute_example_step, shown_bars
+    from ...recommendation.example_step import clean_marks
+    from ...service import click_history, example_marks
+
+    try:
+        data = request.get_json(force=True) or {}
+        conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+        if not conf.get("click_history_editable"):
+            return jsonify({"status": "error", "message": "Earlier marks cannot be changed in this study."}), 403
+        active_model = get_active_model_config(conf)
+        if active_model.get("steering_mode") != "examples":
+            raise AuditContractError("marks belong to the click condition only")
+        # only in the steer step: in the select step, on the final list and after "finish early" there is nothing to steer
+        if step_state_of(conf, iteration=int(session.get("iteration", 1) or 1),
+                         approved=bool(session.get("iteration_preferences_approved", False)),
+                         locked_final=bool(session.get("iteration_locked_final", False))) != "steer":
+            return jsonify({"status": "error", "message": "Earlier marks can be changed in the steering step only."}), 409
+        try:
+            round_number, movie_id = int(data.get("round")), int(data.get("movie_id"))
+        except (TypeError, ValueError):
+            raise AuditContractError("removing a mark needs the round and the movie id")
+        previous = {m["movie_id"]: m["direction"] for m in example_marks.history() if m["round"] == round_number}.get(
+            movie_id, 0)
+        removed = example_marks.remove(round_number, movie_id)
+        marks = clean_marks(data.get("marks"), allowed=_on_screen_movies(conf))
+        shown, norm, message = [], None, None
+        if removed:
+            try:
+                preview = compute_example_step(example_marks.rounds() + [marks], conf=conf, active_model=active_model)
+                shown, norm = preview.get("shown") or [], float(preview.get("step_norm", 0.0))
+            except Exception as exc:  # the removal stands; the bars say why they are missing
+                LOG.exception("[remove-example-mark] preview failed")
+                message = "The bars could not be computed: %s" % exc
+            participation_id = session.get("participation_id")
+            if participation_id:
+                audit.record_example_mark(
+                    participation_id=participation_id,
+                    approach_index=int(session.get("current_phase", 0)),
+                    iteration=int(session.get("iteration", 1)),
+                    movie_id=movie_id,
+                    direction=0,
+                    previous=previous,
+                    trigger="history",
+                    rank=None,
+                    list_id=None,
+                    marks_in_round=len([m for m in example_marks.history() if m["round"] == round_number]),
+                    shown=shown,
+                    pending_step_norm=norm,
+                    round_number=round_number,
+                )
+        answer = {"status": "ok", "removed": bool(removed), "click_history": click_history.entries(conf),
+                  "shown": shown_bars(shown), "pending_step_norm": norm}
+        if message:
+            answer["message"] = message
+        return jsonify(answer)
+    except Exception as exc:
+        return _audit_error_response("remove-example-mark", exc)
+
+
 @bp.route("/search-features", methods=["GET"])
 def search_features():
     query = request.args.get("q", "").strip().lower()
@@ -606,6 +674,15 @@ def approve_preferences():
     set_approach_movie_set(
         "persistent_liked_by_phase", int(session.get("current_phase", 0) or 0) if sequential else 0, confirmed
     )
+    # the ticks of the list on screen are the confirmed selection (a reload restores them). The page sends them as
+    # selected_on_list (additive, 2026-12-11); liked_movies is the block's cumulative selection (final_liked_*).
+    # An older page sends only liked_movies, which then are the ticks.
+    on_list = data.get("selected_on_list")
+    if not isinstance(on_list, list):
+        on_list = data.get("liked_movies", [])
+    selections.set_ids(on_list)
+    list_number = selections.list_number()
+    scope_label = selections.scope_label(list_number)
     participation_id = session.get("participation_id")
     if participation_id:
         audit.record_event(
@@ -618,9 +695,14 @@ def approve_preferences():
             raw_payload={
                 "liked_movies": data.get("liked_movies", []),
                 "is_final_confirmation": is_final_confirmation,
+                # additive (2026-12-11): which list, and that a selection is a monitoring selection (weight 0)
+                "list_number": list_number,
+                "selection_scope": scope_label,
+                "n_selected": len(selections.current_ids()),  # the movies ticked on this list, not the block's total
             },
         )
-    return jsonify({"status": "ok", "approved": True})
+    return jsonify({"status": "ok", "approved": True, "list_number": list_number, "selection_scope": scope_label,
+                    "is_final_confirmation": is_final_confirmation})
 
 
 @bp.route("/finish-block-early", methods=["POST"])
@@ -632,6 +714,9 @@ def finish_block_early():
     try:
         data = request.get_json(force=True) or {}
         conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+        if not conf.get("allow_finish_early"):
+            # the study's option allow_finish_early (default off, 2026-12-11): the block always runs to its final list
+            return jsonify({"status": "error", "message": block_finish.NOT_ALLOWED}), 403
         active_model = get_active_model_config(conf)
         iteration = int(session.get("iteration", 1) or 1)
         max_iterations = int(conf.get("num_iterations", 3))
@@ -685,13 +770,28 @@ def log_movie_feedback():
     try:
         data = request.get_json(force=True)
         participation_id = session.get("participation_id")
+        list_number = selections.list_number()
+        # list_number comes from the session, the round from the page: a click from a stale tab (another list) would
+        # enter this list's ticks and the recall with a wrong round. Refused, nothing is stored or logged.
+        try:
+            page_round = int(data.get("iteration")) if data.get("iteration") is not None else list_number
+        except (TypeError, ValueError):
+            page_round = list_number
+        if page_round != list_number:
+            return jsonify({"status": "stale", "message": "This click was made on another list; reload the page."}), 409
         if participation_id:
             audit.record_movie_feedback(
                 data,
                 participation_id=participation_id,
                 approach_index=int(session.get("current_phase", 0)),
                 iteration=int(session.get("iteration", 1)),
+                # additive (2026-12-11): the list the click was made on and the kind of selection (zero weight)
+                extra={"list_number": list_number, "selection_scope": selections.scope_label(list_number)},
             )
+        try:
+            selections.mark(int(data.get("movie_id")), str(data.get("action") or "neutral"))
+        except (TypeError, ValueError):
+            pass  # the audit write above already refused a click without a movie id
         return jsonify({"status": "ok"})
     except Exception as exc:
         return _audit_error_response("log_movie_feedback", exc)
@@ -763,7 +863,10 @@ def reset_steering():
         text_requests.clear()  # condition T: the block's requests (active clauses and draft) are steering too
         session["boosted_liked_ids"] = []
         current_phase = int(session.get("current_phase", 0))
-        set_approach_movie_set("persistent_liked_by_phase", current_phase, set())
+        if selection_scope_of(conf) != "every_list":
+            # legacy: a reset also takes the selections back (the earlier page cleared them too). With every_list the
+            # selections are monitoring: a reset of the controls leaves them, on the page and in final_liked_*.
+            set_approach_movie_set("persistent_liked_by_phase", current_phase, set())
         if selections_feed_recommendations(conf, active_model):
             # weight 0: the selections never entered the seed, so there is nothing to take back
             active_sae_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)

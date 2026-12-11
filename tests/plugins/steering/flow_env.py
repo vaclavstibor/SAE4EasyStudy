@@ -92,7 +92,19 @@ def post(client, url, body):
     return client.post(url, data=json.dumps(body), content_type="application/json")
 
 
+def confirm_selection(client, liked=()):
+    """What the page does on Continue: the confirmation of the list on screen (the gate reads the server's record)."""
+    r = post(client, "/sae_steering/approve-preferences", {"liked_movies": list(liked)})
+    assert r.status_code == 200, r.get_data(as_text=True)
+
+
 def adjust(client, liked=(), adjustments=None, **extra):
+    """One list request as the page makes it. The selection of the list on screen is confirmed first when the
+    session does not hold a confirmation (the gate trusts the server's record, never the body's flag)."""
+    with client.session_transaction() as s:
+        confirmed = bool(s.get("iteration_preferences_approved"))
+    if not confirmed:
+        confirm_selection(client, liked)
     body = {"adjustments": dict(adjustments or {}), "interaction_mode": "cumulative", "liked_movies": list(liked),
             "preferences_approved": True, "excluded_movies": list(liked), "suppressed_features": []}
     body.update(extra)

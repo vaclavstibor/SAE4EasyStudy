@@ -41,6 +41,8 @@ SETTINGS = {
     "comparison_mode": "sequential",
     "randomize_approach_order": True,
     "require_goal": True,
+    "goal_scope": "block",  # the goal per block (the earlier behaviour); the study goal is tested in test_study_ui_backend.py
+    "selection_scope": "legacy",
     "num_iterations": 3,
     "questionnaire_file": FINAL_Q,
 }
@@ -217,6 +219,7 @@ def test_the_study_context_carries_the_goal_and_the_neutral_label(env):
         ctx = session["questionnaire_context"]
         assert ctx["GOAL"] == "something with robots"
         assert ctx["APPROACH"] == "Approach " + labels[order[1]]
+        assert ctx["GOAL_LABEL"] == "Your goal for " + ctx["APPROACH"]
 
 
 # --- item 5: the final page --------------------------------------------------------------------------

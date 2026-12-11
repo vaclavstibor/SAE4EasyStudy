@@ -27,7 +27,7 @@ from ..study_config import normalize_study_config
 from . import event_types  # noqa: F401  (registers the event schemas)
 
 LOG = logging.getLogger(__name__)
-RULES_VERSION = 3  # 2: condition C logs its applied step on every request (example-steering-applied); 3: a block finished early owes its lists up to rounds_used
+RULES_VERSION = 4  # 2: condition C logs its applied step on every request (example-steering-applied); 3: a block finished early owes its lists up to rounds_used; 4 (2026-12-11): goal_scope study owes one study-goal, selection_scope every_list owes a confirmed selection (preferences-approved) on every list
 DEFAULT_ITERATIONS = 3
 
 
@@ -61,6 +61,9 @@ def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict
     # a block the participant finished early (2026-12-01) owes the lists of the requests it made (rounds_used), not all
     owed = {e.get("approach_index"): max(1, int(e.get("rounds_used") or 1)) for e in events if e["type"] == "block-finished-early"}
 
+    study_goal = conf.get("goal_scope", "study") == "study"
+    monitoring = conf.get("selection_scope", "every_list") == "every_list"
+
     missing: List[str] = []
     if not have("study-started"):
         missing.append("study-started")
@@ -78,12 +81,20 @@ def evaluate(conf: dict, events: List[dict], pending_in_outbox: int = 0) -> Dict
                 # condition C: every request logs the step it applied (also with no marks), so a lost write shows
                 if mode_of.get(ai) == "examples" and not have("example-steering-applied", approach_index=ai, iteration=k):
                     missing.append("approach %d iteration %d: example-steering-applied" % (ai, k))
-        if conf.get("require_goal") and not have("goal-text", approach_index=phase):
+            if monitoring:
+                # every list opens with the selection step and is confirmed before the next list (the last list
+                # confirmed by "Continue to the questionnaire"); the event's iteration is the list on screen
+                for k in range(1, min(iterations, owed.get(ai, iterations)) + 2):
+                    if not have("preferences-approved", approach_index=ai, iteration=k):
+                        missing.append("approach %d list %d: preferences-approved" % (ai, k))
+        if conf.get("require_goal") and not study_goal and not have("goal-text", approach_index=phase):
             missing.append("approach %d: goal-text" % phase)
         if not have("approach-complete", approach_index=phase):
             missing.append("approach %d: approach-complete" % phase)
         if _phase_questionnaire(conf, phase) and not have("approach-questionnaire", approach_index=phase):
             missing.append("approach %d: approach-questionnaire" % phase)
+    if conf.get("require_goal") and study_goal and not have("study-goal"):
+        missing.append("study-goal")
     if conf.get("questionnaire_file") and not have("final-questionnaire"):
         missing.append("final-questionnaire")
     if not have("study-complete"):

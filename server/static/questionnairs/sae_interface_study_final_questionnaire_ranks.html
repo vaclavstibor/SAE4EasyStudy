@@ -2,9 +2,15 @@
   SAE Steering Study - three-way interface study (S, T, C), final page
   =====================================================================
   The RECALL_HTML token is the recall aid (each block's label, goal, last list), built by the server.
-  The RANKING_HTML token holds the rankings R1-R4 (overall, recommendations, control, ease; the order of F1-F4 in the
-  two-way page): every approach gets a place 1st..3rd, no ties (the page clears a place taken twice and the server
-  checks it). The server maps the A/B/C ranks back to the conditions (event fields rank_conditions, rank_pairwise).
+  The RECALL_HTML token (study option selection_scope every_list, the default) shows the movies the participant selected in
+  each block with the round, and the one study goal once; with selection_scope legacy, a thumbnail of each block's last list.
+  The RECALL_INTRO token is the one line above it (every_list: the movies selected; legacy: what was asked for and got).
+  The RANKING_HTML token holds the comparison R1-R4 (overall, recommendations, control, ease; the order of F1-F4 in the
+  two-way page) in the format of the study option final_comparison_format: "best_worst" (the default: two single-choice
+  questions per criterion, the second showing only the two approaches not chosen first) or "ranking" (every approach gets a
+  place 1st..3rd, no ties; the page clears a place taken twice). In both the server checks the answers and maps them to
+  the conditions (event fields rank_conditions, rank_pairwise; best_worst: the complete order rebuilt from the two answers,
+  the raw answers kept as <criterion>_best and <criterion>_worst). COMPARISON_HINT is the one line above the questions.
   The rest is the two-way final page unchanged. No attention check here: the after-block questionnaires carry them.
 -->
 
@@ -46,6 +52,9 @@
   .q-wrap .choice-row label:hover{background:#e2e6ea}
   .q-wrap .choice-row input[type=radio]{position:absolute;opacity:0;width:0;height:0}
   .q-wrap .choice-row label:has(input:checked){background:#cce5ff;border-color:#007bff;color:#004085}
+  .q-wrap .choice-row label:has(input:focus-visible){outline:2px solid #007bff;outline-offset:2px}
+  .q-wrap .bw-step{border:0;padding:0;margin:0 0 .9rem}
+  .q-wrap .bw-step legend{font-size:1em;margin-bottom:.4rem;padding:0;width:auto}
   .q-wrap .goal-reminder{background:#f1f5f9;border-left:3px solid #94a3b8;border-radius:4px;padding:8px 12px;margin-bottom:12px}
   .q-wrap .ranking-table{width:100%;border-collapse:separate;border-spacing:0 6px}
   .q-wrap .ranking-table th{font-weight:600;font-size:.85em;text-align:center;padding:2px 6px}
@@ -59,7 +68,7 @@
 
 <div class="text-center mb-4">
   <h4 class="font-weight-bold">Final questionnaire</h4>
-  <p class="text-muted small">Here is what you asked for and what you got in each approach.</p>
+  <p class="text-muted small">%%RECALL_INTRO%%</p>
 </div>
 
 %%RECALL_HTML%%
@@ -67,7 +76,7 @@
 <div class="card mb-3">
   <div class="card-header font-weight-bold text-primary">Which approach?</div>
   <div class="card-body">
-    <p class="q-hint">For each question, give every approach a different place: 1st is the best.</p>
+    <p class="q-hint">%%COMPARISON_HINT%%</p>
 %%RANKING_HTML%%
   </div>
 </div>

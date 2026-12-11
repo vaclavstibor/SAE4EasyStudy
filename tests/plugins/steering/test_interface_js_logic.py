@@ -96,8 +96,8 @@ def test_a19_pending_text_detection():
 def test_a19_get_recommendations_applies_pending_text_first():
     body = _function_source("fetchAndRender")
     apply_at = body.index("applyTextSteering({ implicit: true })")
-    # applied before the loading overlay and before the payload is built
-    assert apply_at < body.index("loadingOverlay.classList.remove")
+    # applied before the main button says "Updating..." and before the payload is built
+    assert apply_at < body.index("updating = true")
     assert apply_at < body.index("buildAdjustmentPayload()")
     assert "pendingTextToApply(" in body
     # a failed or no-match implicit apply stops the fetch instead of dropping the text
@@ -197,10 +197,8 @@ def test_a8_read_only_grid_keeps_concepts_that_still_act():
 
 def test_a8_text_mode_cannot_change_values_by_hand():
     assert "readOnlySliders: {{ 'true' if steering_mode == 'text' else 'false' }}" in SRC
-    # no double-click reset, no restore/reset from the history panel
+    # no double-click reset (the page has no history panel of its own any more)
     assert "if (card && !CONFIG.readOnlySliders)" in _function_source("wireFeatureControl")
-    assert "if (CONFIG.readOnlySliders)" in _function_source("restoreSliderFromHistory")
-    assert "if (CONFIG.readOnlySliders)" in _function_source("resetActivitySlider")
     # the grid is rebuilt in text mode too (it shows what acts)
     assert "CONFIG.steeringMode !== 'text'" not in SRC
     assert "document.getElementById('sliders-container')" in _function_source("fetchAndRender")
@@ -239,8 +237,8 @@ def test_a8_a37_text_mode_page_has_read_only_grid_and_matching_instructions():
     assert html.count("disabled aria-readonly") == 2  # both slider inputs
     assert "Set by your text; rephrase to change." in html
     assert "slider-card slider-readonly" in html
-    # A-37: the text-mode instructions; no double-click or search hints, no search box
-    assert 'id="steering-instructions-text"' in html
+    # A-37: the page says T in its frame (the one instruction is the h2, not a paragraph of the control); no search box
+    assert 'data-kind="T"' in html and "steering-instructions" not in html
     assert "double-click" not in html.lower()
     assert 'id="feature-search-input"' not in html
     assert "Reset all controls" not in html  # no 'reset' modality configured for T
@@ -251,8 +249,7 @@ def test_a37_slider_and_hybrid_pages_keep_their_controls():
         html = _markup(_render(mode, mods))
         assert "aria-readonly" not in html
         assert "slider-readonly" not in html
-        assert 'id="steering-instructions-sliders"' in html
-        assert "Double-click it to reset." in html  # instructions shortened (UI review 2026-11-28)
+        assert 'data-kind="S"' in html and "steering-instructions" not in html
         assert 'id="feature-search-input"' in html
 
 

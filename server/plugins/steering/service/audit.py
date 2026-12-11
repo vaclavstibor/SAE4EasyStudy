@@ -48,6 +48,7 @@ from ..recommendation.semantic_registry import (
     load_semantic_clusters,
 )
 from ..study_config import (
+    UI_VERSION,
     get_active_model_config,
     get_study_dataset_variant,
     normalize_study_config,
@@ -261,6 +262,7 @@ def ensure_study_run(
             "approach_order": list(raw_order),
             "effective_order": list(effective_names),
             "channel": channel_of(participation),
+            "ui_version": UI_VERSION,
         },
         participation,
     )
@@ -859,8 +861,10 @@ def record_example_mark(
     marks_in_round: int,
     shown: Optional[list] = None,
     pending_step_norm: Optional[float] = None,
+    round_number: Optional[int] = None,
 ) -> SaeSteeringEvent:
-    """Condition C: one mark (more like this +1, less like this -1, removed 0) on a movie of the list on screen."""
+    """Condition C: one mark (more like this +1, less like this -1, removed 0) on a movie of the list on screen, or (trigger
+    "history", ``round_number`` set) a mark of an earlier request taken out in the collapsed history."""
     payload = {
         "movie_id": int(movie_id),
         "direction": int(direction),
@@ -872,6 +876,8 @@ def record_example_mark(
         "shown": _bars(shown) if shown is not None else None,
         "pending_step_norm": float(pending_step_norm) if pending_step_norm is not None else None,
     }
+    if round_number is not None:
+        payload["round"] = int(round_number)  # additive (2026-12-11): history removals only
     return record_event(
         "example-mark",
         participation_id=participation_id,
@@ -948,6 +954,21 @@ def record_goal(text: str, *, participation_id: int, approach_index: int) -> Sae
         source="goal-page",
         raw_payload={},  # the legacy envelope carries no free text
         event_payload={"text": text, "field": "block-goal"},
+    )
+
+
+@transactional
+def record_study_goal(text: str, *, participation_id: int) -> SaeSteeringEvent:
+    """The one goal of the whole study (goal_scope "study", free text) as a ``study-goal`` event, not bound to a block."""
+    return record_event(
+        "study-goal",
+        participation_id=participation_id,
+        iteration=1,
+        modality="goal",
+        source="goal-page",
+        raw_payload={},  # the legacy envelope carries no free text
+        event_payload={"text": text, "field": "study-goal", "scope": "study"},
+        allow_no_approach=True,
     )
 
 
@@ -1254,6 +1275,7 @@ def record_movie_feedback(
     participation_id: int,
     approach_index: int,
     iteration: int,
+    extra: Optional[dict] = None,
 ) -> SaeMovieFeedback:
     participation = _participation(participation_id)
     conf = _conf(participation)
@@ -1302,6 +1324,7 @@ def record_movie_feedback(
             "rank": data.get("rank"),
             "list_id": list_id,
             "recommendation_set_id": rec_set_id,
+            **(extra or {}),  # additive: list_number, selection_scope
         },
     )
     feedback = SaeMovieFeedback(

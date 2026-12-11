@@ -128,6 +128,6 @@ def test_participant_pages_have_no_style_block_of_their_own_and_one_top_bar(page
     if page.endswith("header.html"):
         assert '<header class="pbar">' in src
     elif page.endswith(("study_intro.html", "steering_interface.html")):
-        assert '<header class="pbar">' in src or 'class="page-header steer-bar"' in src
+        assert '<header class="pbar">' in src or '<div class="pbar">' in src   # the steering page: the same .pbar inside its sticky head
     else:
         assert "{% set bar_where" in src.split("{% include 'header.html' %}")[0], page

@@ -51,8 +51,12 @@ How the study was shown, as the app acted on it. No participant data.
 
 | Setting | Meaning |
 |---|---|
-| `steering_theme` | The look of the steering page: `light` or `dark` (a study setting; participants cannot switch it). |
-| `text_examples` | Whether the text condition showed its three example requests under the box. |
+| `allow_finish_early` | Whether the participant could end a block with 'Finish with this list' (default false). |
+| `click_history_editable` | Whether earlier marks of the click condition could be taken out in Previous adjustments (default true). |
+| `final_comparison_format` | `best_worst`: the final comparison asks best and worst per criterion; `ranking`: the ranking grid. |
+| `goal_scope` | `study`: one goal for the whole study; `block`: one goal before each block. |
+| `grid_rows` | Rows of the recommendation list on a desktop screen (columns = list size / rows). |
+| `selection_scope` | `every_list`: every list, the starting list too, opens with a monitoring selection (weight 0); `legacy`: no selection on the starting list. |
 
 ## Further manifest keys (`manifest.json`)
 
@@ -151,6 +155,8 @@ The participant finished an approach (summary of the run).
 | `rounds_used` | int | no |  | List requests sent in the block (iterations_used - 1; num_iterations when the block ran to its final list). |
 | `final_liked_count` | int | no |  | Movies selected in the block as confirmed at its last confirmation, the final list's included (the set of the block's last preferences-approved; before 2026-11-28 the final list's selections were missing). |
 | `final_liked_movie_ids` | list | no |  | Those movies (ids, sorted). |
+| `starting_liked_count` | int | no |  | Movies selected on the block's starting list as confirmed there (monitoring selection, selection_scope every_list; zero is allowed; absent in earlier data). Added 2026-12-11. |
+| `starting_liked_movie_ids` | list | no |  | Those movies (ids, sorted). |
 | `total_slider_changes` | int | no |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
@@ -224,6 +230,17 @@ The participant finished the study.
 | `finished_at` | str | yes |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
+#### `study-goal`  (source: server, schema v1, contains free text)
+
+Free-text goal (at most 200 characters) the participant stated once, before the first block (goal_scope 'study'); written by the server when the goal page is submitted. Replaces the per-block goal-text. Added 2026-12-11.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `text` | str | yes | **yes** | The one goal the participant stated for the whole study. |
+| `field` | str | no |  |  |
+| `scope` | str | no |  | 'study'. |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
+
 #### `study-started`  (source: server, schema v1)
 
 The study run was created (first server-side event of a participation).
@@ -233,6 +250,7 @@ The study run was created (first server-side event of a participation).
 | `approach_order` | list | yes |  | Raw order of the approach indices for this participant. |
 | `effective_order` | list | yes |  | Approach names in the order they are shown. |
 | `channel` | str | no |  | Entry path: 'prolific' (the link carried a Prolific ID) or 'direct' (own recruitment); exploratory covariate. |
+| `ui_version` | str | no |  | The study page the participant met (e.g. 'study-ui-2026-12-11'); absent in earlier data. Added 2026-12-11. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Preference elicitation
@@ -295,7 +313,8 @@ Condition C (clicks): the participant marked a movie more like this / less like 
 | `movie_id` | int | yes |  | The marked movie (in the list on screen). |
 | `direction` | int | yes |  | +1 more like this, -1 less like this, 0 the mark was removed. |
 | `previous` | int | yes |  | The movie's mark before this change (+1, -1 or 0). |
-| `trigger` | str | yes |  | click (a mark button) or undo. |
+| `trigger` | str | yes |  | click (a mark button), undo, or history (a mark of an earlier request removed in the collapsed history; direction 0). |
+| `round` | int | no |  | history removals only: the request (list) the removed mark was made on. Added 2026-12-11. |
 | `rank` | num | no |  | Position of the movie in the list (1-based). |
 | `list_id` | str | no |  |  |
 | `marks_in_round` | int | yes |  | Marks of this request after the change. |
@@ -385,6 +404,9 @@ The participant approved the current selection.
 |---|---|---|---|---|
 | `liked_movies` | list | yes |  |  |
 | `is_final_confirmation` | bool | yes |  |  |
+| `list_number` | int | no |  | The list the selection was made on (1 = the starting list, num_iterations + 1 = the final list). Added 2026-12-11. |
+| `selection_scope` | str | no |  | 'starting' (the confirmation on the starting list) or 'monitoring' (on a later list). A monitoring selection has exactly zero steering weight. Added 2026-12-11. |
+| `n_selected` | int | no |  | Movies selected at the confirmation. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `text-clause-removed`  (source: server, schema v1, contains free text)
@@ -432,6 +454,8 @@ The participant selected or unselected a movie.
 | `rank` | num | no |  | Position in the list (1-based). |
 | `list_id` | str | yes |  |  |
 | `recommendation_set_id` | int | yes |  |  |
+| `list_number` | int | no |  | The list the click was made on (1 = the starting list ... num_iterations + 1 = the final list). Added 2026-12-11. |
+| `selection_scope` | str | no |  | 'starting' (starting list) or 'monitoring' (later list): a selection never changes the recommender. Added 2026-12-11. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `recommendations-shown`  (source: server, schema v1)
@@ -468,6 +492,8 @@ Questionnaire answers were submitted.
 | `forced_choice_conditions` | dict | no |  | Final page: each forced choice (A/B) mapped back to the condition id (e.g. s, t). |
 | `label_to_condition` | dict | no |  | Final page: the participant's neutral label of each condition. |
 | `rank_conditions` | dict | no |  | Three-way final page: per criterion (r1_preference, r2_better_recs, r3_more_control, r4_easier) the rank of each condition (1 = best), mapped back from the A/B/C answers <criterion>_<label>. |
+| `comparison_format` | str | no |  | Three-way final page: 'best_worst' (two single-choice questions per criterion; rank_conditions is the order rebuilt from them) or 'ranking' (the ranking grid). Added 2026-12-11. |
+| `best_worst_conditions` | dict | no |  | best_worst format: per criterion {best: condition id, worst: condition id}, mapped back from the A/B/C answers. |
 | `rank_pairwise` | dict | no |  | Three-way final page: per criterion and pair of conditions (s_vs_t, s_vs_c, t_vs_c) the one ranked higher. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
@@ -485,6 +511,8 @@ Questionnaire answers were submitted.
 | `forced_choice_conditions` | dict | no |  | Final page: each forced choice (A/B) mapped back to the condition id (e.g. s, t). |
 | `label_to_condition` | dict | no |  | Final page: the participant's neutral label of each condition. |
 | `rank_conditions` | dict | no |  | Three-way final page: per criterion (r1_preference, r2_better_recs, r3_more_control, r4_easier) the rank of each condition (1 = best), mapped back from the A/B/C answers <criterion>_<label>. |
+| `comparison_format` | str | no |  | Three-way final page: 'best_worst' (two single-choice questions per criterion; rank_conditions is the order rebuilt from them) or 'ranking' (the ranking grid). Added 2026-12-11. |
+| `best_worst_conditions` | dict | no |  | best_worst format: per criterion {best: condition id, worst: condition id}, mapped back from the A/B/C answers. |
 | `rank_pairwise` | dict | no |  | Three-way final page: per criterion and pair of conditions (s_vs_t, s_vs_c, t_vs_c) the one ranked higher. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
@@ -585,7 +613,8 @@ Open-ended interface event (extra fields allowed, e.g. suggestion clicks).
 | `suggestions` | list | no |  |  |
 | `feature_id` | any | no |  | slider-change / undo: the concept id moved (or, for a mark, the movie id). |
 | `label` | str | no |  | slider-change: the concept's label on screen. |
-| `trigger` | str | no |  | slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle. |
+| `trigger` | str | no |  | slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle, remove (the Remove button of a concept in Previous adjustments: back to 0). |
+| `place` | str | no |  | slider-change: where the slider was: grid (the concept grid) or history (Previous adjustments, 2026-12-11); absent in earlier exports. |
 | `before` | any | no | **yes** | slider-change / undo: the value before (a number for a slider or a mark; a text undo's request is free text). |
 | `after` | any | no | **yes** | slider-change / undo: the value after. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |

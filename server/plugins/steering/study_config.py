@@ -42,6 +42,22 @@ from .modalities.text import DEFAULT_TEXT_TOP_K, DEFAULT_TEXT_WEIGHT
 from .modalities.toggles import DEFAULT_TOGGLE_WEIGHT
 
 
+#: Study-page version written on study-started (the interface the participant met).
+UI_VERSION = "study-ui-2026-12-11"
+
+#: Selection on the recommendation lists. "every_list" (default): every list, the starting list included, opens with a
+#: monitoring selection (zero steering weight) before the steering step; "legacy": the earlier page (no selection on
+#: the starting list; the selection weight of the config applies).
+SELECTION_SCOPES = ("every_list", "legacy")
+#: The final page's comparison of the approaches: "best_worst" (default) two single-choice questions per criterion;
+#: "ranking" the earlier ranking grid.
+FINAL_COMPARISON_FORMATS = ("best_worst", "ranking")
+#: One goal for the whole study ("study", default) or one per block ("block", the earlier behaviour).
+GOAL_SCOPES = ("study", "block")
+DEFAULT_GRID_ROWS = 2
+MAX_GRID_ROWS = 4
+
+
 def approach_label(idx: int) -> str:
     if 0 <= idx < 26:
         return f"Approach {chr(65 + idx)}"
@@ -340,10 +356,37 @@ def default_selection_signal_weight(steering_mode: str) -> float:
     return DEFAULT_SELECTION_SIGNAL_WEIGHT
 
 
+def selection_scope_of(conf: dict) -> str:
+    """"every_list" (default) or "legacy" (see SELECTION_SCOPES)."""
+    value = str((conf or {}).get("selection_scope") or "").strip().lower()
+    return value if value in SELECTION_SCOPES else SELECTION_SCOPES[0]
+
+
+def first_gated_list(conf: dict) -> int:
+    """The first list whose selection must be confirmed before the next list is requested: 1 with every_list
+    (the starting list opens with the selection step), 2 with legacy (the starting list has no selection)."""
+    return 1 if selection_scope_of(conf) == "every_list" else 2
+
+
+def step_state_of(conf: dict, *, iteration: int, approved: bool, locked_final: bool) -> str:
+    """"select" | "steer" | "final": the step of the list on screen, one rule for S, T and C (contract.md section 2).
+    The final list is "final" (selection only; its Continue confirms). Otherwise a list whose selection is not
+    confirmed is "select" (every list with selection_scope "every_list", from list 2 with "legacy") and a confirmed
+    one is "steer"."""
+    if locked_final:
+        return "final"
+    if int(iteration) >= first_gated_list(conf) and not approved:
+        return "select"
+    return "steer"
+
+
 def selection_signal_weight_of(conf: dict, model: dict) -> float:
     """How strongly the movies a participant selects feed the next list (the approach's
-    ``selection_signal_weight``, else the study's, else 0.5). 0 = selections are an outcome only."""
+    ``selection_signal_weight``, else the study's, else 0.5). 0 = selections are an outcome only.
+    With selection_scope "every_list" a selection is a monitoring selection, whatever the config says: exactly 0."""
     conf = conf or {}
+    if selection_scope_of(conf) == "every_list":
+        return 0.0
     return float((model or {}).get("selection_signal_weight", conf.get("selection_signal_weight", 0.5)))
 
 
@@ -356,21 +399,98 @@ def get_study_dataset_variant(conf: dict) -> str:
     return normalize_dataset_variant((conf or {}).get("dataset"))
 
 
-def list_size_error(conf):
-    """A clear message when the configured number of movies per list is not an even whole number, else None.
-    The list is shown in full rows (study.css, layoutGrid), so only even numbers are offered. Absent = default 20."""
-    raw = (conf or {}).get("num_recommendations")
+def grid_rows_of(conf) -> int:
+    """Rows of the list on a desktop screen (config ``grid_rows``, default 2); anything unusable is the default."""
+    raw = (conf or {}).get("grid_rows")
+    if raw is None or isinstance(raw, bool):
+        return DEFAULT_GRID_ROWS
+    try:
+        if isinstance(raw, float) and raw != int(raw):
+            return DEFAULT_GRID_ROWS
+        rows = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_GRID_ROWS
+    return rows if 1 <= rows <= MAX_GRID_ROWS else DEFAULT_GRID_ROWS
+
+
+def grid_columns(count: int, rows: int = DEFAULT_GRID_ROWS) -> int:
+    """Columns of the list on a desktop screen: the list is ``rows`` complete rows, so ``count / rows`` (12 -> 6,
+    14 -> 7, 20 -> 10 with two rows). A count that is not a multiple of the rows gets the rounded-up number (the last
+    row is then not full; the config check refuses such a count). The page writes this as a CSS variable; it never
+    hard-codes a column number."""
+    rows = max(1, int(rows))
+    return max(1, -(-max(1, int(count)) // rows))
+
+
+def grid_columns_of(conf) -> int:
+    count = (conf or {}).get("num_recommendations")
+    try:
+        count = int(count) if count is not None else 20
+    except (TypeError, ValueError):
+        count = 20
+    return grid_columns(count, grid_rows_of(conf))
+
+
+def grid_rows_error(conf):
+    """A message when ``grid_rows`` is given but is not a whole number from 1 to 4, else None."""
+    raw = (conf or {}).get("grid_rows")
     if raw is None:
         return None
     try:
         if isinstance(raw, bool) or (isinstance(raw, float) and raw != int(raw)):
             raise ValueError
+        rows = int(raw)
+    except (TypeError, ValueError):
+        return "Grid rows must be a whole number from 1 to %d; use 2, for example." % MAX_GRID_ROWS
+    if not 1 <= rows <= MAX_GRID_ROWS:
+        return "Grid rows must be a whole number from 1 to %d; use 2, for example." % MAX_GRID_ROWS
+    return None
+
+
+def list_size_error(conf):
+    """A clear message when the configured number of movies per list is not a whole number of full rows (an even
+    number with the default two rows), else None. The list is shown in ``grid_rows`` complete rows (study.css), so the
+    columns are count / rows. Absent = default 20."""
+    raw = (conf or {}).get("num_recommendations")
+    if raw is None:
+        return None
+    rows = grid_rows_of(conf)
+    try:
+        if isinstance(raw, bool) or (isinstance(raw, float) and raw != int(raw)):
+            raise ValueError
         n = int(raw)
     except (TypeError, ValueError):
-        return "Movies per list must be a whole number; use an even number such as 20."
-    if n < 2 or n % 2:
-        return "Movies per list must be an even number of at least 2 (the list is shown in full rows); use 20, for example."
+        if rows == 2:
+            return "Movies per list must be a whole number; use an even number such as 20."
+        return "Movies per list must be a whole number; use a multiple of %d such as %d." % (rows, rows * 10)
+    if n < rows or n % rows:
+        if rows == 2:
+            return "Movies per list must be an even number of at least 2 (the list is shown in full rows); use 20, for example."
+        return "Movies per list must be a multiple of %d (the list is shown in %d full rows); use %d, for example." % (
+            rows, rows, rows * 10)
     return None
+
+
+def _choice_error(conf, key, allowed):
+    raw = (conf or {}).get(key)
+    if raw is None:
+        return None
+    if str(raw).strip().lower() not in allowed:
+        return "%s must be one of: %s." % (key, ", ".join(allowed))
+    return None
+
+
+def config_errors(conf) -> list:
+    """Every problem the study creation refuses (a list of messages; empty = fine): the list size and the grid, and the
+    values of the interface keys (selection_scope, final_comparison_format, goal_scope)."""
+    problems = [
+        grid_rows_error(conf),
+        list_size_error(conf) if grid_rows_error(conf) is None else None,
+        _choice_error(conf, "selection_scope", SELECTION_SCOPES),
+        _choice_error(conf, "final_comparison_format", FINAL_COMPARISON_FORMATS),
+        _choice_error(conf, "goal_scope", GOAL_SCOPES),
+    ]
+    return [p for p in problems if p]
 
 
 def normalize_study_config(conf):
@@ -413,6 +533,20 @@ def normalize_study_config(conf):
     # the look of the steering page (a study setting, not a control; console 2026-12-02): "light" unless "dark", recorded in
     # the config snapshot of the export so the analysis knows which look ran
     conf["steering_theme"] = "dark" if conf.get("steering_theme") == "dark" else "light"
+    # the study-page keys (UI of 2026-12-11); absent = the default, an unknown value = the default
+    conf["selection_scope"] = selection_scope_of(conf)
+    conf["allow_finish_early"] = bool(conf.get("allow_finish_early", False))
+    conf["goal_scope"] = (
+        str(conf.get("goal_scope") or "").strip().lower()
+        if str(conf.get("goal_scope") or "").strip().lower() in GOAL_SCOPES else GOAL_SCOPES[0]
+    )
+    conf["final_comparison_format"] = (
+        str(conf.get("final_comparison_format") or "").strip().lower()
+        if str(conf.get("final_comparison_format") or "").strip().lower() in FINAL_COMPARISON_FORMATS
+        else FINAL_COMPARISON_FORMATS[0]
+    )
+    conf["grid_rows"] = grid_rows_of(conf)
+    conf["click_history_editable"] = bool(conf.get("click_history_editable", True))
     conf["text_evidence"] = normalize_text_evidence(conf.get("text_evidence"))
     conf["text_centroid"] = normalize_text_centroid(conf.get("text_centroid"))
     conf["text_bridge"] = normalize_text_bridge(conf.get("text_bridge"))

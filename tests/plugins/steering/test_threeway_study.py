@@ -34,6 +34,10 @@ from tests._minimal_app import add_participation, make_app  # noqa: E402
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = json.loads((REPO / "qa/configs/study_s_t_c.json").read_text(encoding="utf-8"))
 TWO_WAY = json.loads((REPO / "qa/configs/study_s_vs_t.json").read_text(encoding="utf-8"))
+# the configuration as it was before the study-page redesign of 2026-12-11 (ranking grid, one goal per block, selection
+# only from round 2): the tests of the ranking page and of the earlier recall aid run on it; the new page's defaults
+# (best/worst, one study goal, selection on every list) are tested in test_study_ui_backend.py
+LEGACY = json.loads((REPO / "qa/configs/study_s_t_c_legacy_ui.json").read_text(encoding="utf-8"))
 FINAL_Q = CONFIG["questionnaire_file"]
 
 
@@ -179,7 +183,7 @@ def test_the_rankings_page_script_parses(tmp_path):
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    yield from _env(tmp_path, monkeypatch, CONFIG)
+    yield from _env(tmp_path, monkeypatch, LEGACY)
 
 
 def _env(tmp_path, monkeypatch, settings):
@@ -240,7 +244,7 @@ def test_the_recall_aid_says_how_each_block_was_steered(env):
     """Q3 (author 2026-11-28): one neutral line per block from the block's own control; a block order and labels that
     are not the identity (block 1 = approach c labelled A, block 2 = s labelled B, block 3 = t labelled C)."""
     app, pid, order, labels, client = env
-    assert CONFIG["recall_steering_line"] is True
+    assert LEGACY["recall_steering_line"] is True
     page = _final_page_with_blocks(client, [2, 0, 1], ["B", "C", "A"])
     got = re.findall(r'<h5 class="card-title">Approach ([A-Z])</h5>.*?<p class="recall-steered">([^<]*)</p>',
                      page, re.S)
@@ -251,7 +255,7 @@ def test_the_recall_aid_says_how_each_block_was_steered(env):
 
 
 def test_the_recall_line_is_absent_with_the_option_off(tmp_path, monkeypatch):
-    settings = {k: v for k, v in CONFIG.items() if k != "recall_steering_line"}
+    settings = {k: v for k, v in LEGACY.items() if k != "recall_steering_line"}
     gen = _env(tmp_path, monkeypatch, settings)
     app, pid, order, labels, client = next(gen)
     try:

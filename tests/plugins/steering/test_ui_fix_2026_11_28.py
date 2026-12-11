@@ -1,7 +1,5 @@
-"""UI fix of 2026-11-28 (docs/plan-2026-11-26/UI_REVIEW_2026-11-28.md): the steering page's frame, the footer's state
-line, the natural-order titles, the word-start concept search, the hidden history panel (study option) and the
-note that once squeezed the list. Rendered with jinja; the pure JS runs in node. The geometry itself (list width with
-the note, Get Recommendations in view, ranking cells) is checked in a real browser by qa/ui_inprocess.py --check."""
+"""What is left of the UI fix of 2026-11-28 after the frame of 2026-12-11 (the frame itself is pinned in test_study_frame.py):
+the natural-order titles, the word-start concept search, the mark buttons, the reset button, and the pages around the steering page."""
 
 import re
 from pathlib import Path
@@ -22,81 +20,15 @@ def _pages(**extra):
     }
 
 
-def test_the_no_change_note_is_a_full_width_line_outside_the_lists_row():
-    """M1: in the list's flex row the note squeezed the list to 48 px; it now sits above the row, in every condition."""
-    for cond, html in _pages().items():
-        page = _markup(html)
-        note = page.index('id="no-change-note"')
-        row = page.index('class="recommendations-row')
-        assert note < row, cond
-        assert page.index('id="list-basis"') < row, cond
-        assert page.count('id="no-change-note"') == 1, cond
-
-
-def test_one_frame_in_every_condition_with_the_footer_outside_the_scrolling_control():
-    for cond, html in _pages().items():
-        page = _markup(html)
-        target = page.index('id="steering-lock-target"')
-        footer = page.index('id="control-footer"')
-        assert target < footer < page.index('id="apply-btn"'), cond
-        assert footer < page.index('id="undo-btn"') and 'id="control-state"' in page, cond
-        # the footer is inside the steering panel, so the lock overlay still covers it
-        panel = page.index('id="steering-panel"')
-        assert panel < footer < page.index("</aside>"), cond
-        assert "Round <span id=\"current-iteration\">1</span> of 3" in page, cond
-        assert 'id="part-label">Part 1 of 2</span>' in page, cond  # the test render has two phases
-    # the old height test that made the column sticky only when it fitted is gone
-    assert "classList.toggle('fits'" not in SRC
-
-
-def test_the_three_instructions_have_about_the_same_length():
-    words = []
-    for cond, html in _pages().items():
-        text = re.search(r'<p class="steering-instructions"[^>]*>(.*?)</p>', _markup(html), re.S).group(1)
-        words.append(len(text.split()))
-    assert max(words) - min(words) <= 3, words
-
-
-def test_the_final_list_hides_step_two_and_says_it_is_the_last_selection():
-    page = _markup(_render("sliders", ["sliders", "reset"], iteration=4, iteration_locked_final=True))
-    assert "Final list" in page and "This is the last selection in this part." in page
-    assert 'class="control-column console is-final' in page  # the console classes follow (2026-12-02)
-    # rebuild 2026-11-28: "Final list:" is the heading's step label, as "Step 1" is in rounds 1 to 3
-    assert 'Final list:</span>select movies you would consider watching' in _function_source("showFinalListCopy")
-    assert 'id="final-note"' in page  # step 2 gives way to the note that this is the last selection
-
-
-def test_the_history_panel_is_a_study_option_and_off_keeps_moved_sliders_on_screen():
-    for cond, html in _pages().items():
-        assert 'id="activity-history-panel"' in _markup(html), cond  # default: as before
-        assert "keepMovedSliders: false" in html, cond
-    for cond, html in _pages(show_steering_history=False).items():
-        assert 'id="activity-history-panel"' not in _markup(html), cond
-        assert "keepMovedSliders: true" in html, cond
-    render = _function_source("renderActivityHistory")
-    assert "if (!panel || !container || !countBadge) return;" in render
-    keep = _function_source("keepMovedSlidersOnScreen")
-    assert "sentAdjustments" in keep and "wireFeatureControl(fid)" in keep
-    assert "keepMovedSlidersOnScreen();" in _function_source("fetchAndRender")
-
-
 def test_the_page_context_reads_the_option_and_the_study_config_sets_it():
     import json
 
     src = (ROOT / "server/plugins/steering/service/session_controller.py").read_text(encoding="utf-8")
-    assert '"show_steering_history": conf.get("show_steering_history", True) is not False' in src
+    # 2026-12-11: the page no longer reads show_steering_history, text_examples or steering_theme (the keys stay in old configs)
+    for gone in ('"show_steering_history"', '"text_examples"', '"steering_theme"'):
+        assert gone not in src
     assert json.loads((ROOT / "qa/configs/study_s_t_c.json").read_text(encoding="utf-8"))["show_steering_history"] is False
     assert "show_steering_history" not in (ROOT / "qa/configs/study_s_vs_t.json").read_text(encoding="utf-8")
-
-
-@needs_node
-def test_the_state_line():
-    got = _node(_function_source("controlStateText") + """
-        console.log(JSON.stringify([controlStateText(true, 3), controlStateText(false, 0),
-                                    controlStateText(false, 1), controlStateText(false, 4)]));""")
-    assert got == ["Finish step 1 first.", "No changes to apply yet.", "1 change waits for Get Recommendations.",
-                   "4 changes wait for Get Recommendations."]
-    assert "Your request was applied." not in SRC  # nothing says "applied" before the list has changed
 
 
 @needs_node
@@ -145,38 +77,11 @@ def test_concept_search_matches_word_starts_only():
     assert dict(got)["c5"] == 6  # a description match ranks after the label matches
 
 
-def test_mark_buttons_keep_their_text_and_draw_the_arrows_in_css():
-    bar = _function_source("markBarHtml")
-    assert "'More like this'" in bar and "'Less like this'" in bar and "▲" not in bar and "▼" not in bar
-    css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
-    # rebuild 2026-11-28: the marks are drawn with CSS, not text glyphs (console 2026-12-03: a plus and a minus, as in the mock-up)
-    assert "body.steer-page .mark-btn::before {" in css and ".mark-btn.mark-less::before" in css
-    # green means "selected" only: the "more" state of a mark is not the selection green
-    assert ".mark-btn.mark-more.active { background: var(--sk-more);" in css  # the skin's own blue (console, 2026-12-02)
-    assert ".text-bridge-bar.pos { background: var(--sk-more); }" in css
-
-
 # ---- pass 2 (coordinator 2026-11-28): one-line step 1 and strip, no confirm toast, quieter Reset, small items -------
-
-@needs_node
-def test_the_confirmed_step_one_counts_the_selected_movies():
-    got = _node(_function_source("selectedCountText") + """
-        console.log(JSON.stringify([selectedCountText(0), selectedCountText(1), selectedCountText(3)]));""")
-    assert got == ["0 movies selected", "1 movie selected", "3 movies selected"]
-    for cond, html in _pages().items():
-        page = _markup(html)
-        assert 'id="approval-count"' in page and ">I'm done with the selection</button>" in page, cond
-
 
 def test_no_toast_after_confirming_the_selection():
     assert "Selection confirmed. Continue to the next step." not in SRC
     assert "Selection confirmed. You can now continue." not in SRC
-
-
-def test_the_strip_is_one_line_without_bars():
-    strip = _function_source("listBasisHtml")
-    assert "conceptBarsHtml" not in strip and "text-bridge" not in strip
-    assert strip.count("list-basis-line") == 1
 
 
 def test_reset_starts_disabled_and_follows_what_can_be_reset():
@@ -221,15 +126,31 @@ def test_the_end_page_says_the_tab_can_be_closed_on_direct_entry_only():
     assert page.rindex("{% if not (prolific_pid is defined and prolific_pid is not none) %}", 0, note) > 0
 
 
-def test_the_text_examples_follow_the_study_option():
-    """Q2 (author 2026-11-28): the three-way study keeps the hint and "Press Enter to apply." and drops the examples."""
-    examples = "Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. "
-    on = _markup(_render("text", ["text", "reset"], text_bridge_mode=True))
-    off = _markup(_render("text", ["text", "reset"], text_bridge_mode=True, text_examples=False))
-    # rebuild 2026-11-28: the example line is part of the hint (a span), as in the approved mockup
-    assert 'id="text-steering-example">' + examples + "Press Enter to apply.</span>" in on  # default: as before
-    assert 'id="text-steering-example">Press Enter to apply.</span>' in off and "Examples:" not in off
-    assert "Not sure what to write? Start from your goal" in off and 'id="text-input-counter"' in off
-    src = (ROOT / "server/plugins/steering/service/session_controller.py").read_text(encoding="utf-8")
-    assert '"text_examples": conf.get("text_examples", True) is not False' in src
+def test_the_text_box_has_no_examples_whatever_the_old_option_says():
+    """2026-12-11 (supervisor): one box, its label and Apply. The old option text_examples is ignored; no example, no hint line."""
+    for extra in ({}, {"text_examples": True}, {"text_examples": False}):
+        page = _markup(_render("text", ["text", "reset"], text_bridge_mode=True, **extra))
+        assert "Examples:" not in page and "less violence" not in page and "text-steering-example" not in page
+        assert 'id="text-input-counter"' in page and "Press Enter to apply." not in page
+    # the counter says nothing before the first character
+    assert "length ? `${length} / ${TEXT_STEERING_MAX_CHARS}` : ''" in SRC
 
+
+def test_mark_buttons_keep_their_text_and_draw_the_signs_in_css():
+    bar = _function_source("markBarHtml")
+    assert "'More like this'" in bar and "'Less like this'" in bar and "▲" not in bar and "▼" not in bar
+    css = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
+    assert ".mark-btn::before {" in css and ".mark-btn.mark-less::before" in css
+    # green means "selected" only: the "more" state of a mark is the blue of the shared tokens
+    assert ".mark-btn.mark-more.active { background: var(--more);" in css
+    assert ".text-bridge-bar.pos { background: var(--more); }" in css
+
+
+def test_the_page_has_one_history_slot_and_the_moved_sliders_live_in_it():
+    """show_steering_history stays in the study config for the export; the page has no panel of its own: Previous adjustments is the
+    one slot, in all three, and a concept that acts is listed there (with its slider), not in the grid."""
+    for cond, html in _pages().items():
+        assert 'id="activity-history-panel"' not in _markup(html), cond
+        assert _markup(html).count('id="prev-adjustments"') == 1, cond
+        assert "keepMovedSliders" not in html and "keepMovedSlidersOnScreen" not in html, cond
+    assert "movedConceptIds()" in _function_source("renderPrevAdjustments")

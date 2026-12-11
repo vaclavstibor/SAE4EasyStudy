@@ -144,7 +144,7 @@ def test_reset_drops_the_blocks_marks(env):
 
 
 def test_completeness_expects_the_applied_step_of_every_c_request():
-    conf = _settings()
+    conf = dict(_settings(), selection_scope="legacy", goal_scope="block")  # the earlier rules (the new ones: test_study_ui_backend.py)
     events, seq = [], 0
 
     def add(t, ai=None, it=None, **kw):
@@ -164,4 +164,4 @@ def test_completeness_expects_the_applied_step_of_every_c_request():
     add("study-complete")
     verdict = completeness.evaluate(conf, events)
     assert verdict["missing"] == ["approach 2 iteration 2: example-steering-applied"]
-    assert completeness.RULES_VERSION == 3  # 3: a block finished early owes its lists up to rounds_used
+    assert completeness.RULES_VERSION == 4  # 4: one study goal and a confirmed selection on every list (2026-12-11)

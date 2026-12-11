@@ -87,11 +87,11 @@ def test_text_bridge_page_shows_no_slider_grid_and_says_bars():
     _, t = _study_pages()
     assert 'id="sliders-container"' not in t and 'type="range"' not in t
     assert "Set by your text" not in t and "The sliders show" not in t
-    assert "The bars show what your text changes." in t  # instructions shortened (UI review 2026-11-28)
-    assert 'id="text-input"' in t and 'id="text-steering-example"' in t
-    # three static examples, the same for everyone (author 11-20), taken from the illustrations written before any run
-    assert "Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”." in t
-    assert "Not sure what to write? Start from your goal" in t and "adjust the features" not in t
+    assert 'data-kind="T"' in t and "steering-instructions" not in t  # the one instruction is the frame's (its T sentence is in the script)
+    # one box, its label and Apply; no example request, no hint line, no counter before the first character
+    assert 'id="text-input"' in t and 'for="text-input">Your request</label>' in t and ">Apply</button>" in t
+    for gone in ("Examples:", "less violence", "Press Enter to apply", "Not sure what to write", "text-steering-example", "Apply Text Preferences"):
+        assert gone not in t, gone
     assert 'id="text-suggestions"' not in t  # personalised chips are off when the config says so
 
 
@@ -101,11 +101,14 @@ def test_slider_page_has_no_text_box_and_keeps_search():
     assert 'id="sliders-container"' in s
 
 
-def test_the_request_in_force_is_shown_with_a_remove_button():
+def test_the_request_in_force_is_a_chip_with_a_remove_button_in_previous_adjustments():
+    """The chip is written by the script into the one history slot (the same slot in S, T and C); the markup has the slot, empty."""
     t = _markup(_render("text", ["text", "reset"], text_bridge_mode=True, previous_text_query="dark thrillers"))
-    assert 'id="text-requests"' in t and "“dark thrillers”" in t and 'data-remove-request="1"' in t
-    empty = _markup(_render("text", ["text", "reset"], text_bridge_mode=True))
-    assert 'id="text-requests"' in empty and 'style="display:none"' in empty
+    assert 'id="prev-adjustments-body"' in t and 'id="text-requests"' not in t
+    raw = _render("text", ["text", "reset"], text_bridge_mode=True, previous_text_query="dark thrillers")
+    assert 'let requestInForce = "dark thrillers"' in raw and "requestChips()" in _function_source("renderPrevAdjustments")
+    chips = _function_source("requestChips")
+    assert "data-remove-request=\"1\"" in chips and "Remove this request" in chips
 
 
 def test_legacy_text_methods_keep_their_read_only_grid():

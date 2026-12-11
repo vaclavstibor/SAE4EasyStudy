@@ -15,7 +15,7 @@ from server.platform.shared.common import (
 from ..constants import PLUGIN_NAME
 from ..paths import ensure_questionnaire_cached
 from ..plugin import bp, get_lang, languages
-from ..service import assignment, audit, block_finish, channel, goals, ranking, recall
+from ..service import assignment, audit, block_finish, channel, goals, ranking, recall, selections
 from ..service.participation import (
     ensure_participation_for_guid,
     get_approach_labels,
@@ -163,7 +163,8 @@ def questionnaire_continuation():
 
 PREVIEW_FRESH_KEYS = (
     "participation_id", "uuid", "approach_order", "approach_order_logged", "approach_labels", "assignment_slot",
-    "user_study_id", "user_study_guid", "current_phase", "iteration", "goals_by_phase", "last_text_steering", "text_requests",
+    "user_study_id", "user_study_guid", "current_phase", "iteration", "goals_by_phase", "study_goal", "list_selection",
+    "last_text_steering", "text_requests",
     "PROLIFIC_PID", "PROLIFIC_STUDY_ID", "PROLIFIC_SESSION_ID", "channel", "participant_code",
 )
 
@@ -355,6 +356,8 @@ def show_features():
     session["steered_sliders_per_phase"] = {}
     session["last_shown_movies_per_phase"] = {}
     session["goals_by_phase"] = {}
+    session.pop(goals.SESSION_STUDY_KEY, None)
+    session.pop(selections.SESSION_KEY, None)
     session["iteration_preferences_approved"] = False
     session["iteration_locked_final"] = False
     # Fresh study start — drop any text-steering payload from a previous
@@ -381,10 +384,13 @@ def show_features():
 
 
 def _set_approach_questionnaire_context(conf, phase):
-    """Goal and neutral name for the block's questionnaire (item G1 shows the goal again)."""
+    """Goal and neutral name for the block's questionnaire (item G1 shows the goal again). With goal_scope "study" the
+    goal is the study's one goal and its label says just "Your goal"; with "block" it is the block's own goal."""
+    approach = phase_display_name(conf, phase, fallback=approach_label(phase)) or ""
     session["questionnaire_context"] = {
-        "APPROACH": phase_display_name(conf, phase, fallback=approach_label(phase)) or "",
-        "GOAL": goals.get_goal(phase) or "(no goal was stated)",
+        "APPROACH": approach,
+        "GOAL": goals.goal_for_block(conf, phase) or "(no goal was stated)",
+        "GOAL_LABEL": "Your goal" if goals.scope_of(conf) == "study" else "Your goal for %s" % approach,
     }
 
 
@@ -405,52 +411,76 @@ def _set_final_questionnaire_context(conf):
     # study option recall_steering_line (author 2026-11-28, Q3; default off): one neutral line per block saying how it
     # was steered, from the block's own control (display only)
     steered = bool(conf.get("recall_steering_line"))
+    monitoring = conf.get("selection_scope") == "every_list"
+    study_goal = goals.scope_of(conf) == "study"
     blocks = []
     for phase in range(len(models)):
-        blocks.append(
-            {
-                "name": phase_display_name(conf, phase, fallback=approach_label(phase)) or "",
-                "goal": goals.get_goal(phase),
-                "items": recall.last_list(participation_id, phase) if participation_id else [],
-                "steered": recall.steering_line(model_page_control(conf, models[phase])[0]) if steered else "",
-            }
-        )
+        block = {
+            "name": phase_display_name(conf, phase, fallback=approach_label(phase)) or "",
+            "goal": None if (monitoring and study_goal) else goals.goal_for_block(conf, phase),
+            "steered": recall.steering_line(model_page_control(conf, models[phase])[0]) if steered else "",
+        }
+        if monitoring:
+            # the movies the participant selected in this block, with the round (never the final list)
+            block["selected"] = recall.selected_movies(participation_id, phase) if participation_id else []
+        else:
+            block["items"] = recall.last_list(participation_id, phase) if participation_id else []
+        blocks.append(block)
+    comparison = conf.get("final_comparison_format") or ranking.FORMATS[0]
+    if monitoring:
+        recall_html = recall.render_selected_recall_html(
+            blocks, goals.get_study_goal() or "" if study_goal else "", int(conf.get("num_iterations", 3)))
+    else:
+        recall_html = recall.render_recall_html(blocks)
     session["questionnaire_context"] = {
-        "RECALL_HTML": recall.render_recall_html(blocks),
-        "RANKING_HTML": ranking.render_ranking_html(_block_letters(conf)),
+        "RECALL_HTML": recall_html,
+        "RECALL_INTRO": ("Here are the movies you selected in each approach." if monitoring
+                         else "Here is what you asked for and what you got in each approach."),
+        "RANKING_HTML": ranking.render_comparison_html(_block_letters(conf), comparison),
+        "COMPARISON_HINT": ranking.HINTS[comparison],
     }
 
 
 def goal_needed_before_steering(conf=None):
-    """True while the current block needs its goal (``require_goal``) before iteration 1."""
+    """True while the participant still owes a goal (``require_goal``) before iteration 1: with goal_scope "study" (the
+    default) the one study goal, asked once before the first block; with "block" the current block's goal."""
     conf = normalize_study_config(conf or load_user_study_config(session.get("user_study_id")))
     if not goals.goal_required(conf):
         return False
     if int(session.get("iteration", 1) or 1) > 1:
         return False
-    return not goals.get_goal(int(session.get("current_phase", 0) or 0))
+    return not goals.goal_for_block(conf, int(session.get("current_phase", 0) or 0))
 
 
 @bp.route("/goal", methods=["GET", "POST"])
 def goal():
-    """The goal field shown before iteration 1 of every block."""
+    """The goal field: with goal_scope "study" (default) shown once, before the first block, and written as one
+    ``study-goal`` event; with "block" shown before iteration 1 of every block (a ``goal-text`` event per block)."""
     conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
     phase = int(session.get("current_phase", 0) or 0)
+    scope = goals.scope_of(conf)
     if not goal_needed_before_steering(conf):
         return redirect(url_for(f"{PLUGIN_NAME}.steering"))
     error, text = None, ""
     if request.method == "POST":
-        text, error = goals.clean_goal(request.form.get("goal"))
+        text, error = goals.clean_goal(request.form.get("goal"), scope)
         if error is None:
             participation_id = session.get("participation_id")
-            if participation_id:
-                audit.record_goal(text, participation_id=participation_id, approach_index=phase)
-            goals.remember_goal(phase, text)
+            if scope == "study":
+                if participation_id:
+                    audit.record_study_goal(text, participation_id=participation_id)
+                goals.remember_study_goal(text)
+            else:
+                if participation_id:
+                    audit.record_goal(text, participation_id=participation_id, approach_index=phase)
+                goals.remember_goal(phase, text)
             return redirect(url_for(f"{PLUGIN_NAME}.steering"))
     models = get_effective_models(conf)
     name = phase_display_name(
         conf, phase, fallback=models[phase].get("name", approach_label(phase)) if phase < len(models) else None
     )
+    if scope == "study":
+        name = "Your goal"  # the one goal of the whole study is not named after an approach
     html = render_template(
         "goal_entry.html",
         title=name or "Your goal",
@@ -460,6 +490,7 @@ def goal():
         max_chars=goals.GOAL_MAX_CHARS,
         part=phase + 1,  # "Part n of 3" (display only)
         parts=len(models),
+        scope=scope,
     )
     return html, (400 if error else 200)
 
@@ -488,6 +519,15 @@ def _do_advance_phase(next_phase_idx):
             session.get("participation_id"), approach_index=next_phase_idx, conf=conf
         )
     return redirect(url_for(f"{PLUGIN_NAME}.goal"))
+
+
+def _starting_selection_fields(participation_id, phase):
+    """approach-complete's additive fields: the movies confirmed on the block's starting list (absent when it was never
+    confirmed: selection_scope legacy). final_liked_* keep their meaning (the block's last confirmation)."""
+    ids = selections.starting_confirmation(participation_id, phase)
+    if ids is None:
+        return {}
+    return {"starting_liked_count": len(ids), "starting_liked_movie_ids": ids}
 
 
 @bp.route("/next-phase", methods=["GET"])
@@ -533,6 +573,7 @@ def next_phase():
                 "final_liked_count": len(current_liked or []),
                 "final_liked_movie_ids": current_liked or [],
                 "total_slider_changes": int(approach_run.total_slider_changes or 0),
+                **_starting_selection_fields(participation_id, current_phase),
             },
         )
 
@@ -633,6 +674,31 @@ def _ranking_derived(conf, answers):
     }, []
 
 
+def _best_worst_derived(conf, answers):
+    """``(derived, problems, answers)`` of a final page with the best/worst questions: the complete order (best, middle,
+    worst) rebuilt from the two answers of every criterion, mapped to the conditions and written into the fields the
+    ranking wrote (rank_conditions, rank_pairwise) and the per-label rank answers; the raw answers stay. ``problems`` is
+    non-empty when a question is unanswered or the second answer equals the first (the page prevents it; a tampered post
+    or a browser without JavaScript is refused here)."""
+    labels = get_approach_labels()
+    model_ids = [m.get("id") for m in normalize_study_config(conf).get("models", [])]
+    if not labels or len(labels) != len(model_ids):
+        return {}, ["no label mapping for this participant"], answers
+    ranks, problems, raw = ranking.read_best_worst(answers, labels)
+    if problems:
+        return {}, problems, answers
+    l2c = assignment.label_to_condition(model_ids, labels)
+    rank_conditions = ranking.ranks_to_conditions(ranks, l2c)
+    derived = {
+        "rank_conditions": rank_conditions,
+        "rank_pairwise": ranking.pairwise_from_ranks(rank_conditions, model_ids),
+        "label_to_condition": l2c,
+        "comparison_format": "best_worst",
+        "best_worst_conditions": ranking.best_worst_conditions(raw, l2c),
+    }
+    return derived, [], {**answers, **ranking.derived_rank_answers(ranks)}
+
+
 @bp.route("/_complete-study", methods=["GET", "POST"])
 def _complete_study():
     conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
@@ -643,7 +709,21 @@ def _complete_study():
         and participation_id is not None
     ):
         answers = _extract_questionnaire_answers(request.form)
-        if ranking.is_ranking_page(answers):
+        if ranking.is_best_worst_page(answers) or (
+            ranking.comparison_required(conf) and not ranking.is_ranking_page(answers)
+        ):
+            derived, problems, answers = _best_worst_derived(conf, answers)
+            if problems:
+                audit.record_event(
+                    "ui-event",
+                    participation_id=participation_id,
+                    allow_no_approach=True,
+                    modality="questionnaire",
+                    raw_payload={"action": "final-ranking-rejected", "source": "server", "problems": problems,
+                                 "format": "best_worst"},
+                )
+                return redirect(url_for(f"{PLUGIN_NAME}.finish_user_study", rank_error=1))
+        elif ranking.is_ranking_page(answers):
             derived, problems = _ranking_derived(conf, answers)
             if problems:
                 # The page's own check normally prevents this; the answers are not stored and the page comes back.
@@ -680,7 +760,10 @@ def finish_user_study():
     )
     if has_final_q:
         # a ranking the server refused (the page's own check normally stops it): say so at the top of the page
-        rank_error = ranking.TIE_MESSAGE if request.args.get("rank_error") else ""
+        rank_error = ""
+        if request.args.get("rank_error"):
+            rank_error = (ranking.BEST_WORST_MESSAGE if conf.get("final_comparison_format") == "best_worst"
+                          else ranking.TIE_MESSAGE)
         _set_final_questionnaire_context(conf)
         return redirect(
             url_for(

@@ -1,0 +1,43 @@
+UI REDESIGN: container test results (torch-free, 2026-12-11), beside the baseline
+Interpreter: the venv with flask and pytest, no torch, no tensorflow, no cinemagoer. Command (repository root of this worktree):
+  python -m pytest -q --ignore=tests/plugins/steering/test_blending.py -p no:cacheprovider -W ignore
+(test_blending.py needs torch at import; it is ignored in the baseline too.)
+
+BASELINE @466c9dd (before the redesign): 12 failed, 896 passed, 10 skipped
+THIS TREE (after the review round):      10 failed, 1004 passed, 10 skipped
+
+Failures now (all 10 also failed at the baseline; all need torch or cinemagoer, none touches the redesign):
+  tests/plugins/steering/test_steering_actions_and_security.py::test_parse_text_steering_grounds_text_for_latent_additive
+  tests/plugins/steering/test_steering_actions_and_security.py::test_parse_text_steering_grounds_text_on_concept_sliders_for_latent_share
+  tests/plugins/steering/test_steering_actions_and_security.py::test_parse_text_steering_grounds_with_the_approachs_text_evidence[0-t2]
+  tests/plugins/steering/test_steering_actions_and_security.py::test_parse_text_steering_grounds_with_the_approachs_text_evidence[1-t1]
+  tests/plugins/steering/test_steering_actions_and_security.py::test_parse_text_steering_no_match_returns_graceful_message
+  tests/plugins/steering/test_steering_actions_and_security.py::test_record_movie_feedback_routes_column_b_to_approach_1
+  tests/plugins/steering/test_steering_actions_and_security.py::test_steering_suggestions_come_from_the_participants_profile
+  tests/plugins/steering/test_steering_actions_and_security.py::test_steering_suggestions_preview_with_the_additive_edit[4.2-5.0-5.0]
+  tests/plugins/steering/test_steering_actions_and_security.py::test_steering_suggestions_preview_with_the_additive_edit[4.2-None-4.2]
+  tests/plugins/steering/test_steering_actions_and_security.py::test_steering_suggestions_preview_with_the_additive_edit[None-None-3.7]
+
+Failures at the baseline that pass now (2): tests/plugins/steering/test_steering_actions_and_security.py
+  ::test_reset_without_participation_returns_ok_and_writes_no_rows
+  ::test_reset_writes_one_audit_row_and_clears_session
+  They failed at the baseline because /reset always called the torch seed update. With selection weight 0 (every_list, the default)
+  the seed is never touched by a selection, so the call is skipped and the tests run torch-free.
+  test_reset_writes_one_audit_row_and_clears_session was changed on purpose (see below): a reset of the controls no longer
+  clears the monitoring selection under every_list.
+New failures against the baseline: none.
+
+Other checks run in the container:
+  node --check on every inline script of 54 rendered pages (S, T, C x 9 states, plus the special pages): no syntax error.
+  jsdom flows (qa/jsdom/run_all.sh; jsdom lives outside the repository): 12 PASS lines, 0 FAIL; the one script error printed
+  by flow_review_fixes.js is injected on purpose (check 8). Not a browser: no layout, no CSS, no real focus order.
+  python qa/export_questionnaire.py regenerates qa/questionnaire_review.md (committed after the fixes).
+
+Tests added or changed in this round (tests/plugins/steering/test_study_ui_backend.py, flow_env.py, others):
+  added: the gate trusts the server record (every_list) and the body flag only under legacy; one confirmation opens the gate once;
+  a selection on a later list counts its own ticks and keeps the block's cumulative selection; a click from another list is
+  refused (409) and stores nothing; reset keeps the selection under every_list and takes it back under legacy; the history edit
+  of C is refused outside the steer step.
+  changed: flow_env.adjust confirms the selection first (as the page does); _click sends the round of the list on screen;
+  the manifest test lists the six interface keys (steering_theme and text_examples are gone); source pins follow the page
+  (mark button names, the place field, the dead context keys); test_reset_writes_one_audit_row keeps the selection (every_list).

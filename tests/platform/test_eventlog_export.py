@@ -151,28 +151,33 @@ def _study_settings(**kwargs):
     return json.loads(export.build_export("g1", **kwargs)["manifest.json"])["study_settings"]
 
 
-def test_manifest_records_how_the_steering_page_was_shown(app):
-    """2026-12-05: the look of the page and T's example requests are study settings; the export names them itself."""
+DEFAULT_SETTINGS = {"selection_scope": "every_list", "allow_finish_early": False, "goal_scope": "study",
+                    "final_comparison_format": "best_worst", "grid_rows": 2, "click_history_editable": True}
+
+
+def test_manifest_records_how_the_study_page_was_shown(app):
+    """2026-12-11: the six keys of the study page are study settings; the export names them itself."""
     _populate()
-    # absent settings: what the page does by default (light, examples on)
-    assert _study_settings() == {"steering_theme": "light", "text_examples": True}
-    _set_settings(steering_theme="dark", text_examples=False)
-    assert _study_settings() == _study_settings(anonymise=False) == {"steering_theme": "dark", "text_examples": False}
-    # as the page reads them: anything but "dark" is light, only an explicit false turns the examples off
-    _set_settings(steering_theme="sepia", text_examples=None)
-    assert _study_settings() == {"steering_theme": "light", "text_examples": True}
+    # absent settings: the defaults of the redesigned page
+    assert _study_settings() == DEFAULT_SETTINGS
+    legacy = {"selection_scope": "legacy", "allow_finish_early": True, "goal_scope": "block",
+              "final_comparison_format": "ranking", "grid_rows": 1, "click_history_editable": False}
+    _set_settings(**legacy)
+    assert _study_settings() == _study_settings(anonymise=False) == legacy
+    # as the page reads them: an unknown value is the default
+    _set_settings(selection_scope="sepia", goal_scope="x", final_comparison_format="y", grid_rows="z",
+                  allow_finish_early=None, click_history_editable=None)
+    assert _study_settings() == DEFAULT_SETTINGS
 
 
 def test_manifest_copies_only_the_registered_settings(app):
     _populate()
-    _set_settings(steering_theme="dark", prolific_code="C0MPLETE77")
+    _set_settings(selection_scope="legacy", prolific_code="C0MPLETE77")
     raw = export.build_export("g1")["manifest.json"].decode()
     assert "C0MPLETE77" not in raw and "prolific_code" not in raw
-    assert set(json.loads(raw)["study_settings"]) == set(export.registered_manifest_settings()) == {
-        "steering_theme", "text_examples"}
+    assert set(json.loads(raw)["study_settings"]) == set(export.registered_manifest_settings()) == set(DEFAULT_SETTINGS)
     # settings that cannot be read count as absent
-    assert export.manifest_settings("not json") == export.manifest_settings(None) == export.manifest_settings("[1]") == {
-        "steering_theme": "light", "text_examples": True}
+    assert export.manifest_settings("not json") == export.manifest_settings(None) == export.manifest_settings("[1]") == DEFAULT_SETTINGS
 
 
 def test_events_are_complete_and_ordered_per_participant(app):

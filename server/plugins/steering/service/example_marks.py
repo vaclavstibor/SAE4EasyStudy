@@ -44,3 +44,36 @@ def commit(iteration: int, marks: list) -> List[list]:
 
 def clear() -> None:
     session.pop(SESSION_KEY, None)
+
+
+def history() -> List[dict]:
+    """The marks of the block's committed requests, oldest first: ``[{"round", "movie_id", "direction"}]`` (``round`` =
+    the list the mark was made on = the iteration the request was made in). Read-only: the collapsed history of the page."""
+    out = []
+    for r in _stored()["rounds"]:
+        for m in r.get("marks") or []:
+            try:
+                direction = int(m.get("direction"))
+                movie_id = int(m.get("movie_id"))
+            except (TypeError, ValueError):
+                continue
+            if direction:
+                out.append({"round": int(r.get("iteration", 0)), "movie_id": movie_id, "direction": direction})
+    return out
+
+
+def remove(iteration: int, movie_id: int) -> bool:
+    """Take one mark out of the committed request made in ``iteration`` (the history's Remove). The request stays (its
+    other marks keep acting); it is stored again with ``commit`` (the existing operation that replaces a request's
+    marks), and the step is computed from what remains, as for every request, so nothing but the set of marks in force
+    changes. Returns False when there was no such mark."""
+    for r in _stored()["rounds"]:
+        if int(r.get("iteration", -1)) != int(iteration):
+            continue
+        marks = list(r.get("marks") or [])
+        kept = [m for m in marks if int(m.get("movie_id", -1)) != int(movie_id)]
+        if len(kept) == len(marks):
+            return False
+        commit(int(iteration), kept)
+        return True
+    return False

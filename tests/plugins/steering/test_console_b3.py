@@ -18,22 +18,31 @@ QA = ROOT / "qa"
 
 # ---- the finished part and the final list, in every variant of the page ------------------------------------------------
 
-def test_every_variant_of_the_finished_part_has_its_words_in_the_page():
-    """The one block that spans zone B and zone C (#steering-lock-message) holds the three endings of a part; the words are the
-    app's own (not a mock-up's) and the Continue link keeps its class."""
-    page = _markup(_render("sliders", ["sliders", "reset"], block_goal="G"))
-    for text in ("Approach complete", "All Approaches Complete!", "Study Complete!"):
-        assert text in page or text in SRC, text
-    assert 'id="steering-lock-message"' in page and 'id="phase-complete-content"' in page and 'id="study-complete-content"' in page
-    assert "lock-msg-btn" in page
+def test_the_way_on_from_the_final_list_is_the_one_main_button_with_the_variants_words():
+    """The finished part has no panel of its own any more: the foot's one main button says where it goes. It confirms the
+    selection of the final list and then goes on; after a reload of a confirmed list it is the link (class lock-msg-btn)."""
+    for questionnaire, next_name, phase, total, word in (
+            (True, "", 0, 2, "Continue to the questionnaire"), (False, "Approach B", 0, 2, "Continue to Approach B"),
+            (False, "", 0, 2, "Continue to the next approach"), (False, "", 1, 2, "Continue to the questionnaire")):
+        page = _markup(_render("sliders", ["sliders", "reset"], iteration=4, iteration_locked_final=True, current_phase=phase,
+                               total_phases=total, has_phase_questionnaire_for_current_phase=questionnaire, next_phase_name=next_name))
+        assert 'id="approve-preferences-btn"' in page and ">%s</button>" % word in page, word
+        assert 'id="final-continue"' in page and "lock-msg-btn" in page and ">%s</a>" % word in page, word
+    for gone in ("steering-lock-message", "phase-complete-content", "study-complete-content", "Approach complete", "Study Complete!"):
+        assert gone not in SRC, gone
 
 
-def test_the_finish_question_and_the_final_note_keep_the_apps_words():
-    page = _markup(_render("sliders", ["sliders", "reset"], iteration=2, iteration_preferences_approved=True))
-    assert 'id="finish-confirm"' in page and 'id="finish-yes-btn"' in page and 'id="finish-no-btn"' in page
-    assert "Finish with this list" in page
+def test_the_finish_question_is_in_the_page_only_when_the_study_allows_it():
+    """allow_finish_early (default off): no button, no question; on: the button and the question with its two answers."""
+    off = _markup(_render("sliders", ["sliders", "reset"], iteration=2, preferences_approved=True))
+    for gone in ('id="finish-early-btn"', 'id="finish-confirm"', 'id="finish-yes-btn"', "Finish with this list"):
+        assert gone not in off, gone
+    on = _markup(_render("sliders", ["sliders", "reset"], iteration=2, preferences_approved=True, allow_finish_early=True))
+    assert 'id="finish-confirm"' in on and 'id="finish-yes-btn"' in on and 'id="finish-no-btn"' in on and "Finish with this list" in on
+    # with the key off the script never calls refreshFinishOffer
+    assert "if (FINISH_EARLY_ALLOWED) refreshFinishOffer();" in SRC
     final = _markup(_render("sliders", ["sliders", "reset"], iteration=4, iteration_locked_final=True))
-    assert 'id="final-note"' in final
+    assert 'id="final-note"' not in final and ' hidden>' in final.split('id="steering-panel"', 1)[1].split(">", 1)[0] + ">"
 
 
 # ---- a server message from every branch of actions.py ------------------------------------------------------------------
@@ -46,6 +55,10 @@ MESSAGE_BRANCHES = {
     "parse_text_steering": ("own", "Could not parse text preferences."),
     "remove_text_clause": ("own", "Could not remove the request. Please try again."),
     "example_mark": ("server", "if (data.message) showToast(data.message);"),
+    # the history's Remove (C): the server's message (the bars could not be computed, or the removal is refused) is shown as a toast
+    "remove_example_mark": ("server", "showToast(data.message || 'Could not remove the mark. Please try again.');"),
+    # a click made on another list (a stale tab) is refused; the page tells the participant to reload
+    "log_movie_feedback": ("server", "showToast('This page shows an older list. Please reload the page.')"),
     "finish_block_early": ("server", "showToast(data.message || 'Could not finish this part. Please try again.');"),
     # not shown, on purpose: the suggestions are off in the study; a failure leaves the box empty (console.error only)
     "steering_suggestions": ("none", "console.error('suggestions failed', error);"),

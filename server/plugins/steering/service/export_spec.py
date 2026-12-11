@@ -3,15 +3,39 @@ the manifest records."""
 
 from server.platform.eventlog.export import register_export_table, register_manifest_section, register_manifest_setting
 
-# How the steering page was shown (author 2026-12-05): the anonymised export has to say it on its own, because the
-# study's settings do not travel with it. Normalised exactly as the page reads them (session_controller.py).
+# How the study page was shown (author 2026-12-05, reworked 2026-12-11): the anonymised export has to say it on its own,
+# because the study's settings do not travel with it. Normalised exactly as the page reads them (study_config.py): an
+# absent or unknown value is the default. The look (steering_theme) and the example requests of T (text_examples) are no
+# longer settings of the page.
+from ..study_config import FINAL_COMPARISON_FORMATS, grid_rows_of, selection_scope_of  # noqa: E402
+from .goals import scope_of as _goal_scope_of  # noqa: E402
+
 register_manifest_setting(
-    "steering_theme", lambda value: "dark" if value == "dark" else "light",
-    "The look of the steering page: `light` or `dark` (a study setting; participants cannot switch it).",
+    "selection_scope", lambda value: selection_scope_of({"selection_scope": value}),
+    "`every_list`: every list, the starting list too, opens with a monitoring selection (weight 0); `legacy`: no selection "
+    "on the starting list.",
 )
 register_manifest_setting(
-    "text_examples", lambda value: value is not False,
-    "Whether the text condition showed its three example requests under the box.",
+    "allow_finish_early", lambda value: bool(value),
+    "Whether the participant could end a block with 'Finish with this list' (default false).",
+)
+register_manifest_setting(
+    "goal_scope", lambda value: _goal_scope_of({"goal_scope": value}),
+    "`study`: one goal for the whole study; `block`: one goal before each block.",
+)
+register_manifest_setting(
+    "final_comparison_format",
+    lambda value: (str(value).strip().lower() if str(value or "").strip().lower() in FINAL_COMPARISON_FORMATS
+                   else FINAL_COMPARISON_FORMATS[0]),
+    "`best_worst`: the final comparison asks best and worst per criterion; `ranking`: the ranking grid.",
+)
+register_manifest_setting(
+    "grid_rows", lambda value: grid_rows_of({"grid_rows": value}),
+    "Rows of the recommendation list on a desktop screen (columns = list size / rows).",
+)
+register_manifest_setting(
+    "click_history_editable", lambda value: True if value is None else bool(value),
+    "Whether earlier marks of the click condition could be taken out in Previous adjustments (default true).",
 )
 
 

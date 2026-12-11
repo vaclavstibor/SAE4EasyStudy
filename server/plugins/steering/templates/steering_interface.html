@@ -8,290 +8,150 @@
     {% if eventlog_snippet is defined %}{{ eventlog_snippet("steering") }}{% endif %}
 <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
 </head>
-<body class="steer-page" data-skin="{{ steering_theme|default('light') }}">
-    {# the layout solver runs before the first paint (the page has no scroll: every size comes from the window) #}
-    <script>
-        // The console's geometry: a pure function of the window (and of the strip's line count), ported from the approved
-        // mock-up's solver. Returns the sizes the stylesheet reads as --sk-* variables. Display only.
-        function steerLayout(W, H, opts) {
-            const stripLines = Math.max(1, Math.min(4, (opts && opts.stripLines | 0) || 1));   // lines of the strip above the list
-            const big = W >= 1700, mid = W >= 1440;
-            const side = big ? 24 : 16, gap = big ? 10 : mid ? 8 : 6;
-            const bar = H >= 800 ? 48 : H >= 690 ? 42 : H >= 600 ? 36 : 32;
-            const tall = H >= 800;
-            const lg = tall ? 10 : 2;
-            const st = (tall ? 24 : 22) + 18 * (stripLines - 1);
-            const padT = tall ? 12 : 6, foot = tall ? 30 : 28, fg = tall ? 6 : 4, extra = foot + fg;
-            // the console is never lower than what condition S needs for its three rows of tiles (16 concepts in a 6x3 grid):
-            // 186 px with the small type, 220 px with the large type of wide windows (from 1700 px). A wide window that is
-            // very low (under about 636 px) keeps 186: there the posters would get narrower than their More / Less buttons.
-            let conMin = H < 600 ? 150 : H >= 800 ? 214 : H >= 690 ? 186 : (W > 1330 ? 186 : 172);
-            if (big && H >= 600 && Math.floor((H - bar - 220 - 2 * padT - gap - st - lg) / 2 - extra) / 1.4 >= 96) conMin = 220;
-            const conMax = H >= 800 ? 226 : H >= 690 ? 230 : 190;
-            const colW = (W - 2 * side - 9 * gap) / 10, phMax = Math.floor(colW * 1.5);
-            // the poster takes the full column at 5:7; the console gets what is left, between its minimum and its cap
-            const ideal = Math.round(colW * 1.4), need = 2 * (ideal + extra) + gap + 2 * padT + st + lg;
-            const con = Math.max(conMin, Math.min(conMax, H - bar - need));
-            let ph = Math.floor((H - bar - con - 2 * padT - gap - st - lg) / 2 - extra);
-            if (ph > phMax) ph = phMax;
-            if (ph < 60) ph = 60;
-            const pw = Math.max(40, Math.floor(Math.min(colW, ph / 1.4)));
-            const L = H - bar - con, slack = Math.max(0, L - (2 * (ph + extra) + gap + 2 * padT + st + lg));
-            const rg = gap + Math.min(tall ? 28 : 16, Math.round(slack * 0.4));
-            const lpad = Math.max(padT, Math.round((L - (2 * (ph + extra) + rg + st + lg)) / 2));
-            return { side, gap, bar, rg, lgap: lg, ph, pw, con: Math.round(con), lpad, foot, fg, st, lg, tall,
-                     scols: W <= 1330 ? 4 : 6, srows: W <= 1330 ? 4 : 3 };
-        }
-        // Writes the solver's sizes on <body>. Runs at the first paint, on resize (coalesced), when the fonts are ready
-        // and when the strip changes between one and two lines; never at the end of a render.
-        function applyLayout() {
-            const body = document.body;
-            if (!body) return;
-            const W = window.innerWidth, H = window.innerHeight;
-            const r = steerLayout(W, H, { stripLines: window.skStripLines || 1 });
-            const set = (name, value) => body.style.setProperty('--sk-' + name, value + 'px');
-            ['side', 'gap', 'bar', 'rg', 'lgap', 'ph', 'pw', 'con', 'lpad', 'foot', 'fg', 'st'].forEach(k => set(k, r[k]));
-            set('H', H);
-            body.classList.toggle('sk-tall', r.tall);
-        }
-        applyLayout();
-    </script>
-    <a class="sk-skip-link" id="skip-to-steering" href="#steering-panel">Skip to the steering control</a>
+{# ---- the page's state, decided once on the server (the script keeps it up to date) ----
+   The frame is the same in S, T and C: top bar, one instruction, the list, the control, the previous adjustments, the foot.
+   Only the control in #steering-panel differs. data-step on #steer-app is the one switch the stylesheet reads:
+   select (monitoring selection on the list, the control dimmed and inert), steer (the control is live), final (the last list). #}
+{# server values with a fallback, so that the page works with or without the study keys (the page never reads a config itself) #}
+{% set selection_legacy = (selection_scope|default('every_list')) == 'legacy' %}
+{% set grid_cols = grid_columns|default((num_recommendations|default(20)) // (grid_rows|default(2)), true) %}
+{% set restored_selection = selection_state.ids if (selection_state is defined and selection_state) else [] %}
+{% set show_finish_early = allow_finish_early|default(false) %}
+{% set study_name = study_title|default(title, true) %}
+{# the one goal of the study (a muted line, only when a goal is asked for) #}
+{% set goal_text = study_goal if (study_goal is defined) else block_goal %}
+{% set show_goal = goal_text and (require_goal is not defined or require_goal) %}
+{# a block the participant finished early shows its last list as the final list (the same page as after the last round) #}
+{% set final_list = iteration > max_iterations or (finished_early is defined and finished_early) or iteration_locked_final %}
+{% set starting_list = iteration == 1 and not final_list %}
+{% set study_done = iteration_locked_final and preferences_approved %}
+{% set kind = 'C' if steering_mode == 'examples' else ('T' if steering_mode == 'text' else ('N' if steering_mode == 'none' else 'S')) %}
+{# the server decides the step (step_state); without it the page works it out from the same state #}
+{% if step_state is defined and step_state %}{% set step = step_state %}
+{% elif final_list %}{% set step = 'final' %}
+{% elif selection_legacy and starting_list %}{% set step = 'steer' %}
+{% elif preferences_approved %}{% set step = 'steer' %}
+{% else %}{% set step = 'select' %}{% endif %}
+{# one sentence per step (the script reads this table, the server writes the first one) #}
+{% set instructions = {
+    'select': 'Select the movies you would like to watch.',
+    'steer_S': 'Move a slider to say what you want more or less of, then update.',
+    'steer_T': 'Describe what you want more or less of, then update.',
+    'steer_C': 'Press + on movies you want more like and - on movies you want fewer like, then update.',
+    'steer_N': 'Press the button to get your next list.',
+    'final': 'This is your final list. Select the movies you would like to watch, then continue.',
+    'final_done': 'This is your final list. Look through it, then continue.'} %}
+{% set instruction_key = ('final_done' if study_done else 'final') if step == 'final' else ('select' if step == 'select' else 'steer_' ~ kind) %}
+{% set part_label = ('Part %d of %d' % ((current_phase|default(0)) + 1, total_phases)) if (is_sequential and (total_phases|default(1)) > 1) else '' %}
+{% set round_label = 'Final list' if final_list else ('Round %d of %d' % (iteration, max_iterations)) %}
+{% set round_fill = 100 if final_list else ((iteration * 100) // (max_iterations + 1)) %}
+{% set final_label = 'Continue to the questionnaire' if (has_phase_questionnaire_for_current_phase or not is_sequential or (current_phase|default(0)) + 1 >= (total_phases|default(1))) else ('Continue to ' ~ next_phase_name if next_phase_name else 'Continue to the next approach') %}
+<body class="steer-page">
+    <a class="skip-link" id="skip-to-steering" href="#steering-panel">Skip to the next action</a>
     <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
-    {# a block the participant finished early shows its last list as the final list (the same page as after the last round) #}
-    {% set final_list = iteration > max_iterations or (finished_early is defined and finished_early) %}
-    {# round 1: the starting list comes from the picked movies only, before any steering, so there is no selection step:
-       the panel is open from the start and the posters are not selectable (the author, 2026-12-01) #}
-    {% set starting_list = iteration == 1 and not final_list %}
-    {# the slim top bar (study.css section 11): the approach and its part, the goal, the round and its four marks
-       (three rounds, then the final list). Display only. #}
-    <div class="sk-app" id="steer-app">
-    <header class="page-header steer-bar">
-        <div class="who">
-            <h1>{{ title }}</h1>
-            {% if is_sequential and (total_phases|default(1)) > 1 %}
-            <span class="part-label" id="part-label">Part {{ (current_phase|default(0)) + 1 }} of {{ total_phases }}</span>
-            {% endif %}
+    <div id="steer-app" data-step="{{ step }}" data-kind="{{ kind }}" data-done="{{ 'true' if study_done else 'false' }}" data-selection="{{ 'legacy' if selection_legacy else 'every_list' }}"{% if ui_version is defined %} data-ui-version="{{ ui_version }}"{% endif %}>
+
+    {# 1 the top bar: the study, where the participant is. A thin bar under it fills with the round. #}
+    <header class="steer-head" id="steer-head">
+        <div class="pbar">
+            <b id="study-title">{{ study_name }}</b>
+            <span id="round-label">{% if part_label %}{{ part_label }} · {% endif %}{{ round_label }}</span>
         </div>
-        {% if block_goal %}
-        <p class="goal-reminder" id="goal-reminder">Your goal: <em>{{ block_goal }}</em></p>
-        {% endif %}
-        <div class="rounds">
-            <span class="rounds-tag" id="round-tag">{% if starting_list %}Starting list{% endif %}</span>
-            <span class="iteration-badge" id="iteration-badge">{% if final_list %}Final list{% else %}Round <span id="current-iteration">{{ iteration }}</span> of {{ max_iterations }}{% endif %}</span>
-            <span class="round-marks" id="round-marks" aria-hidden="true">{% for k in range(max_iterations + 1) %}<i{% if final_list or k < iteration %} class="on{% if (final_list and k == max_iterations) or (not final_list and k == iteration - 1) %} cur{% endif %}"{% endif %}></i>{% endfor %}</span>
-            <span id="round-then"{% if final_list %} style="display:none"{% endif %}>then the final list</span>
-        </div>
+        <div class="pbar-track" id="round-progress" role="progressbar" aria-label="Progress through the rounds" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round_fill }}"><i style="width: {{ round_fill }}%"></i></div>
     </header>
 
-    {# one frame in S, T and C: the list left (its step 1 heading stays in view), one panel right that stays in view #}
-    <main class="steer-frame steering-layout{% if not enable_comparison %} is-split{% endif %}">
-        <section class="recommendations-section{% if starting_list %} is-starting{% endif %}" id="recommendations-section">
-            {# the strip above the list (D5 of the console plan): which list this is, and what it follows (round 1: that it is
-               the starting list; later the moved controls, or that nothing was changed). The criterion and the steps are in
-               the console's first zone; the heading below stays for screen readers. #}
-            <div class="list-head approval-card{% if preferences_approved %} approved{% endif %}{% if not preferences_approved and not final_list %} has-sub{% endif %}{% if starting_list %} is-starting{% endif %}" id="approval-card">
-                <div class="list-head-text">
-                    <span class="sk-strip-name" id="sk-strip-name">{% if final_list %}Final list{% elif starting_list %}Starting list{% else %}Round {{ iteration }} list{% endif %}</span>
-                    <h2 class="approval-title sr-only" id="approval-title">{% if final_list %}<span class="step">Final list:</span>select movies you would consider watching in the near future{% elif starting_list %}<span class="step">Starting list:</span>this is where you begin{% else %}<span class="step">Step 1</span>Select movies you would consider watching in the near future{% endif %}</h2>
-                    <div class="approval-copy" id="approval-copy"{% if (preferences_approved and not starting_list) or final_list %} style="display:none"{% endif %}>{% if starting_list %}<span class="sk-copy-1">These movies are based only on the movies you picked.</span> <span class="sk-copy-2">Steer them with the controls below, then click Get Recommendations.</span>{% else %}Click a poster to select it, click it again to undo. Then confirm with the button on the right.{% endif %}</div>
-                    {# what the list on screen follows (display only, filled from the page's own state after each new list) #}
-                    <div class="list-basis" id="list-basis" style="display:none">
-                        <div class="list-basis-body" id="list-basis-body"></div>
-                    </div>
-                    {% if not enable_comparison %}
-                    <div class="no-change-note" id="no-change-note" role="status" aria-live="polite" style="display:none"></div>
-                    {% endif %}
-                    <span class="sk-strip-hint" aria-hidden="true">Hover a poster for its plot.</span>
-                </div>
-            </div>
-            <div class="recommendations-row {% if not enable_comparison %}single-model{% endif %}">
-                {% if enable_comparison %}
-                {# Side-by-side compares two sides of the same study, not two
-                   named approaches. The participant sees neutral "side A" /
-                   "side B" labels; the approach identity is a researcher-
-                   facing concern and is captured by the audit pipeline
-                   (SaeApproachRun.approach_name). See design-decisions §22. #}
+    <main class="steer-main">
+        {% if show_goal %}
+        {# 2 the goal (one for the whole study), muted, one line #}
+        <p class="steer-goal" id="goal-reminder">Your goal: <em>{{ goal_text }}</em></p>
+        {% endif %}
+        {# 3 the one instruction of the step #}
+        <h2 class="steer-instruction" id="instruction" aria-live="polite" aria-atomic="true">{{ instructions[instruction_key] }}</h2>
+
+        {# 4 the list: exactly two complete rows on a desktop, the columns come from the server (--cols = count / rows) #}
+        <section class="panel recs-panel" id="recommendations-section" aria-label="Recommended movies" style="--cols: {{ grid_cols }}">
+            {% if enable_comparison %}
+            {# Side-by-side compares two sides of the same study, not two named approaches (design-decisions section 22). #}
+            <div class="recommendations-row">
                 <div class="model-recommendations" id="model-a-container">
                     <div class="model-header model-a">Recommendations side A</div>
-                    <div class="recommendations-scroll" id="recs-model-a">
-                        <div class="empty-recs"><p>Adjust the features and click <strong>"Get Recommendations"</strong></p></div>
-                    </div>
+                    <div class="recommendations-scroll" id="recs-model-a"><div class="empty-recs"><p>No recommendations yet.</p></div></div>
                 </div>
                 <div class="model-recommendations" id="model-b-container">
                     <div class="model-header model-b">Recommendations side B</div>
-                    <div class="recommendations-scroll" id="recs-model-b">
-                        <div class="empty-recs"><p>Adjust the features and click <strong>"Get Recommendations"</strong></p></div>
-                    </div>
-                </div>
-                {% else %}
-                <div class="model-recommendations">
-                    <div class="recommendations-scroll" id="recs-single">
-                        <div class="empty-recs"><p>Adjust the features and click <strong>"Get Recommendations"</strong></p></div>
-                    </div>
-                </div>
-                {% endif %}
-            </div>
-            {% if show_steering_history is not defined or show_steering_history %}
-            <!-- Activity History (collapsed) -->
-            <div class="activity-history-panel" id="activity-history-panel">
-                <div class="activity-header" onclick="toggleActivityHistory()">
-                    <span class="activity-toggle-icon" id="activity-toggle-icon">▶</span>
-                    <span class="activity-label">Your Steering History</span>
-                    <span class="activity-count badge bg-secondary" id="activity-count">0</span>
-                </div>
-                <div class="activity-body" id="activity-body" style="display:none;">
-                    <div class="activity-items" id="activity-items">
-                        <!-- Populated dynamically -->
-                    </div>
+                    <div class="recommendations-scroll" id="recs-model-b"><div class="empty-recs"><p>No recommendations yet.</p></div></div>
                 </div>
             </div>
+            {% else %}
+            <div class="recommendations-scroll" id="recs-single"><div class="empty-recs"><p>No recommendations yet.</p></div></div>
             {% endif %}
         </section>
 
-        {% set sk_complete = iteration_locked_final and preferences_approved %}
-        {# the console: three zones under the list. A the steps of the round (display only), B the control (the only part
-           that differs between the three approaches), C the buttons. The classes after control-column mirror the page's
-           state for the stylesheet (script: mirrorConsole). #}
-        <aside class="control-column console{% if final_list %} is-final{% endif %}{% if starting_list %} sk-starting{% elif sk_complete %} sk-complete{% elif not preferences_approved %} sk-selecting{% else %} sk-approved{% endif %}" aria-label="Your steps in this round">
-        <section class="sk-zone sk-zone-a" id="zone-coach">
-            <ol class="sk-coach-steps" id="coach-steps" aria-label="Steps of this round"></ol>
-            <div class="sr-only" id="sk-coach-live" role="status" aria-live="polite"></div>
-        </section>
-        <!-- Step 2: the same panel in every condition; only the control in its body differs -->
-        <div class="control steering-panel {% if (not preferences_approved and not starting_list) or iteration_locked_final %}locked{% endif %}" id="steering-panel" tabindex="-1">
-            <div class="steering-lock-overlay"></div>
-            {# shown only while the panel waits for the selection to be confirmed (script: panel class awaiting-selection) #}
-            <div class="lock-hint" id="lock-hint" role="status"><span class="sk-lock-ic" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span><span class="sk-lock-txt">Confirm your selection to steer the next list</span><span class="sk-lock-go">Press “I'm done” on the right <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
-            <div class="control-head steering-header">
-                <h3><span class="step" id="step2-label"{% if starting_list %} hidden{% endif %}>Step 2</span>Steer your recommendations</h3>
-            {% if steering_mode == 'none' %}
-            <p class="steering-instructions">
-                This approach uses movie selection only. After you approve your current selections, click Get Recommendations to continue.
-            </p>
-            {% elif steering_mode == 'examples' %}
-            {# S, T and C: two plain sentences of about the same length; the footer says when a change acts #}
-            <p class="steering-instructions" id="steering-instructions-examples">
-                Mark movies with “More like this” or “Less like this”. The bars show what your marks change.
-            </p>
-            {% elif steering_mode == 'text' and text_bridge_mode %}
-            <p class="steering-instructions" id="steering-instructions-text">
-                Write what you want more or less of, then apply it. The bars show what your text changes.
-            </p>
-            {% elif steering_mode == 'text' %}
-            <p class="steering-instructions" id="steering-instructions-text">
-                Describe in the box below what you want more or less of in your next recommendations, then apply it.
-                The sliders show the values your text set. You cannot move them yourself: to change a value, rephrase
-                your request and apply it again. Then click Get Recommendations.
-            </p>
-            {% else %}
-            <p class="steering-instructions" id="steering-instructions-sliders">
-                Move a concept to the right for more of it, to the left for less. Double-click it to reset.
-            </p>
-            {% endif %}
-            </div>
-            {# one control in the middle zone (the three-way study): it fills the zone. Several at once (not used by the study) stack and the zone scrolls. #}
-            {% set sk_has_text = ('text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both') %}
-            {% set sk_has_sliders = (steering_mode not in ('none', 'examples') and not (steering_mode == 'text' and text_bridge_mode)) %}
-            {% set sk_blocks = (1 if sk_has_text else 0) + (1 if sk_has_sliders else 0) + (1 if steering_mode == 'examples' else 0) %}
-            <div class="steering-lock-target{% if sk_blocks == 1 %} sk-solo{% endif %}" id="steering-lock-target">
-            {# locked (round 2 on, selection not confirmed): what already acts, read-only and display only (script: renderInForce); nothing in it is a control #}
-            <div class="sk-in-force" id="in-force" aria-label="What already acts on this list"></div>
-            <!-- Text Steering -->
-            {% if 'text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both' %}
+        {# 5 the control: the only part that differs between S, T and C. Dimmed and inert while the selection is open.
+           S: the concepts as slim rows in two columns (name, a thin track, five ticks under it; the scale is printed once per column).
+           T: one box, its label and Apply. C: one line of counts (the marks are on the cards). #}
+        {% set sk_has_text = ('text' in enabled_modalities or steering_mode == 'text' or steering_mode == 'both') %}
+        {% set sk_has_sliders = (steering_mode not in ('none', 'examples') and not (steering_mode == 'text' and text_bridge_mode)) %}
+        <section class="panel control steering-panel" id="steering-panel" tabindex="-1" aria-label="Steering control"{% if step != 'steer' %} inert{% endif %}{% if step == 'final' %} hidden{% endif %}>
+            <div class="steering-lock-target" id="steering-lock-target">
+            <!-- Text steering: one box, its label and Apply. The requests that act are chips in Previous adjustments. -->
+            {% if sk_has_text %}
+            {% set accumulate = text_requests_state is defined and text_requests_state %}
             <div class="text-steering">
-                <div class="sk-tleft">
-                {% set accumulate = text_requests_state is defined and text_requests_state %}
-                {% if accumulate %}
-                {# text bridge: the requests of this part add up; each clause is a chip (more / less), x2 when asked twice #}
-                <div class="text-requests" id="text-requests" aria-live="polite"
-                     {% if not text_requests_state.acting %}style="display:none"{% endif %}>
-                    <div class="sk-reqh"><span class="text-requests-label" title="A new request adds to these. Applying again before you get recommendations replaces it.">Your requests in this part</span><span class="sk-info" aria-hidden="true" title="A new request adds to these. Applying again before you get recommendations replaces it."><svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v4M8 4.6v.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><span class="sk-req-legend" id="sk-req-legend" title="Requests drawn with a dashed edge are sent to the recommender with the next Get Recommendations.">{% if text_requests_state.acting | selectattr('new') | list %}dashed: waits for Get Recommendations{% endif %}</span></div>
-                    <div class="sk-reqs" id="sk-reqs"><span id="text-requests-list">{% for e in text_requests_state.acting %}<span class="text-request-chip{% if e.new %} is-new{% endif %}" data-sign="{{ 1 if e.sign > 0 else -1 }}">{{ 'more' if e.sign > 0 else 'less' }}: {{ e.query or e.phrase }}{% if e.count > 1 %} <b class="text-request-count">x{{ e.count }}</b>{% endif %}<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-key="{{ e.key }}">&times;</button></span>{% endfor %}</span></div>
-                    <span class="text-requests-note">A new request adds to these. Applying again before you get recommendations replaces it.</span>
+                <div class="ctl-head"><label class="ctl-label" for="text-input">Your request</label><span id="text-input-counter" class="ctl-count"></span></div>
+                <div class="ctl-input">
+                    <textarea id="text-input" rows="2"
+                              maxlength="{{ text_steering_max_chars|default(200) }}"
+                              placeholder="Type what you want more or less of">{% if accumulate %}{{ text_requests_state.draft_text }}{% endif %}</textarea>
+                    <button type="button" class="btn" id="parse-text-btn">Apply</button>
                 </div>
-                {% else %}
-                <div class="text-requests" id="text-requests" aria-live="polite"
-                     {% if not previous_text_query %}style="display:none"{% endif %}>
-                    <div class="sk-reqh"><span class="text-requests-label">Your request in force:</span></div>
-                    <div class="sk-reqs" id="sk-reqs"><span id="text-requests-list">{% if previous_text_query %}<span class="text-request-chip">“{{ previous_text_query }}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>{% endif %}</span></div>
-                    <span class="text-requests-note">A new request replaces it.</span>
-                </div>
-                {% endif %}
-                <div class="sk-tlab"><label class="text-steering-label" for="text-input">Describe what you want</label><span id="text-input-counter" class="text-muted">0 / {{ text_steering_max_chars|default(200) }}</span></div>
-                <textarea id="text-input" rows="2"
-                          maxlength="{{ text_steering_max_chars|default(200) }}"
-                          placeholder="Type what you want more or less of">{% if accumulate %}{{ text_requests_state.draft_text }}{% endif %}</textarea>
-                <div class="sk-thr">
-                <div class="sk-thr-msg">
                 <div class="text-reading" id="text-reading" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>Reading your request…</div>
-                <div id="text-steering-no-match" class="alert alert-warning" style="display:none"></div>
-                <div class="text-steering-hint">
-                    Not sure what to write? Start from your goal, or say what you want more or less of.
-                    {# study option text_examples (default on; the three-way study turns the examples off: author 2026-11-28, Q2) #}
-                    <span class="text-steering-example" id="text-steering-example">{% if text_examples is not defined or text_examples %}Examples: “epic historical war movies” · “make it scarier” · “less violence, more romance”. {% endif %}Press Enter to apply.</span>
-                </div>
-                </div>
-                <button class="btn" id="parse-text-btn">Apply Text Preferences</button>
-                </div>
+                <div id="text-steering-no-match" class="alert alert-warning" role="status" style="display:none"></div>
                 {% if text_suggestions_enabled %}
                 <div class="text-suggestions" id="text-suggestions" aria-live="polite"></div>
                 {% endif %}
-                </div>
-                <div class="sk-bars-col">
-                    <div class="sk-lab sk-bars-head">What your text changes</div>
-                    <div id="detected-tags-container" class="detected-tags"></div>
-                    <div class="sk-ghost" aria-hidden="true"><div class="sk-gr"><i class="sk-gl" style="width:70%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:52%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:62%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:44%"></i><i class="sk-gt"></i></div><div class="sk-gcap">Apply a request and the concepts it moves appear here as bars.</div></div>
-                </div>
+                <div id="detected-tags-container" class="detected-tags"></div>
             </div>
             {% endif %}
 
-            <!-- Condition C: the marks on the movie cards are the control; the bars show what they change (read-only) -->
+            <!-- Clicks: the marks on the movie cards are the control; here one line of counts and what the marks change (read-only bars) -->
             {% if steering_mode == 'examples' %}
             <div class="example-steering" id="example-steering">
-                <div class="sk-cl">
-                    <div class="sk-chd"><span class="sk-lab">Your marks in this round</span><span class="sk-howto" aria-hidden="true"><span class="sk-mini more"><i class="sk-plus"></i>More</span><span class="sk-mini less"><i class="sk-minus"></i>Less</span><span class="sk-under">under each poster</span></span></div>
-                    <div class="sk-stats" id="example-stats" aria-hidden="true"><div class="sk-stat more zero"><i class="sk-tri up"></i><span class="sk-n">0</span><span class="sk-k">more like this</span></div><div class="sk-stat less zero"><i class="sk-tri down"></i><span class="sk-n">0</span><span class="sk-k">less like this</span></div></div>
-                    <div class="sk-cnote"><span class="text-steering-hint" id="example-marks-count">No marks in this round yet.</span><span class="sk-q"> Press a mark again to remove it.</span></div>
-                </div>
-                <div class="sk-bars-col">
-                    <div class="text-steering-label sk-lab sk-bars-head">What your marks change</div>
-                    <div id="example-bars" class="detected-tags" aria-live="polite"></div>
-                    <div class="sk-ghost" aria-hidden="true"><div class="sk-gr"><i class="sk-gl" style="width:70%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:52%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:62%"></i><i class="sk-gt"></i></div><div class="sk-gr"><i class="sk-gl" style="width:44%"></i><i class="sk-gt"></i></div><div class="sk-gcap">Mark a movie and the concepts it moves appear here as bars.</div></div>
-                </div>
+                <p class="ctl-line" id="example-marks-count" role="status">More: 0, Less: 0</p>
+                <div id="example-bars" class="detected-tags" aria-live="polite"></div>
             </div>
             {% endif %}
 
-            <!-- Feature Sliders -->
-            {% if steering_mode not in ('none', 'examples') and not (steering_mode == 'text' and text_bridge_mode) %}
+            <!-- Sliders: the concepts as slim rows in two columns; the scale is printed once per column -->
+            {% if sk_has_sliders %}
             {% set read_only_sliders = (steering_mode == 'text') %}
+            {% set slider_rows = ((features|length) + 1) // 2 %}
             <div class="sliders-section" id="sliders-section">
                 {% if read_only_sliders %}
                 <div class="slider-readonly-note" id="slider-readonly-note">Set by your text; rephrase to change.</div>
                 {% endif %}
-                <!-- Feature Search (not in text-only mode: nothing to add by hand); its results come first -->
+                <!-- search (not in text-only mode: nothing to add by hand); its results replace the columns -->
                 {% if not read_only_sliders %}
                 <div class="feature-search-container">
                     <div class="feature-search-row">
-                        <input type="text" id="feature-search-input" class="form-control"
+                        <input type="text" id="feature-search-input" class="form-control" aria-label="Search concepts"
                                placeholder="Search concepts, e.g. war"
                                onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('feature-search-btn').click();}">
                         <button type="button" id="feature-search-btn" class="btn small">Search</button>
-                    </div>
-                    {# left of the head row: the status of the search, the way back to the 16 concepts, and the hint (display only) #}
-                    <div class="sk-shead-l">
-                        <div class="feature-search-status" id="feature-search-status" aria-live="polite"></div>
+                        <span class="feature-search-status" id="feature-search-status" aria-live="polite"></span>
                         <button type="button" id="feature-search-back" hidden>Back to the 16 concepts</button>
-                        <span class="sk-shint" id="sk-shint"></span>
                     </div>
-                    <div id="feature-search-results" class="sliders-grid"></div>
                 </div>
                 {% endif %}
-                <div class="sliders-grid" id="sliders-container">
+                <div class="slider-scale" aria-hidden="true">
+                    <div class="slider-scale-col"><span>Much less</span><span>No change</span><span>Much more</span></div>
+                    <div class="slider-scale-col"><span>Much less</span><span>No change</span><span>Much more</span></div>
+                </div>
+                <div id="feature-search-results" class="sliders-grid"></div>
+                <div class="sliders-grid" id="sliders-container" style="--srows: {{ slider_rows }}">
                     {% for feature in features %}
                     <div class="slider-card{% if read_only_sliders %} slider-readonly{% endif %}" id="slider-card-{{ feature.id }}" title="{{ feature.description }}">
-                        <div class="slider-label" title="{{ feature.description }}">{{ feature.label }}</div>
-                        <div class="slider-description-snippet">{{ feature.description }}</div>
+                        <div class="slider-label">{{ feature.label }}</div>
                         {% if steering_mode == 'toggles' %}
                         <div class="toggle-control-stack">
                             <button type="button" class="btn small toggle-control"
@@ -308,108 +168,39 @@
                             </button>
                         </div>
                         {% else %}
-                        <input
-                            type="range"
-                            class="slider-control"
-                            id="slider-{{ feature.id }}"
-                            data-feature-id="{{ feature.id }}"
-                            aria-label="{{ feature.label }}"
-                            min="0"
-                            max="400"
-                            step="10"
-                            value="200"
-                            {% if read_only_sliders %}disabled aria-readonly="true"{% endif %}
-                        >
+                        <div class="slider-track">
+                            <input
+                                type="range"
+                                class="slider-control"
+                                id="slider-{{ feature.id }}"
+                                data-feature-id="{{ feature.id }}"
+                                aria-label="{{ feature.label }}"
+                                aria-valuetext="No change"
+                                min="0"
+                                max="400"
+                                step="10"
+                                value="200"
+                                {% if read_only_sliders %}disabled aria-readonly="true"{% endif %}
+                            >
+                            <div class="slider-ticks" aria-hidden="true"><i></i><i></i><i class="mid"></i><i></i><i></i></div>
+                        </div>
+                        <div class="slider-value" id="slider-value-{{ feature.id }}" hidden>0.00</div>
                         {% endif %}
-                        {% if steering_mode != 'toggles' %}
-                        <div class="slider-value" id="slider-value-{{ feature.id }}">0.00</div>
-                        {% endif %}
-                        <div class="slider-local-impact" id="slider-impact-{{ feature.id }}"></div>
                     </div>
                     {% endfor %}
                 </div>
             </div>
             {% endif %}
             </div>
+        </section>
 
-        </div>
-
-        {# the final list: step 2 gives way to this note (the same words in every condition) #}
-        <div class="control final-note" id="final-note">
-            <div class="control-head">
-                <h3>This is the last selection in this part.</h3>
-                <p>Click a poster to select it, then confirm with the button on the right.</p>
-            </div>
-        </div>
-
-        {# after the last selection: the one way on #}
-        <div class="control steering-lock-message" id="steering-lock-message">
-            {% if is_sequential %}
-            <div class="control-head" id="phase-complete-content">
-                <div class="sk-lock-grid">
-                <h3>Approach complete</h3>
-                {% if has_phase_questionnaire_for_current_phase %}
-                <p>You have completed all rounds of this approach. A short questionnaire follows.</p>
-                {% else %}
-                <p>You have completed all rounds of this approach. Ready for the next one?</p>
-                {% endif %}
-                <p class="sk-lock-sel"></p>
-                <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
-                    {% if has_phase_questionnaire_for_current_phase %}
-                    Continue to the questionnaire &rarr;
-                    {% elif next_phase_name %}
-                    Continue to {{ next_phase_name }} &rarr;
-                    {% else %}
-                    Continue to Next Approach &rarr;
-                    {% endif %}
-                </a>
-                </div>
-            </div>
-            <div class="control-head" id="study-complete-content" style="display:none;">
-                <div class="sk-lock-grid">
-                <h3>All Approaches Complete!</h3>
-                <p>You have completed all approaches. A short questionnaire follows before we finish.</p>
-                <p class="sk-lock-sel"></p>
-                <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
-                    Continue &rarr;
-                </a>
-                </div>
-            </div>
-            {% else %}
-            <div class="control-head" id="study-complete-content">
-                <div class="sk-lock-grid">
-                <h3>Study Complete!</h3>
-                <p>You have completed all rounds. A short questionnaire follows.</p>
-                <p class="sk-lock-sel"></p>
-                <a href="{{ url_for('sae_steering.next_phase') }}" class="btn primary big lock-msg-btn">
-                    Continue &rarr;
-                </a>
-                </div>
-            </div>
-            {% endif %}
-        </div>
-        {# zone C: the buttons (a sibling of the panel since the console redesign; the lock is applied by the script) #}
-        <div class="control-footer" id="control-footer">
-            <div class="control-state" id="control-state" role="status" aria-live="polite"></div>
-            {# step 1 (from round 2 on, and on the final list): how many movies are selected, and the confirm button #}
-            <div class="approval-group" id="approval-group">
-                <span class="approval-count" id="approval-count"></span>
-                <button class="btn primary big" id="approve-preferences-btn">I'm done with the selection</button>
-            </div>
-            <div class="action-buttons" id="action-buttons">
-                <button class="btn primary big" id="apply-btn">Get Recommendations</button>
-                {# from round 2 on, once the selection is confirmed: the list on screen can be the final list #}
-                <button type="button" class="btn big" id="finish-early-btn" hidden>Finish with this list</button>
-            </div>
-            <p class="sk-micro" id="sk-micro"></p>
-            <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-text" hidden>
-                <p id="finish-confirm-text"><span class="sk-finq">Finish this part with this list?</span> It becomes your final list and you get no new recommendations. Changes you have not sent are dropped.</p>
-                <div class="finish-confirm-buttons">
-                    <button type="button" class="btn primary big" id="finish-yes-btn">Yes, finish</button>
-                    <button type="button" class="btn big" id="finish-no-btn">Keep going</button>
-                </div>
-            </div>
-            <!-- Undo and reset: the same bar in every condition; only the control above differs -->
+        {# 6 Previous adjustments: collapsed, in the same place in S, T and C, and editable in all three. The script fills
+           #prev-adjustments-body (S: the concepts moved in earlier rounds, with their sliders; T: the requests as chips;
+           C: the earlier marks); Undo and Reset are in here and keep their ids. The summary's own text never changes (the click log reads it);
+           the count is data-count. #}
+        <details class="panel prev-adjustments" id="prev-adjustments" data-kind="{{ kind }}"{% if step != 'steer' %} inert{% endif %}{% if step == 'final' %} hidden{% endif %}>
+            <summary id="prev-adjustments-summary" data-count="0">Previous adjustments</summary>
+            <div class="prev-body" id="prev-adjustments-body"></div>
             {% if steering_mode != 'none' %}
             <div class="control-bar" id="control-bar">
                 <button type="button" class="btn quiet small" id="undo-btn" disabled>Undo last change</button>
@@ -418,14 +209,29 @@
                 {% endif %}
             </div>
             {% endif %}
-        </div>
-        </aside>
+        </details>
     </main>
 
-    <!-- Loading Overlay -->
-    <div class="loading-overlay hidden" id="loading-overlay">
-        <div class="loading-box" role="status"><span class="spinner" aria-hidden="true"></span>Generating recommendations...</div>
-    </div>
+    {# 7 the foot: a short status on the left, the one main button on the right (one of the three is shown at a time) #}
+    <footer class="sticky-foot steer-foot" id="steer-foot">
+        <div class="foot-left">
+            <span class="foot-status" id="foot-status" role="status" aria-live="polite"></span>
+            {% if show_finish_early %}
+            {# the study key allow_finish_early (default off): the early finish, its question and its answer #}
+            <button type="button" class="btn quiet small" id="finish-early-btn" hidden>Finish with this list</button>
+            <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-text" hidden>
+                <span id="finish-confirm-text">Finish this part with this list? It becomes your final list and you get no new recommendations.</span>
+                <button type="button" class="btn small primary" id="finish-yes-btn">Yes, finish</button>
+                <button type="button" class="btn small" id="finish-no-btn">Keep going</button>
+            </div>
+            {% endif %}
+        </div>
+        <div class="foot-action" id="main-action">
+            <button type="button" class="btn primary lg" id="approve-preferences-btn"{% if step == 'steer' or study_done %} hidden{% endif %}>{% if step == 'final' %}{{ final_label }}{% else %}Continue{% endif %}</button>
+            <button type="button" class="btn primary lg" id="apply-btn"{% if step != 'steer' %} hidden{% endif %}>Update recommendations</button>
+            <a class="btn primary lg lock-msg-btn" id="final-continue" href="{{ url_for('sae_steering.next_phase') }}"{% if not study_done %} hidden{% endif %}>{{ final_label }}</a>
+        </div>
+    </footer>
     </div>{# /#steer-app #}
 
     <div id="resolutionOverlay" class="resolution-overlay" aria-hidden="true">
@@ -445,30 +251,24 @@
             readOnlySliders: {{ 'true' if steering_mode == 'text' else 'false' }},
             exampleMode: {{ 'true' if steering_mode == 'examples' else 'false' }},
             enabledModalities: {{ enabled_modalities | tojson }},
-            toggleDefaultWeight: {{ toggle_default_weight|default(0.65) }},
-            // no history panel (study option show_steering_history: false): moved sliders stay on screen instead
-            keepMovedSliders: {{ 'false' if (show_steering_history is not defined or show_steering_history) else 'true' }}
+            toggleDefaultWeight: {{ toggle_default_weight|default(0.65) }}
         };
         const ROUTES = {
-            adjustFeatures: '{{ url_for("sae_steering.adjust_features") }}',
             approvePreferences: '{{ url_for("sae_steering.approve_preferences") }}',
-            logUiEvent: '{{ url_for("sae_steering.log_ui_event") }}',
-            logMovieFeedback: '{{ url_for("sae_steering.log_movie_feedback") }}',
-            autosave: '{{ url_for("sae_steering.autosave") }}',
             parseTextSteering: '{{ url_for("sae_steering.parse_text_steering") }}',
             steeringSuggestions: '{{ url_for("sae_steering.steering_suggestions") }}',
             resetSteering: '{{ url_for("sae_steering.reset_steering") }}',
             clearTextSteering: '{{ url_for("sae_steering.clear_text_steering") }}',
             removeTextClause: '{{ url_for("sae_steering.remove_text_clause") }}',
             exampleMark: '{{ url_for("sae_steering.example_mark") }}',
+            removeExampleMark: '{{ url_for("sae_steering.remove_example_mark") }}',
             finishBlockEarly: '{{ url_for("sae_steering.finish_block_early") }}'
         };
         const TEXT_STEERING_MAX_CHARS = {{ text_steering_max_chars|default(200) }};
-        const TEXT_STEERING_COMPOSITION_MODE = '{{ text_steering_composition_mode|default("replace") }}';
 
         const featureAdjustments = {};
         const sentAdjustments = {};   // tracks what was already sent to backend
-        // Undo (both conditions): this round's control changes, newest last; emptied by Get Recommendations.
+        // Undo (both conditions): this round's control changes, newest last; emptied by the next list.
         const controlHistory = [];
         const sliderCommitted = {};   // per slider: its value after the last completed move
         let requestInForce = {{ previous_text_query|default('')|tojson }};  // the text request acting now
@@ -483,14 +283,22 @@
         function requestsKey(entries) {
             return (entries || []).map(e => `${e.sign}|${e.key || e.query}|${e.count}`).join(';');
         }
+        // C: the marks of this part's earlier requests, oldest first ([{round, movie_id, title, direction}]); the server writes them on
+        // a reload and answers with them when one is removed. ``removedMarks``: the ones taken out since the list on screen was made.
+        let clickHistory = {{ (click_history if (click_history is defined and click_history) else []) | tojson }};
+        const CLICK_HISTORY_EDITABLE = {{ 'true' if (click_history_editable is not defined or click_history_editable) else 'false' }};
+        const removedMarks = new Set();
+        // A request as a chip of Previous adjustments (the x takes it out; the next list is made without it).
         function requestChipHtml(e, removable) {
             const name = escapeText(e.query || e.phrase || '');
-            return `<span class="text-request-chip${e.new ? ' is-new' : ''}" data-sign="${e.sign > 0 ? 1 : -1}" title="${e.sign > 0 ? 'more' : 'less'}: ${name}">${e.sign > 0 ? 'more' : 'less'}: ${name}`
+            const word = e.sign > 0 ? 'more' : 'less';
+            return `<span class="text-request-chip${e.new ? ' is-new' : ''}" data-sign="${e.sign > 0 ? 1 : -1}" title="${word}: ${name}">${word}: ${name}`
                 + `${e.count > 1 ? ` <b class="text-request-count">x${e.count}</b>` : ''}`
-                + (removable ? `<button type="button" class="text-request-remove" aria-label="Remove ${e.sign > 0 ? 'more' : 'less'}: ${name}" data-remove-key="${escapeText(e.key || '')}">&times;</button>` : '')
+                + (removable ? `<button type="button" class="text-request-remove" aria-label="Remove ${word}: ${name}" ${e.key !== undefined ? `data-remove-key="${escapeText(e.key || '')}"` : 'data-remove-request="1"'}>&times;</button>` : '')
                 + '</span>';
         }
         let busy = false;             // a request is in flight: buttons do nothing (no double submits)
+        let updating = false;         // the list is being fetched (the main button says "Updating...")
         let currentIteration = {{ iteration|default(1) }};
         document.addEventListener('DOMContentLoaded', () => {
             if (window.StudyEventLog) window.StudyEventLog.setContext({ iteration: currentIteration });
@@ -498,28 +306,27 @@
         window.excludedMoviesFromText = [];
         let textReading = false;     // a text request is being read by the server (see setTextReading)
         let preferencesApproved = {{ 'true' if preferences_approved else 'false' }};
-        // Round 1 shows the starting list: no selection step, the panel is open, the posters are not selectable. Ends
-        // with the first list request (leaveStartingList).
+        // The starting list is round 1 before any list request (it ends with the first one).
         let startingList = {{ 'true' if starting_list else 'false' }};
-        function canRequestList() { return preferencesApproved || startingList; }
-        // The first list request ends the starting list: from the next list on, step 1 (select, confirm) and step 2.
-        function leaveStartingList() {
-            if (!startingList) return;
-            startingList = false;
-            document.getElementById('recommendations-section')?.classList.remove('is-starting');
-            document.getElementById('approval-card')?.classList.remove('is-starting');
-            const title = document.getElementById('approval-title');
-            if (title) title.innerHTML = '<span class="step">Step 1</span>Select movies you would consider watching in the near future';
-            const copy = document.getElementById('approval-copy');
-            if (copy) copy.textContent = 'Click a poster to select it, click it again to undo. Then confirm with the button on the right.';
-            const step2 = document.getElementById('step2-label');
-            if (step2) step2.hidden = false;
-            refreshStripName();
-        }
-        const _iterationLockedFinal = {{ 'true' if iteration_locked_final else 'false' }};
+        // selection_scope: "every_list" (default: every list opens with a monitoring selection, the starting list too) or
+        // "legacy" (the starting list is not selected from; every later list is).
+        const SELECTION_LEGACY = {{ 'true' if selection_legacy else 'false' }};
+        const FINAL_NEXT_URL = {{ url_for('sae_steering.next_phase') | tojson }};
+        const FINAL_LABEL = {{ final_label | tojson }};
+        const INSTRUCTIONS = {{ instructions | tojson }};
+        const STEER_KIND = {{ kind | tojson }};   // S, T, C (N: movie selection only)
+        const PART_LABEL = {{ part_label | tojson }};
+        const FINISH_EARLY_ALLOWED = {{ 'true' if show_finish_early else 'false' }};
+        const RESTORED_SELECTION = {{ restored_selection | tojson }};   // ids selected on the list on screen (a reload keeps them)
+        const EARLIER_SELECTION = {{ (earlier_selection if earlier_selection is defined else []) | tojson }};   // the block's selections of earlier lists
+        // The list has a select step unless it is the starting list of a "legacy" study.
+        function hasSelectStep() { return !(SELECTION_LEGACY && startingList); }
+        function canRequestList() { return preferencesApproved || !hasSelectStep(); }
+        // The first list request ends the starting list.
+        function leaveStartingList() { startingList = false; }
+        const _iterationLockedFinal = {{ 'true' if final_list else 'false' }};
         let isStudyLocked = _iterationLockedFinal && preferencesApproved;
         let isFinalIterationPending = _iterationLockedFinal && !preferencesApproved;
-        let pendingFinalData = null;
         const searchInteractions = {};
         let lastSearchQuery = '';
         let lastSearchResultIds = [];
@@ -558,12 +365,6 @@
         // Seed values are baked into the model's cumulative weights.
         // Dynamic sliders always start at 0 (center) — they represent
         // "how much MORE or LESS of this concept" from the current state.
-        const rawSeed = {{ seed_adjustments | tojson }};
-
-        function hasModality(modality) {
-            return (CONFIG.enabledModalities || []).includes(modality);
-        }
-
         function isToggleMode() {
             return CONFIG.steeringMode === 'toggles';
         }
@@ -581,37 +382,26 @@
             return snapped > 0 ? `+${snapped.toFixed(2)}` : snapped.toFixed(2);
         }
 
-        function setSteeringLocked(locked, awaitingSelection = false) {
-            const panel = document.getElementById('steering-panel');
-            if (panel) panel.classList.toggle('locked', locked);
-            // the hint line and the dimming: only while the selection of this round is not confirmed yet
-            if (panel) panel.classList.toggle('awaiting-selection', !!(locked && awaitingSelection));
-            // condition C: the marks are step 2, like the sliders and the text box (after the selection)
-            document.querySelectorAll('.mark-btn').forEach(button => { button.disabled = locked; });
-            mirrorConsole();
+        // The page has three steps and data-step on #steer-app says which: select (the monitoring selection on the list on
+        // screen; the control dimmed and inert), steer (the control is live), final (the last list: select, then on to the
+        // questionnaire). Pure; unit-tested.
+        function stepOf(state) {
+            if (state.locked || state.finalPending) return 'final';
+            if (state.legacyStarting) return 'steer';
+            return state.approved ? 'steer' : 'select';
         }
-
-        // The console's state classes and the list's, for the stylesheet (display only): which of the three zones' variants
-        // shows. Called wherever the page's state changes (setSteeringLocked, refreshConsoleView).
-        function mirrorConsole() {
-            const con = document.querySelector('.console');
-            if (!con) return;
-            const panel = document.getElementById('steering-panel');
-            const locked = !!panel && panel.classList.contains('locked');
-            con.classList.toggle('sk-starting', startingList);
-            con.classList.toggle('sk-complete', isStudyLocked);
-            con.classList.toggle('sk-selecting', !startingList && !isStudyLocked && !preferencesApproved);
-            con.classList.toggle('sk-approved', !startingList && !isStudyLocked && preferencesApproved);
-            con.classList.toggle('locked', locked);
-            con.classList.toggle('awaiting-selection', !!panel && panel.classList.contains('awaiting-selection'));
-            const ask = document.getElementById('finish-confirm');
-            con.classList.toggle('sk-asking', !!ask && !ask.hidden);   // the finish question replaces zone C's contents
-            // the marks (C) show while step 2 is open; Select / Plot in the foot of a card otherwise
-            document.getElementById('recommendations-section')?.classList.toggle('sk-steer-open', !locked);
+        function currentStep() {
+            return stepOf({ locked: isStudyLocked, finalPending: isFinalIterationPending,
+                            legacyStarting: !hasSelectStep(), approved: preferencesApproved });
         }
+        function steeringIsLocked() { return currentStep() !== 'steer'; }
+        // Is a click on a card a selection? In the select step, and on the final list until it is confirmed.
+        function selectionIsOpen() { return !isStudyLocked && (currentStep() === 'select' || (isFinalIterationPending && !preferencesApproved)); }
 
-        function steeringIsLocked() {
-            return !!document.getElementById('steering-panel')?.classList.contains('locked');
+        // One sentence per step (pure; unit-tested). The table comes from the server.
+        function instructionKey(step, kind, done) {
+            if (step === 'final') return done ? 'final_done' : 'final';
+            return step === 'select' ? 'select' : 'steer_' + kind;
         }
 
         function refreshResolutionGate(showToastOnFail = false) {
@@ -627,150 +417,6 @@
             return isOk;
         }
 
-        function updateFinalLockMessage() {
-            const lockMessage = document.getElementById('steering-lock-message');
-            const recSection = document.querySelector('.recommendations-section');
-            if (!lockMessage || !recSection) return;
-            lockMessage.classList.toggle('visible', isStudyLocked);
-            recSection.classList.toggle('final-locked', isStudyLocked);
-            refreshConsoleView();
-        }
-
-        // The fourth list: only the selection is left (step 2 gives way to the final note; the same words in every
-        // condition).
-        function showFinalListCopy() {
-            const title = document.getElementById('approval-title');
-            if (title) title.innerHTML = '<span class="step">Final list:</span>select movies you would consider watching in the near future';
-            document.querySelector('.control-column')?.classList.add('is-final');
-        }
-
-        // The line under step 1's heading: how to select (round 1, before confirming), or what the list follows / the
-        // no-change note (from round 2), never two lines. Display only.
-        function refreshSubLine() {
-            const copy = document.getElementById('approval-copy');
-            if (!copy) return;
-            const shown = id => { const el = document.getElementById(id); return !!el && el.style.display !== 'none'; };
-            const final = !!document.querySelector('.control-column.is-final');
-            copy.style.display = (preferencesApproved || isStudyLocked || final || shown('list-basis') || shown('no-change-note'))
-                ? 'none' : '';
-            document.getElementById('approval-card')?.classList.toggle('has-sub',
-                shown('approval-copy') || shown('list-basis') || shown('no-change-note'));
-        }
-
-        // The top bar's four marks: one per round, the fourth for the final list (display only).
-        function renderRoundMarks(iteration, maxIter) {
-            const marks = document.querySelectorAll('#round-marks i');
-            marks.forEach((mark, k) => {
-                mark.classList.toggle('on', k < iteration);
-                mark.classList.toggle('cur', k === Math.min(iteration, marks.length) - 1);   // the current round's mark
-            });
-            const then = document.getElementById('round-then');
-            if (then) then.style.display = iteration > maxIter ? 'none' : '';
-        }
-
-        // ---- the console's first zone: the steps of this round (display only, no control inside) ----
-        // Pure; unit-tested in tests/plugins/steering. ``s``: {starting, selecting, final, complete, finishAsk, pending
-        // (changes waiting, a typed but unapplied request not counted), round, maxRound, selected, steer (the condition's
-        // instruction sentence), criterion, copy, questionnaire}. Returns the steps: {label, state: done | cur | todo | lock,
-        // guide, sub, small, long}. The labels and the words are the same in S, T and C; only ``steer`` is the condition's.
-        function coachSteps(s) {
-            const pick = 'Pick movies you would watch';
-            const next = s.round >= s.maxRound ? 'Get the final list' : 'Get the next list';
-            const after = s.questionnaire ? 'Questionnaire' : 'Next';
-            const n = s.selected || 0;
-            if (s.complete) {
-                return [{ label: pick, state: 'done' },
-                        { label: after, state: 'cur', guide: 'You finished this approach.', sub: s.questionnaire ? 'A short questionnaire follows.' : '' }];
-            }
-            if (s.final) {
-                return [{ label: pick, state: 'cur', guide: s.criterion, sub: s.copy, long: true }, { label: after, state: 'lock' }];
-            }
-            if (s.starting) {
-                if (s.pending > 0) {
-                    return [{ label: 'Steer the list', state: 'done' },
-                            { label: 'Get your new list', state: 'cur', guide: 'Get your new list.', sub: 'Or keep editing. Undo is on the right.' },
-                            { label: pick, state: 'lock' }];
-                }
-                return [{ label: 'Steer the list', state: 'cur', guide: 'Steer the list', sub: s.steer },
-                        { label: 'Get your new list', state: 'todo' }, { label: pick, state: 'lock' }];
-            }
-            if (s.selecting) {
-                return [{ label: pick, state: 'cur', guide: s.criterion, sub: s.copy, long: true },
-                        { label: 'Steer the list', state: 'lock' }, { label: next, state: 'lock' }];
-            }
-            // after a reload the posters are not restored as selected: the count is then left out (it would say 0)
-            const confirmed = { label: 'Selection confirmed', small: s.selectedKnown === false ? '' : `${n} ${n === 1 ? 'movie' : 'movies'} selected`, state: 'done' };
-            if (s.finishAsk) {
-                return [confirmed, { label: 'Steer the list', state: 'done' },
-                        { label: 'Finish or keep going', state: 'cur', guide: 'Finish here, or keep going?', sub: 'Choose on the right.' }];
-            }
-            if (s.pending > 0) {
-                return [confirmed, { label: 'Steer the list', state: 'done' },
-                        { label: next, state: 'cur', guide: s.round >= s.maxRound ? 'Get your final list.' : 'Get your next list.',
-                          sub: 'Or keep editing, or finish with this list.' }];
-            }
-            return [confirmed, { label: 'Steer the list', state: 'cur', guide: 'Steer the list', sub: s.steer },
-                    { label: next, state: 'todo' }];
-        }
-
-        const COACH_ICONS = {
-            done: '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.4 2.5 2.5 4.9-5.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-            lock: '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>'
-        };
-        let coachSignature = '', coachCurrent = null;
-
-        function coachState() {
-            const input = document.getElementById('text-input');
-            const draft = !!input && !!pendingTextToApply(input.value, appliedTextQuery);   // typed, not applied yet: one change
-            const confirmBox = document.getElementById('finish-confirm');
-            const sentence = id => (document.querySelector(id)?.textContent || '').replace(/\s+/g, ' ').trim();
-            return {
-                starting: startingList,
-                selecting: !startingList && !isStudyLocked && !isFinalIterationPending && !preferencesApproved,
-                final: isFinalIterationPending && !isStudyLocked,
-                complete: isStudyLocked,
-                finishAsk: !!confirmBox && !confirmBox.hidden,
-                pending: Math.max(0, pendingChangeCount() - (draft ? 1 : 0)),
-                round: currentIteration, maxRound: CONFIG.maxIterations,
-                selected: document.querySelectorAll('.recommendations-scroll .rec-card.selected').length,
-                selectedKnown: !(loadedMidBlock && !document.querySelector('.recommendations-scroll .rec-card.selected')),
-                steer: sentence('.steering-instructions'),
-                criterion: 'Select movies you would consider watching in the near future',
-                copy: 'Click a poster to select it, click it again to undo. Then confirm with the button on the right.',
-                questionnaire: {{ 'true' if has_phase_questionnaire_for_current_phase else 'false' }}
-            };
-        }
-
-        function renderCoach() {
-            if (!controlStateReady) return;
-            const list = document.getElementById('coach-steps');
-            if (!list) return;
-            const steps = coachSteps(coachState());
-            const signature = JSON.stringify(steps);
-            if (signature === coachSignature) return;
-            coachSignature = signature;
-            list.innerHTML = steps.map((st, k) => {
-                const mark = st.state === 'done' ? COACH_ICONS.done : st.state === 'lock' ? COACH_ICONS.lock : String(k + 1);
-                const state = st.state === 'cur' ? 'sk-cur' : 'sk-' + st.state;
-                if (st.state === 'cur') {
-                    return `<li class="sk-step ${state}${st.long ? ' sk-long' : ''}" aria-current="step"><span class="sk-no">${mark}</span><div class="sk-body">`
-                        + `<p class="sk-guide${st.long ? ' sk-guide-long' : ''}">${escapeText(st.guide || '')}</p>`
-                        + (st.sub ? `<p class="sk-sub">${escapeText(st.sub)}</p>` : '') + '</div></li>';
-                }
-                return `<li class="sk-step ${state}"${st.state === 'lock' ? ` aria-label="${escapeText(st.label)} (locked)"` : ''}>`
-                    + `<span class="sk-no">${mark}</span><span class="sk-nm">${escapeText(st.label)}`
-                    + (st.small ? `<small class="sk-small">${escapeText(st.small)}</small>` : '') + '</span></li>';
-            }).join('');
-            // one live region, and only when the current step changes (not on every keystroke)
-            const at = steps.findIndex(st => st.state === 'cur');
-            const key = at < 0 ? '' : at + ':' + steps[at].label;
-            const live = document.getElementById('sk-coach-live');
-            if (live && coachCurrent !== null && key !== coachCurrent && at >= 0) {
-                live.textContent = steps[at].label + '. ' + (steps[at].guide || '');
-            }
-            coachCurrent = key;
-        }
-
         // Focus follows the step (display only; a programmatic focus is not logged): the target is skipped when it is not shown.
         function moveFocus(selector) {
             const all = typeof selector === 'string' ? Array.from(document.querySelectorAll(selector)) : [selector];
@@ -779,276 +425,49 @@
             try { el.focus({ preventScroll: true }); } catch (error) { /* nothing to focus */ }
         }
 
-        // The strip's name ("Starting list", "Round 2 list", "Final list") and the top bar's tag (display only).
-        function refreshStripName() {
-            const final = isStudyLocked || isFinalIterationPending || !!document.querySelector('.control-column.is-final');
-            const name = startingList ? 'Starting list' : final ? 'Final list' : `Round ${currentIteration} list`;
-            const el = document.getElementById('sk-strip-name');
-            if (el && el.textContent !== name) el.textContent = name;
-            const tag = document.getElementById('round-tag');
-            if (tag) tag.textContent = startingList ? 'Starting list' : '';
+        // ---- S: the words of a slider (display only: the values, the steps and the logs stay the numbers) ----
+        // The thresholds are those of the earlier study page: below .35 "A little", below .7 plain, from .7 "Much"; 0 is "No change".
+        // They are the aria-valuetext of the range input and, when a slider is moved, the word in the corner of its tile. Pure; unit-tested.
+        function sliderWord(value) {
+            const v = Number(value) || 0;
+            const a = Math.abs(v);
+            if (a < 0.001) return 'No change';
+            if (a < 0.35) return v > 0 ? 'A little more' : 'A little less';
+            if (a < 0.7) return v > 0 ? 'More' : 'Less';
+            return v > 0 ? 'Much more' : 'Much less';
         }
 
-        // The line under the main button: what comes next (display only).
-        function refreshMicro() {
-            const box = document.getElementById('sk-micro');
-            if (!box) return;
-            box.textContent = startingList ? 'Next: you pick movies from the new list.'
-                : (!isStudyLocked && !preferencesApproved) ? (isFinalIterationPending ? 'Then a short questionnaire follows.' : 'Steering opens after this.') : '';
-        }
-
-        // ---- locked view: what already acts (display only; nothing in it is a control, nothing in it is logged) ----
-        // Pure; unit-tested. ``s``: {kind: 'S' | 'T' | 'C', moved: [{label, value}], chips: [{sign, text, count}], more, less,
-        // reloaded}. Returns what zone B shows: the label, at most four items, how many more there are, a note, an empty line.
-        const IN_FORCE_MAX = 4;
-        const IN_FORCE_RELOAD = 'Your earlier steering is already in this list.';
-        function inForceModel(s) {
-            const out = { kind: s.kind, label: '', items: [], extra: 0, note: '', empty: '' };
-            if (s.kind === 'C') {
-                const total = (s.more || 0) + (s.less || 0);
-                out.label = 'Your marks in force';
-                out.items = total ? [{ sign: 1, n: s.more || 0 }, { sign: -1, n: s.less || 0 }] : [];   // no 0 / 0 tiles: they would say that nothing steers
-                out.note = total ? 'Marks from earlier rounds act now.' : (s.reloaded ? IN_FORCE_RELOAD : 'No marks yet.');
-            } else if (s.kind === 'T') {
-                const chips = s.chips || [];
-                out.label = 'Your requests in force';
-                out.items = chips.slice(0, IN_FORCE_MAX);
-                out.extra = Math.max(0, chips.length - IN_FORCE_MAX);
-                out.empty = chips.length ? '' : 'No request.';
-            } else {
-                const moved = (s.moved || []).slice().sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-                out.label = 'Concepts you moved (they act now)';
-                out.items = moved.slice(0, IN_FORCE_MAX);
-                out.extra = Math.max(0, moved.length - IN_FORCE_MAX);
-                if (moved.length) out.note = s.reloaded ? IN_FORCE_RELOAD : 'All other concepts are at 0.00.';
-                else out.empty = s.reloaded ? IN_FORCE_RELOAD : 'No concept moved.';
-            }
-            return out;
-        }
-
-        // Bars of the concepts the requests (T) or the marks (C) move: at most three, read-only, no ids.
-        function inForceBarsHtml(atoms) {
-            const list = (Array.isArray(atoms) ? atoms : []).filter(a => a && Number.isFinite(Number(a.coef)))
-                .sort((a, b) => Math.abs(Number(b.coef)) - Math.abs(Number(a.coef))).slice(0, 3);
-            if (!list.length) return '';
-            const top = Math.max(1e-9, ...list.map(a => Math.abs(Number(a.coef))));
-            return '<div class="sk-if-bars">' + list.map(a => {
-                const neg = Number(a.coef) < 0;
-                const pct = Math.round(50 * Math.abs(Number(a.coef)) / top);
-                return `<div class="sk-if-brow ${neg ? 'neg' : 'pos'}"><span class="sk-if-bl"><i class="sk-if-tri"></i><span title="${escapeText(a.label)}">${escapeText(a.label)}</span></span>`
-                    + `<span class="sk-if-btrk"><i class="${neg ? 'neg' : 'pos'}" style="width:${pct}%"></i></span></div>`;
-            }).join('') + '</div>';
-        }
-
-        let inForceSignature = '';
-        function renderInForce() {
-            const box = document.getElementById('in-force');
-            if (!box || !steeringIsLocked()) return;
-            let state;
-            let bars = '';
-            let barsHead = '';
-            // after a reload the sentence "earlier steering is already in this list" must not stand beside the strip's "nothing was changed"
-            const ncNote = document.getElementById('no-change-note');
-            const reloaded = loadedMidBlock && !(ncNote && ncNote.style.display !== 'none' && ncNote.textContent.trim());
-            if (CONFIG.exampleMode) {
-                state = { kind: 'C', more: blockMarks.more, less: blockMarks.less, reloaded };
-                bars = inForceBarsHtml(markShown);
-                barsHead = 'What your marks change';
-            } else if (document.getElementById('text-input')) {
-                const chips = TEXT_ACCUMULATES
-                    ? reqState.active.map(e => ({ sign: e.sign, text: e.query || e.phrase || '', count: e.count || 1 }))
-                    : (requestInForce ? [{ sign: 0, text: requestInForce, count: 1 }] : []);
-                state = { kind: 'T', chips, reloaded };
-                bars = TEXT_ACCUMULATES ? inForceBarsHtml(reqState.shown) : '';
-                barsHead = 'What your text changes';
-            } else {
-                const moved = Object.entries(sentAdjustments).filter(([, v]) => Math.abs(Number(v)) > 0.001)
-                    .map(([fid, v]) => ({ label: featureLabelMap[fid] || fid, value: snapAdjustmentValue(Number(v)) }));
-                state = { kind: 'S', moved, reloaded };
-            }
-            const m = inForceModel(state);
-            const signature = JSON.stringify([m, bars]);
-            if (signature === inForceSignature) return;
-            inForceSignature = signature;
-            const head = `<div class="sk-lab">${escapeText(m.label)}</div>`;
-            const more = m.extra ? `<span class="sk-if-more">+${m.extra} more</span>` : '';
-            let body = '';
-            if (m.kind === 'S') {
-                body = m.items.length
-                    ? '<div class="sk-if-tiles">' + m.items.map(t => {
-                        const pct = Math.round(50 * Math.min(1, Math.abs(t.value)));
-                        return `<div class="sk-if-tile ${t.value > 0 ? 'more' : 'less'}" title="${escapeText(t.label)}"><div class="sk-if-lab">${escapeText(t.label)}</div>`
-                            + `<div class="sk-if-row"><span class="sk-if-trk"><i class="${t.value > 0 ? 'pos' : 'neg'}" style="width:${pct}%"></i></span>`
-                            + `<span class="sk-if-val">${escapeText(formatAdjustmentValue(t.value))}</span></div></div>`;
-                    }).join('') + '</div>' + more
-                    : `<div class="sk-if-note">${escapeText(m.empty)}</div>`;
-                if (m.note) body += `<div class="sk-if-note">${escapeText(m.note)}</div>`;
-            } else if (m.kind === 'T') {
-                body = m.items.length
-                    ? '<div class="sk-if-chips">' + m.items.map(c => `<span class="sk-if-chip ${c.sign > 0 ? 'more' : c.sign < 0 ? 'less' : ''}">`
-                        + (c.sign ? '<i class="sk-if-tri"></i>' : '') + `<span>${escapeText(c.text)}</span>${c.count > 1 ? ` <b>x${c.count}</b>` : ''}</span>`).join('') + more + '</div>'
-                    : `<div class="sk-if-note">${escapeText(m.empty)}</div>`;
-                if (bars) body += `<div class="sk-lab">${escapeText(barsHead)}</div>` + bars;
-            } else {
-                const stat = t => `<div class="sk-if-stat ${t.n ? (t.sign > 0 ? 'more' : 'less') : 'zero'}"><i class="sk-if-tri ${t.sign > 0 ? 'up' : 'down'}"></i>`
-                    + `<span class="sk-if-n">${t.n}</span><span class="sk-if-k">${t.sign > 0 ? 'more' : 'less'}</span></div>`;
-                body = '<div class="sk-if-cwrap"><div class="sk-if-cl"><div class="sk-if-stats">' + m.items.map(stat).join('') + '</div>'
-                    + `<div class="sk-if-note">${escapeText(m.note)}</div></div>`
-                    + (bars ? `<div class="sk-if-cr"><div class="sk-lab">${escapeText(barsHead)}</div>${bars}</div>` : '') + '</div>';
-            }
-            box.innerHTML = head + body;
-        }
-
-        // The finished part: "Selection confirmed · n movies" above the way on (display only).
-        function renderLockedSelection() {
-            const n = document.querySelectorAll('.recommendations-scroll .rec-card.selected').length;
-            const text = (loadedMidBlock && !n) ? 'Selection confirmed' : `Selection confirmed · ${n} ${n === 1 ? 'movie' : 'movies'}`;   // after a reload the posters are not restored: no false 0
-            document.querySelectorAll('.sk-lock-sel').forEach(el => {
-                if (el.dataset.text === text) return;
-                el.dataset.text = text;
-                el.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 6.4 2.4 2.4 4.7-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-                    + `<span>${text}</span>`;
-            });
-        }
-
-        // The strip holds one line; when what the list follows (or the no-change sentence) does not fit it, it holds two and
-        // the solver gives the posters a little less height (never truncated, never title-only).
-        function fitStrip() {
-            const strip = document.getElementById('approval-card');
-            if (!strip) return;
-            strip.classList.remove('sk-two');
-            const shown = ['approval-copy', 'list-basis', 'no-change-note'].map(id => document.getElementById(id))
-                .filter(el => el && el.style.display !== 'none');
-            const over = shown.some(el => [el].concat(Array.from(el.querySelectorAll('.list-basis-line')))
-                .some(node => node.scrollWidth > node.clientWidth + 1));
-            let lines = 1;
-            if (over) {
-                strip.classList.add('sk-two');
-                const natural = strip.querySelector('.list-head-text').getBoundingClientRect().height;
-                lines = Math.max(2, Math.min(4, Math.ceil((natural - 2) / 18)));
-            }
-            if ((window.skStripLines || 1) !== lines) {
-                window.skStripLines = lines;
-                applyLayout();
-            }
-        }
-
-        // ---- S: the 16 concepts (display only; no events, no ids, nothing here is a control) ----
-        // A tile whose value differs from the value the list was built with waits for Get Recommendations: the same rule as
-        // pendingChangeCount (a dashed edge). Search-result tiles follow the same rule.
-        function markPendingTiles() {
-            document.querySelectorAll('#sliders-container .slider-card, #feature-search-results .slider-card').forEach(card => {
-                const fid = card.id.replace('search-slider-card-', '').replace('slider-card-', '');
-                const waits = Math.abs((featureAdjustments[fid] || 0) - (sentAdjustments[fid] || 0)) > 0.001;
-                card.classList.toggle('sk-pending', waits);
-            });
-        }
-
-        // The words of the hint (pure; unit-tested). ``s``: {scrolls, movedFirst, pending}.
-        function sliderHintText(s) {
-            const parts = [];
-            if (s.scrolls) parts.push('Scroll for the rest');
-            else if (s.movedFirst) parts.push('Applied concepts come first');
-            if (s.pending) parts.push('dashed: waits for Get Recommendations');
-            return parts.join(' \u00b7 ');
-        }
-
-        // The grid shows 18 tiles (6x3; 16 in 4x4); more (or a small window) scroll inside it with a fade at the bottom.
-        // Measured on the tiles, not on scrollHeight (the keyboard-focus description is a box that hangs below its tile).
-        function gridOverflow(el) {
-            const box = el.getBoundingClientRect();
-            let bottom = 0;
-            Array.from(el.children).forEach(c => { bottom = Math.max(bottom, c.getBoundingClientRect().bottom); });
-            return { over: bottom - box.bottom + el.scrollTop > 1, atEnd: bottom - box.bottom <= 1 };
-        }
-        function fitSliderGrid() {
+        // The search shows its results in the place of the concepts; the way back is a button (it clears the search).
+        function showSearchView(searching) {
             const section = document.getElementById('sliders-section');
             if (!section) return;
-            let scrolls = false;
-            ['sliders-container', 'feature-search-results'].forEach(id => {
-                const el = document.getElementById(id);
-                if (!el) return;
-                const upd = () => { const g = gridOverflow(el); el.classList.toggle('sk-scrolls', g.over && !g.atEnd); return g.over; };
-                if (!el.dataset.skFit) { el.dataset.skFit = '1'; el.addEventListener('scroll', upd, { passive: true }); }
-                if (el.offsetParent !== null && upd()) scrolls = true;
-            });
-            renderSliderHint(scrolls);
-        }
-
-        let sliderScrolls = false;
-        function renderSliderHint(scrolls) {
-            const hint = document.getElementById('sk-shint');
-            if (!hint) return;
-            if (typeof scrolls === 'boolean') sliderScrolls = scrolls;
-            markPendingTiles();
-            const container = document.getElementById('sliders-container');
-            const text = sliderHintText({
-                scrolls: sliderScrolls,
-                movedFirst: !!(container && container.querySelector('.moved-slider-header')),
-                pending: !!document.querySelector('.slider-card.sk-pending'),
-            });
-            if (hint.textContent !== text) hint.textContent = text;
-            hint.classList.toggle('sk-scroll', sliderScrolls);
-        }
-
-        // The search shows its results in the place of the 16 tiles; the way back is a button (it clears the search).
-        function skSearchView(searching, noHits) {
-            const section = document.getElementById('sliders-section');
-            if (!section) return;
-            section.classList.toggle('sk-searching', !!searching);
-            section.classList.toggle('sk-nohits', !!noHits);
+            section.classList.toggle('is-searching', !!searching);
             const back = document.getElementById('feature-search-back');
             if (back) back.hidden = !searching;
-            fitSliderGrid();
         }
 
-        // Everything that shows the page's state outside the three controls (display only).
-        function refreshConsoleView() {
-            mirrorConsole();
-            refreshStripName();
-            refreshMicro();
-            renderCoach();
-            renderInForce();
-            renderLockedSelection();
-            fitStrip();
-            fitSliderGrid();
-            fitRequestChips();
-            fitBars(document.getElementById('detected-tags-container'));
-            fitBars(document.getElementById('example-bars'));
+        // ---- the foot's status (display only; the same words in every condition) ----
+        // Pure; unit-tested. The count of the movies selected while a selection is open, the changes waiting in the steer step.
+        function footStatusText(step, selected, pending) {
+            if (step !== 'steer') return selectedCountText(selected);
+            if (!pending) return 'No changes yet';
+            return pending === 1 ? '1 change ready to apply' : `${pending} changes ready to apply`;
         }
 
-        // The window's size changed: the solver again, then what depends on it (coalesced; never at the end of a render).
-        let layoutQueued = false;
-        function scheduleLayout() {
-            if (layoutQueued) return;
-            layoutQueued = true;
-            requestAnimationFrame(() => {
-                layoutQueued = false; applyLayout(); fitStrip(); fitSliderGrid(); fitRequestChips();
-                fitBars(document.getElementById('detected-tags-container')); fitBars(document.getElementById('example-bars'));
-            });
-        }
-        window.addEventListener('resize', scheduleLayout);
-        window.addEventListener('orientationchange', scheduleLayout);
-        if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleLayout);
-        if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleLayout);
-
-        // ---- the footer's state line (display only; the same words in every condition) ----
-        // Pure; unit-tested in tests/plugins/steering.
-        function controlStateText(locked, pending) {
-            if (locked) return 'Finish step 1 first.';
-            if (!pending) return 'No changes to apply yet.';
-            return pending === 1
-                ? '1 change waits for Get Recommendations.'
-                : `${pending} changes wait for Get Recommendations.`;
+        // The top bar's words and the fill of the thin bar under it (pure; unit-tested). The final list fills it.
+        function roundStatus(partLabel, iteration, maxIter, final) {
+            const round = final ? 'Final list' : `Round ${iteration} of ${maxIter}`;
+            return { text: (partLabel ? partLabel + ' \u00b7 ' : '') + round,
+                     pct: final ? 100 : Math.floor(iteration * 100 / (maxIter + 1)) };
         }
 
         let listTextQuery = null;    // T: the request the list on screen was made with (set once the page has loaded)
         let resetPending = false;    // a reset that cleared something the list on screen followed
-        const blockMarks = { more: 0, less: 0 };   // C: the marks sent in this part (display only)
 
         function pendingChangeCount() {
             let n = resetPending ? 1 : 0;
-            if (CONFIG.exampleMode) n += exampleMarksPayload(exampleMarks).length;
+            // C: the marks on this list, and the earlier marks taken out of the history since the list was made
+            if (CONFIG.exampleMode) n += exampleMarksPayload(exampleMarks).length + removedMarks.size;
             const input = document.getElementById('text-input');
             if (input && TEXT_ACCUMULATES) {
                 // a request typed or applied this round is one change; each clause removed from the list's state another
@@ -1070,94 +489,129 @@
         const loadedMidBlock = {{ 'true' if (iteration|default(1)) > 1 else 'false' }};
         function somethingToReset() {
             if (loadedMidBlock) return true;
-            if (CONFIG.exampleMode && (exampleMarksPayload(exampleMarks).length || blockMarks.more + blockMarks.less)) return true;
+            if (CONFIG.exampleMode && (exampleMarksPayload(exampleMarks).length || clickHistory.length)) return true;
             if (requestInForce || (TEXT_ACCUMULATES && (reqState.active.length || reqState.acting.length))) return true;
             return Object.keys(featureAdjustments).concat(Object.keys(sentAdjustments))
                 .some(k => Math.abs(Number(featureAdjustments[k] || 0)) > 0.001 || Math.abs(Number(sentAdjustments[k] || 0)) > 0.001);
         }
 
-        let controlStateReady = false;   // set once the page's state is built (the first updateApprovalUI below)
+        let controlStateReady = false;   // set once the page's state is built (the first applyStep below)
+        function selectedOnScreen() { return document.querySelectorAll('.recs-panel .rec-card.selected').length; }
+
         function renderControlState() {
-            const box = document.getElementById('control-state');
-            if (!box || !controlStateReady) return;
+            if (!controlStateReady) return;
             const pending = pendingChangeCount();
-            box.textContent = controlStateText(steeringIsLocked() && !isStudyLocked, pending);
-            box.classList.toggle('has-pending', pending > 0 && !steeringIsLocked());
+            const step = currentStep();
+            const box = document.getElementById('foot-status');
+            if (box) {
+                const text = footStatusText(step, selectedOnScreen(), pending);
+                if (box.textContent !== text) box.textContent = text;
+                box.classList.toggle('has-pending', step === 'steer' && pending > 0);
+            }
             const reset = document.getElementById('reset-all-btn');
             if (reset) reset.disabled = !somethingToReset();
-            document.getElementById('apply-btn')?.classList.toggle('idle', pending === 0);   // style only: the button stays enabled
-            renderCoach();
-            renderSliderHint();
-            markTextApply();
         }
 
-        // ---- the strip above the list: what the list on screen follows (display only, no events) ----
-        // One line in every condition, no bars (the bars live in the panel): S the moved concepts, T the request in
-        // force, C the marks of this part. ``data`` is the server's answer (unused: the line comes from page state).
-        function listBasisHtml(data) {
-            const tri = v => `<i class="tri ${v > 0 ? 'up' : 'down'}"></i>`;
-            let what = '';
-            if (CONFIG.exampleMode) {
-                const total = blockMarks.more + blockMarks.less;
-                what = total
-                    ? `your marks in this part: <span class="basis-chip more">${tri(1)}${blockMarks.more} more like this</span>`
-                      + `<span class="basis-chip less">${tri(-1)}${blockMarks.less} less like this</span>`
-                    : 'no marks (all were reset)';
-            } else if (TEXT_ACCUMULATES && document.getElementById('text-input')) {
-                what = reqState.active.length
-                    ? 'your requests ' + reqState.active.map(e => `<span class="basis-chip ${e.sign > 0 ? 'more' : 'less'}">${tri(e.sign)}`
-                        + `${escapeText(e.query || e.phrase)}${e.count > 1 ? ' x' + e.count : ''}</span>`).join('')
-                    : 'no request';
-            } else if (document.getElementById('text-input')) {
-                what = requestInForce ? `your request <q class="basis-request">${escapeText(requestInForce)}</q>` : 'no request';
-            } else {
-                const moved = Object.entries(sentAdjustments).filter(([, v]) => Math.abs(Number(v)) > 0.001);
-                what = moved.length
-                    ? moved.map(([fid, v]) => `<span class="basis-chip ${v > 0 ? 'more' : 'less'}">${tri(v)}`
-                        + `${escapeText(featureLabelMap[fid] || fid)}</span>`).join('')
-                    : 'no concept moved (all at 0)';
+        // The top bar: the study's part, the round, and the thin bar's fill (display only).
+        function renderRoundLabel() {
+            const final = isStudyLocked || isFinalIterationPending || currentIteration > CONFIG.maxIterations;
+            const r = roundStatus(PART_LABEL, currentIteration, CONFIG.maxIterations, final);
+            const label = document.getElementById('round-label');
+            if (label && label.textContent !== r.text) label.textContent = r.text;
+            const bar = document.getElementById('round-progress');
+            if (bar) {
+                bar.setAttribute('aria-valuenow', String(r.pct));
+                if (bar.firstElementChild) bar.firstElementChild.style.width = r.pct + '%';
             }
-            return `<div class="list-basis-line"><span class="list-basis-label">This list follows</span> ${what}</div>`;
         }
 
-        function renderListBasis(data) {
-            const box = document.getElementById('list-basis');
-            const body = document.getElementById('list-basis-body');
-            if (!box || !body) return;
-            if (noChangeText(data)) {   // the no-change note says it, on its own full-width line
-                box.style.display = 'none';
-                return;
+        // The one main button. Three elements share its place and only one shows: Continue (the select step, and the final
+        // list until it is confirmed), Update recommendations (the steer step) and the link on (a finished part).
+        // While a request runs it is disabled and says so.
+        function renderMainButton() {
+            const apply = document.getElementById('apply-btn');
+            if (!apply) return;
+            const text = updating ? 'Updating...' : 'Update recommendations';
+            if (apply.textContent !== text) apply.textContent = text;
+            apply.disabled = updating || !canRequestList() || textReading || isStudyLocked || isFinalIterationPending;
+        }
+
+        // A card is a button while the selection is open and a plain tabbable group otherwise (the plot shows on focus in both).
+        function updateCardRoles() {
+            const open = selectionIsOpen();
+            document.querySelectorAll('.rec-card').forEach(card => {
+                if (open) {
+                    card.setAttribute('role', 'button');
+                    card.setAttribute('aria-pressed', String(card.classList.contains('selected')));
+                    card.removeAttribute('aria-label');
+                } else {
+                    card.setAttribute('role', 'group');
+                    card.removeAttribute('aria-pressed');
+                    card.setAttribute('aria-label', naturalTitle(card.dataset.title || ''));
+                }
+            });
+        }
+
+        // Writes the page's step on the frame: data-step, the instruction, what is dimmed and inert, which button shows.
+        // Called wherever the state changes. Display only: no request is made here, nothing is logged.
+        function applyStep() {
+            const step = currentStep();
+            const steer = step === 'steer';
+            const app = document.getElementById('steer-app');
+            if (app) { app.dataset.step = step; app.dataset.done = String(isStudyLocked); }
+            const sentence = INSTRUCTIONS[instructionKey(step, STEER_KIND, isStudyLocked)] || '';
+            const heading = document.getElementById('instruction');
+            if (heading && heading.textContent !== sentence) heading.textContent = sentence;
+            ['steering-panel', 'prev-adjustments'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.toggleAttribute('inert', !steer);   // dimmed by opacity in the stylesheet, never covered
+                el.hidden = step === 'final';
+            });
+            const approve = document.getElementById('approve-preferences-btn');
+            if (approve) {
+                approve.hidden = steer || isStudyLocked;
+                const label = step === 'final' ? FINAL_LABEL : 'Continue';
+                if (approve.textContent !== label) approve.textContent = label;
             }
-            body.innerHTML = listBasisHtml(data);
-            body.title = body.textContent.replace(/\s+/g, ' ').trim();   // the whole line on hover when it is cut
-            box.style.display = '';
+            const apply = document.getElementById('apply-btn');
+            if (apply) apply.hidden = !steer;
+            const link = document.getElementById('final-continue');
+            if (link) link.hidden = !isStudyLocked;
+            // condition C: the marks are the steer step's
+            document.querySelectorAll('.mark-btn').forEach(button => { button.disabled = !steer; });
+            updateCardRoles();
+            if (FINISH_EARLY_ALLOWED) refreshFinishOffer();   // with the study key off the page never calls it
+            renderRoundLabel();
+            renderMainButton();
+            renderControlState();
+            refreshResolutionGate(false);
         }
 
-        // "Finish with this list": offered from round 2 on, once the selection on the list on screen is confirmed, never on
-        // the starting list or the final list. Display only: the server refuses the request in the other states too.
+        // "Finish with this list" (the study key allow_finish_early, default off: nothing of it is in the page then):
+        // offered from round 2 on, once the selection on the list on screen is confirmed, never on the starting list or
+        // the final list. Display only: the server refuses the request in the other states too.
         function refreshFinishOffer() {
             const btn = document.getElementById('finish-early-btn');
             if (!btn) return;
             const offer = !startingList && preferencesApproved && !isStudyLocked && !isFinalIterationPending
                 && currentIteration >= 2 && currentIteration <= CONFIG.maxIterations;
             btn.hidden = !offer;
-            document.getElementById('action-buttons')?.classList.toggle('has-finish', offer);
             if (!offer) hideFinishConfirm();
         }
+        function setFinishAsk(asking) {
+            document.getElementById('steer-foot')?.classList.toggle('is-asking', asking);
+            document.getElementById('main-action').hidden = asking;
+            document.getElementById('finish-confirm').hidden = !asking;
+        }
         function showFinishConfirm() {
-            document.getElementById('action-buttons').hidden = true;
-            document.getElementById('finish-confirm').hidden = false;
+            setFinishAsk(true);
             document.getElementById('finish-no-btn')?.focus();
-            mirrorConsole();
-            renderCoach();
         }
         function hideFinishConfirm() {
             const box = document.getElementById('finish-confirm');
             if (!box || box.hidden) return;
-            box.hidden = true;
-            document.getElementById('action-buttons').hidden = false;
-            mirrorConsole();
-            renderCoach();
+            setFinishAsk(false);
             moveFocus('#finish-early-btn');   // back where the question was asked
         }
         // The page's own confirmation (no dialog): the list on screen becomes the block's final list. Its confirmed
@@ -1189,86 +643,25 @@
             isStudyLocked = true;
             isFinalIterationPending = false;
             preferencesApproved = true;
-            const phaseDiv = document.getElementById('phase-complete-content');
-            const studyDiv = document.getElementById('study-complete-content');
-            if (phaseDiv && studyDiv) {
-                phaseDiv.style.display = data.is_final_of_study ? 'none' : 'block';
-                studyDiv.style.display = data.is_final_of_study ? 'block' : 'none';
-            }
-            const badge = document.getElementById('iteration-badge');
-            if (badge) badge.textContent = 'Final list';
-            renderRoundMarks(CONFIG.maxIterations + 1, CONFIG.maxIterations);
-            document.getElementById('apply-btn').style.display = 'none';
             hideFinishConfirm();
-            updateApprovalUI();
-            moveFocus('.steering-lock-message .lock-msg-btn');
+            applyStep();
+            moveFocus('#final-continue');
             return true;
         }
 
-        function updateApprovalUI() {
-            refreshFinishOffer();
-            const approvalCard = document.getElementById('approval-card');
-            const approvalBtn = document.getElementById('approve-preferences-btn');
-            const applyBtn = document.getElementById('apply-btn');
-            if (isStudyLocked || isFinalIterationPending) showFinalListCopy();
-            renderApprovalCount();
-            refreshSubLine();
-            // the confirm button is the primary action until the selection is confirmed; then it reads
-            // "Selection confirmed" (its text, which the event log records, is as before)
-            const confirmed = (done, text) => {
-                if (!approvalBtn) return;
-                approvalBtn.classList.toggle('primary', !done);
-                approvalBtn.classList.toggle('readonly-state', done);
-                approvalBtn.textContent = text;
-            };
-
-            if (isStudyLocked) {
-                if (approvalCard) {
-                    approvalCard.classList.add('approved', 'completed', 'fully-locked');
-                }
-                confirmed(true, 'Selection confirmed');
-                if (applyBtn) applyBtn.disabled = true;
-                setSteeringLocked(true);
-                updateFinalLockMessage();
-                return;
-            }
-
-            if (isFinalIterationPending) {
-                if (approvalCard) {
-                    approvalCard.classList.remove('approved', 'completed', 'fully-locked');
-                    approvalCard.classList.toggle('approved', preferencesApproved);
-                }
-                confirmed(preferencesApproved, preferencesApproved ? 'Selection confirmed' : 'Confirm final selection');
-                if (applyBtn) applyBtn.disabled = true;
-                setSteeringLocked(true);
-                updateFinalLockMessage();
-                return;
-            }
-
-            const locked = !canRequestList();
-            if (approvalCard) {
-                approvalCard.classList.remove('fully-locked');
-                approvalCard.classList.toggle('approved', preferencesApproved);
-                approvalCard.classList.toggle('completed', false);
-            }
-            confirmed(preferencesApproved, preferencesApproved ? 'Selection confirmed' : "I'm done with the selection");
-            if (applyBtn) applyBtn.disabled = !canRequestList() || textReading;
-            setSteeringLocked(locked, locked);
-            updateFinalLockMessage();
-            refreshResolutionGate(false);
-            renderControlState();
-        }
-
+        // Continue: the monitoring selection of the list on screen is confirmed (it has no weight; the server logs it).
+        // On the final list the confirmation is also the way on.
         async function approvePreferences() {
             if (!refreshResolutionGate(true)) return;
             if (isStudyLocked || preferencesApproved) return;
             try {
-                const response = await fetch('{{ url_for("sae_steering.approve_preferences") }}', {
+                const response = await fetch(ROUTES.approvePreferences, {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: JSON_CSRF_HEADERS,
                     body: JSON.stringify({
-                        liked_movies: Object.keys(likedMovies).map(Number)
+                        liked_movies: Object.keys(likedMovies).map(Number),   // the block's selection so far (final_liked_*)
+                        selected_on_list: selectedOnList()                    // the ticks of the list on screen
                     })
                 });
 
@@ -1277,30 +670,17 @@
                 }
 
                 preferencesApproved = true;
-
                 if (isFinalIterationPending) {
                     isStudyLocked = true;
                     isFinalIterationPending = false;
-                    if (pendingFinalData) {
-                        const phaseDiv = document.getElementById('phase-complete-content');
-                        const studyDiv = document.getElementById('study-complete-content');
-                        if (phaseDiv && studyDiv) {
-                            if (pendingFinalData.isFinalOfStudy) {
-                                phaseDiv.style.display = 'none';
-                                studyDiv.style.display = 'block';
-                            } else {
-                                phaseDiv.style.display = 'block';
-                                studyDiv.style.display = 'none';
-                            }
-                        }
-                    }
-                    updateApprovalUI();
-                } else {
-                    updateApprovalUI();
+                    applyStep();
+                    window.location.assign(FINAL_NEXT_URL);
+                    return;
                 }
+                applyStep();
                 // focus follows the step: the button is gone, the control it unlocked is next
-                moveFocus(isStudyLocked ? '.lock-msg-btn' : '#text-input, #feature-search-input, .recommendations-scroll .mark-btn');
-                // no toast: step 1 itself turns into "Selection confirmed" (a toast covered it for 2.5 s)
+                moveFocus('#text-input, #feature-search-input, .recommendations-scroll .mark-btn');
+                document.getElementById('steering-panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             } catch (error) {
                 console.error(error);
                 showToast(error.message || 'Could not confirm your selection');
@@ -1381,7 +761,7 @@
         // ------------------------------------------------------------------
         const featureLabelMap = {
             {% for feature in features %}
-            '{{ feature.id }}': '{{ feature.label }}',
+            '{{ feature.id }}': {{ feature.label | tojson }},
             {% endfor %}
         };
 
@@ -1406,18 +786,7 @@
             return (snapAdjustmentValue(value) * SLIDER_SCALE) + SLIDER_CENTER;
         }
 
-        // The direction of a moved slider (nothing at 0; the value beside it says how far; study.css draws the triangle).
-        function localImpactLabel(value) {
-            const numeric = Number(value) || 0;
-            if (Math.abs(numeric) < 1e-6) return '';
-            return numeric > 0 ? 'more' : 'less';
-        }
 
-        function setLocalImpactLabel(featureId, value) {
-            const el = document.getElementById(`slider-impact-${featureId}`);
-            if (!el) return;
-            el.textContent = localImpactLabel(value);
-        }
 
         function adjustmentFromSliderRaw(rawValue) {
             return snapAdjustmentValue((rawValue - SLIDER_CENTER) / SLIDER_SCALE);
@@ -1430,19 +799,43 @@
                     </div>`;
         }
 
+        // The number of a slider is kept (the page and the logs read it) but not shown: the participant reads the scale and the word.
         function valueHtml(featureId, displayValue) {
-            return isToggleMode() ? '' : `<div class="slider-value" id="slider-value-${featureId}">${displayValue}</div>`;
+            return isToggleMode() ? '' : `<div class="slider-value" id="slider-value-${featureId}" hidden>${displayValue}</div>`;
         }
 
-        // The range input of a slider card. In text-only mode it is disabled: the sliders
-        // show the values the text set and the participant corrects by rephrasing (A-8).
-        // Pure; unit-tested in tests/plugins/steering.
-        function sliderControlHtml(featureId, sliderVal, readOnly, label) {
+
+        // The range input of a slider. In text-only mode it is disabled: the sliders show the values the text set and the
+        // participant corrects by rephrasing (A-8). aria-valuetext is the word (syncSlider keeps it). Pure; unit-tested.
+        function sliderControlHtml(featureId, sliderVal, readOnly, label, word = 'No change') {
             const aria = String(label || `Feature ${featureId}`).replace(/"/g, '&quot;');
             return `<input type="range" class="slider-control" id="slider-${featureId}"
-                           data-feature-id="${featureId}" aria-label="${aria}"
+                           data-feature-id="${featureId}" aria-label="${aria}" aria-valuetext="${word}"
                            min="0" max="${SLIDER_MAX}" step="10" value="${sliderVal}"${readOnly ? ' disabled aria-readonly="true"' : ''}>`;
         }
+
+        // The track: the range input and five ticks under it (the middle one taller). Pure; unit-tested.
+        function sliderTrackHtml(inputHtml) {
+            return `<div class="slider-track">${inputHtml}<div class="slider-ticks" aria-hidden="true"><i></i><i></i><i class="mid"></i><i></i><i></i></div></div>`;
+        }
+
+        // One concept as a slim row: its name, the track, the hidden number. The word of a moved slider sits in the corner
+        // (data-word, drawn by the stylesheet). Used by the grid, the injected text sliders and Previous adjustments, so a
+        // concept has the same markup and the same ids wherever it is. Pure; unit-tested.
+        function sliderCardHtml(fid, label, description, value, readOnly, extraClass) {
+            const snapped = snapAdjustmentValue(value || 0);
+            const word = sliderWord(snapped);
+            const dir = snapped > 0.05 ? ' active-boost' : (snapped < -0.05 ? ' active-suppress' : '');
+            const control = isToggleMode()
+                ? toggleControlsHtml(fid)
+                : sliderTrackHtml(sliderControlHtml(fid, sliderRawFromAdjustment(snapped), readOnly, label, word)) + valueHtml(fid, formatAdjustmentValue(snapped));
+            return `<div class="slider-card${dir}${extraClass ? ' ' + extraClass : ''}${readOnly ? ' slider-readonly' : ''}" id="slider-card-${fid}"
+                         title="${escapeText(description || label || '')}" data-word="${snapped ? word : ''}">
+                        <div class="slider-label">${escapeText(label || 'Neuron N' + fid)}</div>
+                        ${control}
+                    </div>`;
+        }
+
 
         // A-18: what a new text request does to the values the previous one set.
         // ``previous``: {featureId: value} set by earlier text; ``adjustments``: the
@@ -1562,8 +955,10 @@
             if (!change) return;
             pushControlChange(change);
             // trigger and label: how and which concept moved (step-by-step record, 2026-11-28)
+            // place: the concept grid or Previous adjustments (an edit of an earlier adjustment is told from a move in the grid)
+            const place = document.getElementById(`slider-card-${featureId}`)?.closest('#prev-adjustments-body') ? 'history' : 'grid';
             logUiEvent('ui-event', { action: 'slider-change', source: 'slider', feature_id: featureId,
-                label: featureLabelMap[featureId] || null, trigger, before: change.before, after: change.after });
+                label: featureLabelMap[featureId] || null, trigger, place, before: change.before, after: change.after });
         }
 
         // Read-only signed bars of the concepts a step moved: the text bridge (T) and the marks (C) draw the same.
@@ -1580,7 +975,7 @@
                                     <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
                                         style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
                             }).join('')}
-                            <div class="text-bridge-legend"><span><i class="tri up"></i>more of it</span><span><i class="tri down"></i>less of it</span><span>a longer bar acts more</span></div>
+                            <div class="text-bridge-legend"><span><i class="tri up"></i>more of it</span><span><i class="tri down"></i>less of it</span></div>
                         </div>`;
         }
 
@@ -1595,34 +990,27 @@
                 .map(([id, d]) => ({ movie_id: Number(id), direction: d }));
         }
 
-        // ``earlier``: the marks sent in earlier rounds of this part, {more, less} (they still act; display only).
-        function marksCountText(marks, earlier) {
+        // C: one line for the marks on the list on screen (the earlier marks are in Previous adjustments). Pure; unit-tested.
+        function marksCountText(marks) {
             const list = exampleMarksPayload(marks);
             const more = list.filter(m => m.direction === 1).length;
-            const less = list.length - more;
-            const before = earlier || { more: 0, less: 0 };
-            const still = before.more + before.less
-                ? `Marks from earlier rounds still act (${before.more} more, ${before.less} less).` : '';
-            if (!list.length) return still ? `No new marks in this round. ${still}` : 'No marks in this round yet.';
-            return `In this round: ${more} “more like this”, ${less} “less like this”.${still ? ' ' + still : ''}`;
+            return `More: ${more}, Less: ${list.length - more}`;
         }
 
-        let markShown = [];   // C: the bars last computed for the marks (the locked view shows them)
+
         function renderExampleBars(shown) {
-            if (Array.isArray(shown)) markShown = shown;
             const box = document.getElementById('example-bars');
             if (box) box.innerHTML = conceptBarsHtml(shown, 'Concepts moved by your marks (read-only)');
             const count = document.getElementById('example-marks-count');
-            if (count) count.textContent = marksCountText(exampleMarks, blockMarks);
-            renderMarkStats();
-            fitBars(box);
+            if (count) count.textContent = marksCountText(exampleMarks);
         }
 
-        function markBarHtml(movieId) {
+        function markBarHtml(movieId, movieTitle) {
             const mark = exampleMarks[movieId] || 0;
             const locked = steeringIsLocked() || isStudyLocked;
+            // the visible text is "More" / "Less" (the rest is hidden by the layout): the name says it all, with the movie
             const button = (dir, cls, text) => `<button type="button" class="mark-btn ${cls}${mark === dir ? ' active' : ''}"
-                aria-pressed="${mark === dir}" ${locked ? 'disabled' : ''}
+                aria-pressed="${mark === dir}" aria-label="${escapeText(text + (movieTitle ? ': ' + movieTitle : ''))}" ${locked ? 'disabled' : ''}
                 onclick="event.stopPropagation(); markFromButton(this, ${dir})"
                 onkeydown="event.stopPropagation()"><span class="mk-w">${text.replace(' like this', '<span class="mk-rest"> like this</span>')}</span></button>`;
             return `<div class="rec-mark-bar" role="group" aria-label="Steer with this movie">
@@ -1692,138 +1080,18 @@
                 { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
         }
 
+        // T: the requests that act are chips in Previous adjustments.
         function renderRequestsInForce() {
-            const box = document.getElementById('text-requests');
-            const list = document.getElementById('text-requests-list');
-            if (!box || !list) return;
-            const legend = document.getElementById('sk-req-legend');
-            if (TEXT_ACCUMULATES) {
-                box.style.display = reqState.acting.length ? '' : 'none';
-                list.innerHTML = reqState.acting.map(e => requestChipHtml(e, true)).join('');
-                if (legend) legend.textContent = reqState.acting.some(e => e.new) ? 'dashed: waits for Get Recommendations' : '';
-                fitRequestChips();
-                renderControlState();
-                return;
-            }
-            box.style.display = requestInForce ? '' : 'none';
-            list.innerHTML = requestInForce
-                ? `<span class="text-request-chip">“${escapeText(requestInForce)}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>`
-                : '';
-            fitRequestChips();
-            renderControlState();
+            renderPrevAdjustments();
         }
+
 
         // T: the requests are chips on at most two rows (three in a tall console). The older ones that act already fold into
         // "+n earlier" (the ones that wait fold last); the button opens them in the same place, "Show fewer" closes them. The
         // buttons sit beside the list, never inside it (the list is replaced as a whole on every change). Display only.
-        let foldOpen = false;
-        let fitting = false;
-        function fitRequestChips() {
-            const wrap = document.getElementById('sk-reqs');
-            const list = document.getElementById('text-requests-list');
-            const box = document.getElementById('text-requests');
-            if (!wrap || !list || !box || fitting) return;
-            fitting = true;
-            try {
-                const chips = Array.from(list.querySelectorAll('.text-request-chip'));
-                const reset = () => {
-                    wrap.querySelectorAll('#req-fold, #req-unfold').forEach(node => node.remove());
-                    wrap.classList.remove('sk-open');
-                    wrap.style.removeProperty('--sk-reqmax');
-                    chips.forEach(chip => { chip.style.display = ''; });
-                };
-                reset();
-                if (!chips.length || box.style.display === 'none') return;
-                const zone = box.closest('.text-steering');
-                const field = document.getElementById('text-input');
-                // the box and its hint keep their room: the zone does not overflow and the box keeps about three lines (56 px)
-                const room = () => !zone || (zone.scrollHeight <= zone.clientHeight + 1 && (!field || field.offsetHeight >= 56));
-                const rows = extra => new Set(chips.filter(chip => chip.style.display !== 'none').concat(extra ? [extra] : [])
-                    .map(node => node.offsetTop)).size;
-                const attempt = (limit, compact) => {
-                    reset();
-                    box.classList.toggle('sk-compact', compact);
-                    if (rows() <= limit) return room();
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'sk-chip-earlier';
-                    wrap.insertBefore(btn, list);
-                    if (foldOpen) {
-                        btn.id = 'req-unfold';
-                        btn.textContent = 'Show fewer';
-                        btn.title = 'Show only the newest requests';
-                        wrap.classList.add('sk-open');
-                        wrap.style.setProperty('--sk-reqmax', (compact ? limit * 26 + (limit - 1) * 3 : limit * 28 + (limit - 1) * 4) + 'px');
-                        return room();
-                    }
-                    btn.id = 'req-fold';
-                    const order = chips.map((chip, k) => k).sort((a, b) =>
-                        (chips[a].classList.contains('is-new') ? 1 : 0) - (chips[b].classList.contains('is-new') ? 1 : 0) || a - b);
-                    const names = [];
-                    let hidden = 0;
-                    const hideNext = () => {
-                        const chip = chips[order[hidden]];
-                        chip.style.display = 'none';
-                        names.push(chip.firstChild ? chip.firstChild.textContent.trim() : '');
-                        hidden += 1;
-                        btn.textContent = `+${hidden} earlier`;
-                    };
-                    hideNext();
-                    while (rows(btn) > limit && hidden < chips.length) hideNext();
-                    btn.title = names.join(', ') + ' (click to show all)';
-                    return room();
-                };
-                // two rows (three in a tall console); when the zone would not hold the box and its hint, chips 2 px lower, then one row fewer
-                const tall = (parseInt(getComputedStyle(document.body).getPropertyValue('--sk-con'), 10) || 186) >= 205;
-                const plans = tall ? [[3, false], [3, true], [2, false], [2, true], [1, true]] : [[2, false], [2, true], [1, true]];
-                let plan = 0;
-                while (!attempt(plans[plan][0], plans[plan][1]) && plan < plans.length - 1) plan += 1;
-                if (!wrap.querySelector('#req-fold, #req-unfold')) foldOpen = false;
-            } finally {
-                fitting = false;
-            }
-        }
 
-        // T and C: the bars show as many rows as the zone holds, never a half row (the weakest go first; display only).
-        function fitBars(box) {
-            const col = box ? box.closest('.sk-bars-col') : null;
-            if (!col) return;
-            const rows = Array.from(box.querySelectorAll('.text-bridge-row'));
-            rows.forEach(row => { row.style.display = ''; });
-            let shown = rows.length;
-            while (shown > 1 && col.scrollHeight > col.clientHeight + 1) {
-                shown -= 1;
-                rows[shown].style.display = 'none';
-            }
-        }
 
-        ['detected-tags-container', 'example-bars'].forEach(id => {
-            const box = document.getElementById(id);
-            if (box) new MutationObserver(() => fitBars(box)).observe(box, { childList: true });
-        });
 
-        function renderMarkStats() {
-            const list = exampleMarksPayload(exampleMarks);
-            const more = list.filter(m => m.direction === 1).length;
-            const less = list.length - more;
-            const box = document.getElementById('example-stats');
-            if (!box) return;
-            [['more', more], ['less', less]].forEach(([kind, n]) => {
-                const stat = box.querySelector('.sk-stat.' + kind);
-                if (!stat) return;
-                stat.classList.toggle('zero', n === 0);
-                const num = stat.querySelector('.sk-n');
-                if (num && num.textContent !== String(n)) num.textContent = String(n);
-            });
-        }
-
-        // T: the button is lit while the box holds text (style only; it applies the request as before)
-        function markTextApply() {
-            const btn = document.getElementById('parse-text-btn');
-            const box = document.getElementById('text-input');
-            // lit only while the box holds text that is not applied yet (a second press would repeat the request)
-            if (btn && box) btn.classList.toggle('sk-apply-on', !!pendingTextToApply(box.value, appliedTextQuery));
-        }
 
         // T: the bars of the whole acting state (the active clauses and this round's draft), under their heading
         function reqBarsHtml(shown) {
@@ -1832,7 +1100,7 @@
         }
 
         // T: the x on a clause chip. Every count of the clause goes from the active clauses and this round's draft; it
-        // acts with the next Get Recommendations (the footer counts it as a change waiting).
+        // acts with the next list (the footer counts it as a change waiting).
         async function removeClause(key) {
             const entry = reqState.acting.find(e => e.key === key);
             if (!entry) return false;
@@ -1929,7 +1197,7 @@
             return String(value || '').replace(/\s+/g, ' ').trim();
         }
         // While the server reads a request: a spinner line in the panel, the box and its button disabled, and
-        // Get Recommendations disabled until the answer is back (found or nothing found). Display only.
+        // Update recommendations disabled until the answer is back (found or nothing found). Display only.
         function setTextReading(on) {
             textReading = on;
             const line = document.getElementById('text-reading');
@@ -1938,11 +1206,7 @@
             if (box) box.disabled = on;
             const btn = document.getElementById('parse-text-btn');
             if (btn) btn.disabled = on;
-            const apply = document.getElementById('apply-btn');
-            if (apply) {
-                if (on) apply.disabled = true;
-                else apply.disabled = !canRequestList() || isStudyLocked || isFinalIterationPending;
-            }
+            renderMainButton();
         }
         function pendingTextToApply(inputValue, appliedQuery) {
             const query = String(inputValue || '').replace(/\s+/g, ' ').trim();   // as normaliseRequest
@@ -1951,7 +1215,7 @@
 
         // Returns true when the text was parsed and matched something (or was empty
         // and nothing was asked), false on error / no match. `implicit` marks an apply
-        // triggered by "Get Recommendations" instead of "Apply Text Preferences".
+        // triggered by "Update recommendations" instead of "Apply".
         async function applyTextSteering(options = {}) {
             const implicit = !!(options && options.implicit === true);
             const trigger = (options && options.trigger) || (implicit ? 'get-recommendations' : 'button');
@@ -2064,7 +1328,6 @@
                 requestInForce = query;
                 if (TEXT_ACCUMULATES && data.requests) reqState = data.requests;
                 renderRequestsInForce();
-                markTextApply();
                 // no "applied" toast: the list has not changed yet; the footer line says when the request acts
                 if (trigger === 'undo') showToast('Your last change was undone.');
                 return true;
@@ -2080,10 +1343,11 @@
         async function resetAllControls() {
             // the footer line: a reset of something the list on screen followed is a change for the next list
             resetPending = resetPending || Object.values(sentAdjustments).some(v => Math.abs(Number(v)) > 0.001)
-                || !!listTextQuery || (blockMarks.more + blockMarks.less) > 0
+                || !!listTextQuery || clickHistory.length > 0
                 || (TEXT_ACCUMULATES && listRequestsKey !== '');
-            blockMarks.more = 0;
-            blockMarks.less = 0;
+            const movedBefore = movedConceptIds();   // S: their tiles are in Previous adjustments; they go back to the grid below
+            clickHistory = [];
+            removedMarks.clear();
             textSetValues = {};
             requestInForce = '';
             appliedTextQuery = '';
@@ -2107,25 +1371,30 @@
             if (container) container.innerHTML = '';
             const noMatchBox = document.getElementById('text-steering-no-match');
             if (noMatchBox) noMatchBox.style.display = 'none';
-            const previouslyLikedIds = Object.keys(likedMovies);
-            previouslyLikedIds.forEach(movieId => {
-                delete likedMovies[movieId];
-                delete likedInIteration[movieId];
-            });
-            previouslyLikedIds.forEach(syncCardSelectionUI);
-            snapshotIterationFeedback();
-            renderActivityHistory();
+            // The movies selected on the lists are monitoring, not steering: a reset leaves them (and their ticks) alone.
+            // With selection_scope "legacy" a reset took them back too (the earlier page); that stays behind the key.
+            if (SELECTION_LEGACY) {
+                const previouslyLikedIds = Object.keys(likedMovies);
+                previouslyLikedIds.forEach(movieId => { delete likedMovies[movieId]; delete likedInIteration[movieId]; });
+                previouslyLikedIds.forEach(syncCardSelectionUI);
+                snapshotIterationFeedback();
+            }
+            let reset = false;
             try {
-                await fetch(ROUTES.resetSteering, {
+                const response = await fetch(ROUTES.resetSteering, {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: JSON_CSRF_HEADERS,
                     body: JSON.stringify({ scope: 'all-features', trigger: 'manual-ui-reset' })
                 });
+                reset = response.ok;
             } catch (error) {
                 console.error('reset failed', error);
             }
-            showToast('All controls and movie selections were reset.');
+            renderPrevAdjustments();   // nothing acts now: the history is empty
+            returnTilesToGrid(movedBefore);   // the concepts that were in it are back among the others, at 0
+            // the page shows the reset as it was made; the server's answer decides what the participant is told
+            showToast(reset ? 'All controls were reset.' : 'Could not reset on the server. Please reload the page and try again.');
             renderControlState();
         }
 
@@ -2161,10 +1430,9 @@
                 }
             }
 
-            const allExcluded = [
-                ...(window.excludedMoviesFromText || []),
-                ...Object.keys(likedMovies).map(Number)
-            ];
+            // The movies selected on a list are monitoring only: they are never sent as excluded (the request is the same
+            // with and without a selection; the server's record of them is liked_movies).
+            const allExcluded = [...(window.excludedMoviesFromText || [])];
 
             // Exactly the values this payload was computed from. Only these may be
             // marked as sent when the response arrives (A-0): the live state can have
@@ -2172,20 +1440,6 @@
             const sentSnapshot = Object.assign({}, featureAdjustments);
 
             return { filteredAdjustments: deltaAdjustments, suppressedFeatures, allExcluded, controlState, sentSnapshot };
-        }
-
-        // Mark as sent exactly what was sent (pure; unit-tested in tests/plugins/steering).
-        // A round that changed nothing: the server says so, the page tells why the list changed little.
-        function noChangeText(data) {
-            return data && data.steering_changed === false ? String(data.no_change_message || '') : '';
-        }
-
-        function showNoChangeNote(data) {
-            const box = document.getElementById('no-change-note');
-            if (!box) return;
-            const text = noChangeText(data);
-            box.textContent = text;
-            box.style.display = text ? '' : 'none';
         }
 
         function commitSentSnapshot(sent, snapshot) {
@@ -2227,9 +1481,8 @@
                 const ok = await applyTextSteering({ implicit: true });
                 if (!ok) return;
             }
-            const loadingOverlay = document.getElementById('loading-overlay');
-            loadingOverlay.classList.remove('hidden');
-
+            updating = true;   // the main button is disabled and says so while the list is fetched
+            renderMainButton();
             try {
                 const { filteredAdjustments, suppressedFeatures, allExcluded, controlState, sentSnapshot } = buildAdjustmentPayload();
 
@@ -2274,8 +1527,25 @@
                     recordActivity();
                     // condition C: this round's marks now act (the server added them to the block's); a new list,
                     // a new round. The bars keep showing what acts.
-                    exampleMarksPayload(exampleMarks).forEach(m => { if (m.direction === 1) blockMarks.more += 1; else blockMarks.less += 1; });
+                    // the marks of this list are now earlier marks (the history lists them, with the list they were made on)
+                    exampleMarksPayload(exampleMarks).forEach(m => {
+                        const card = document.querySelector(`.rec-card[data-movie-id="${m.movie_id}"]`);
+                        clickHistory.push({ round: currentIteration, movie_id: m.movie_id, title: (card && card.dataset.title) || `Movie ${m.movie_id}`, direction: m.direction });
+                    });
+                    removedMarks.clear();
                     Object.keys(exampleMarks).forEach(movieId => { delete exampleMarks[movieId]; });
+
+                    // The page's state moves to the new list BEFORE it is drawn: if drawing fails, the page still agrees with
+                    // the server (a new list that waits for its selection), never the steer state of the list that was left.
+                    if (data.iteration) {
+                        currentIteration = data.iteration;
+                        if (window.StudyEventLog) window.StudyEventLog.setContext({ iteration: currentIteration });
+                    }
+                    leaveStartingList();
+                    // every new list opens with its select step (the final list too, which has nothing after it)
+                    if (data.is_final_iteration) isFinalIterationPending = true;
+                    preferencesApproved = false;
+
                     if (CONFIG.exampleMode) renderExampleBars(data.example_shown || []);
 
                     if (CONFIG.enableComparison) {
@@ -2288,38 +1558,11 @@
                     if (data.updated_features && document.getElementById('sliders-container')) {
                         rebuildSliderGrid(data.updated_features);
                     }
-                    keepMovedSlidersOnScreen();
-                    fitSliderGrid();
-                    showNoChangeNote(data);
-                    renderListBasis(data);
+                    renderPrevAdjustments();   // the concepts moved by this list, the requests and the marks that act now
+                    const history = document.getElementById('prev-adjustments');
+                    if (history) history.open = false;   // collapsed again for the next list
 
-                    if (data.iteration) {
-                        currentIteration = data.iteration;
-                        if (window.StudyEventLog) window.StudyEventLog.setContext({ iteration: currentIteration });
-                        const maxIter = {{ max_iterations }};
-                        const badge = document.getElementById('iteration-badge');
-                        if (currentIteration > maxIter) {
-                            badge.textContent = 'Final list';
-                        } else {
-                            badge.innerHTML = 'Round <span id="current-iteration">' + currentIteration + '</span> of ' + maxIter;
-                        }
-                        renderRoundMarks(currentIteration, maxIter);
-                    }
-
-                    leaveStartingList();
-                    if (data.is_final_iteration) {
-                        isFinalIterationPending = true;
-                        preferencesApproved = false;
-                        pendingFinalData = {
-                            isSequential: !!data.is_sequential,
-                            isFinalOfStudy: !!data.is_final_of_study
-                        };
-                        document.getElementById('apply-btn').style.display = 'none';
-                    } else {
-                        preferencesApproved = false;
-                    }
-
-                    updateApprovalUI();
+                    applyStep();
                     moveFocus('.recommendations-scroll .rec-card');   // the new list is next
                     lastSearchQuery = '';
                     lastSearchResultIds = [];
@@ -2342,8 +1585,6 @@
                         textInput.dispatchEvent(new Event('input'));
                     }
                     loadSteeringSuggestions();
-                    const previousTextQueryBox = document.getElementById('previous-text-query');
-                    if (previousTextQueryBox) previousTextQueryBox.style.display = 'none';
                     const textNoMatchBox = document.getElementById('text-steering-no-match');
                     if (textNoMatchBox) textNoMatchBox.style.display = 'none';
 
@@ -2355,12 +1596,20 @@
                 console.error('Error:', error);
                 showToast('Error getting recommendations: ' + error.message);
             } finally {
-                loadingOverlay.classList.add('hidden');
+                updating = false;
+                applyStep();   // the page follows its state, also when drawing the new list failed half way
             }
         }
 
         document.getElementById('apply-btn').addEventListener('click', () => runBusy(fetchAndRender));
-        document.getElementById('approve-preferences-btn')?.addEventListener('click', approvePreferences);
+        // The skip link goes to what the step asks for: the control in the steer step, else the main button (the control is inert).
+        document.getElementById('skip-to-steering')?.addEventListener('click', event => {
+            event.preventDefault();
+            moveFocus(currentStep() === 'steer'
+                ? '#text-input, #feature-search-input, .recommendations-scroll .mark-btn, #apply-btn'
+                : '#approve-preferences-btn, #final-continue');
+        });
+        document.getElementById('approve-preferences-btn')?.addEventListener('click', () => runBusy(approvePreferences));
         document.getElementById('finish-early-btn')?.addEventListener('click', showFinishConfirm);
         document.getElementById('finish-no-btn')?.addEventListener('click', hideFinishConfirm);
         document.getElementById('finish-yes-btn')?.addEventListener('click', () => runBusy(finishBlockEarly));
@@ -2368,18 +1617,23 @@
         document.getElementById('parse-text-btn')?.addEventListener('click', () => runBusy(() => applyTextSteering({ trigger: 'button' })));
         document.getElementById('reset-all-btn')?.addEventListener('click', () => runBusy(resetAllControls));
         document.getElementById('undo-btn')?.addEventListener('click', () => runBusy(undoLastChange));
-        document.getElementById('text-requests')?.addEventListener('click', event => {
-            if (event.target && event.target.dataset && event.target.dataset.removeKey) {
+        // Previous adjustments: every Remove goes through the page's own path (S: the slider, T: the request's x, C: the mark).
+        document.getElementById('prev-adjustments-body')?.addEventListener('click', event => {
+            const button = event.target.closest ? event.target.closest('button') : null;
+            if (!button) return;
+            const data = button.dataset;
+            if (data.removeSlider !== undefined) {
+                removeMovedSlider(data.removeSlider);
+                moveFocus('#prev-adjustments-body .prev-remove, #prev-adjustments-summary');
+            } else if (data.removeKey !== undefined) {
                 logUiEvent('ui-event', { action: 'remove-request', source: 'text' });
-                const key = event.target.dataset.removeKey;
-                runBusy(() => removeClause(key)).then(() => moveFocus('#text-requests-list .text-request-remove, #text-input'));
-            } else if (event.target && event.target.id === 'req-fold') {
-                foldOpen = true; fitRequestChips(); moveFocus('#req-unfold');
-            } else if (event.target && event.target.id === 'req-unfold') {
-                foldOpen = false; fitRequestChips(); moveFocus('#req-fold');
-            } else if (event.target && event.target.dataset && event.target.dataset.removeRequest) {
+                runBusy(() => removeClause(data.removeKey)).then(() => moveFocus('#prev-adjustments-body .text-request-remove, #text-input'));
+            } else if (data.removeRequest !== undefined) {
                 logUiEvent('ui-event', { action: 'remove-request', source: 'text' });
                 runBusy(() => removeRequestInForce('remove', true)).then(() => moveFocus('#text-input'));
+            } else if (data.removeMark !== undefined) {
+                const [round, movieId] = data.removeMark.split(':').map(Number);
+                runBusy(() => removeEarlierMark(round, movieId)).then(() => moveFocus('#prev-adjustments-body .prev-remove, #prev-adjustments-summary'));
             }
         });
         // Enter applies the request (Shift+Enter is a new line); the box keeps its length limit.
@@ -2395,7 +1649,7 @@
             if (!textInput || !counter) return;
             const update = () => {
                 const length = textInput.value.length;
-                counter.textContent = `${length} / ${TEXT_STEERING_MAX_CHARS}`;
+                counter.textContent = length ? `${length} / ${TEXT_STEERING_MAX_CHARS}` : '';   // nothing before the first character
                 counter.classList.toggle('text-danger', length >= TEXT_STEERING_MAX_CHARS);
             };
             textInput.addEventListener('input', update);
@@ -2419,19 +1673,8 @@
             renderRequestsInForce();
         }
         controlStateReady = true;
-        updateApprovalUI();
-
-        // ------------------------------------------------------------------
-        // Render recommendations with click-to-select cards & tooltip
-        // ------------------------------------------------------------------
-        function renderGenrePills(metadata) {
-            const genres = String(metadata || '')
-                .split('|')
-                .map(x => x.trim())
-                .filter(Boolean)
-                .slice(0, 3);
-            return genres.map(genre => `<span class="rec-genre-pill">${genre}</span>`).join('');
-        }
+        renderPrevAdjustments();
+        applyStep();
 
         // MovieLens keeps a leading article at the end ("Lion King, The (1994)"); the card shows the natural order
         // ("The Lion King (1994)"). Display only: the stored title (data-title, the history, the logs) is untouched.
@@ -2448,9 +1691,9 @@
         }
 
         // The card's title row (display only). The title is split into spans that the stylesheet shows differently: the name
-        // (cut at a colon when it is long), the part after the colon (hidden when cut), the year (drawn beside the genre).
-        // The spans' text and the spaces between them add up to the title, byte for byte, so the card's text, which the
-        // click log records, does not change. Pure; unit-tested in tests/plugins/steering.
+        // (cut at a colon when it is long, one line with an ellipsis), the part after the colon (hidden when cut) and the year
+        // (always shown). The spans' text and the spaces between them add up to the title, byte for byte, so the card's text,
+        // which the click log records, does not change. Pure; unit-tested in tests/plugins/steering.
         function splitCardTitle(title) {
             const full = String(title || '');
             const m = full.match(/^(.*?)(\s*)\((\d{4})\)$/);
@@ -2471,13 +1714,15 @@
                 return;
             }
 
+            // A card: the poster, a one-line title with its year, and (in C) the two marks. Its role follows the step
+            // (updateCardRoles); the plot is the popover (hover and keyboard focus) and, without a hover, a clamp under the title.
             container.innerHTML = recommendations.map((rec, idx) => {
                 const movieId = rec.movie_idx || rec.movie_id;
                 const isSelected = !!likedMovies[movieId];
 
                 let posterContent;
                 if (rec.url && rec.url !== 'None' && rec.url !== null && rec.url !== '') {
-                    posterContent = `<img src="${rec.url}" alt="${escapeText(naturalTitle(rec.title || ''))}" onerror="this.style.display='none'; this.parentNode.classList.add('sk-nopic');" />`;
+                    posterContent = `<img src="${rec.url}" alt="${escapeText(naturalTitle(rec.title || ''))}" loading="lazy" onerror="this.style.display='none'; this.parentNode.classList.add('sk-nopic');" />`;
                 } else {
                     posterContent = '';
                 }
@@ -2486,14 +1731,10 @@
                 const safeTitle = (rec.title || '').replace(/"/g, '&quot;');
                 const shownTitle = escapeText(naturalTitle(rec.title || ''));
                 const titleParts = splitCardTitle(naturalTitle(rec.title || ''));
-                const titleCut = !!titleParts.rest;
-                const titleHtml = titleParts.html;
                 const safeMetadata = (rec.metadata || '').replace(/"/g, '&quot;');
                 const safeUrl = (rec.url || '').replace(/"/g, '&quot;');
                 const selectedClass = isSelected ? ' selected' : '';
-
                 const markClass = CONFIG.exampleMode ? ' with-marks' : '';
-                const pressed = (startingList || isStudyLocked) ? '' : ` aria-pressed="${isSelected}"`;
                 return `
                     <div class="rec-card${selectedClass}${markClass}"
                         data-movie-id="${movieId}"
@@ -2503,22 +1744,19 @@
                         data-title="${safeTitle}"
                         data-url="${safeUrl}"
                         data-meta="${safeMetadata}"
-                        role="button"${pressed}
-                        tabindex="${isStudyLocked ? '-1' : '0'}"
+                        role="button" aria-pressed="${isSelected}"
+                        tabindex="0"
                         onclick="toggleLikeFromCard(this)"
                         onkeydown="onRecommendationKeydown(event, this)">
-                        ${isSelected ? '<div class="rec-selected-badge">Selected</div>' : ''}
-                        <div class="rec-poster" data-overview="${safeOverview}">${posterContent}</div>
-                        <div class="rec-hover-info">
-                            <div class="rec-title${titleCut ? ' sk-cut' : ''}${titleParts.year ? '' : ' sk-ny'}" title="${shownTitle}">${titleHtml}</div>
-                            <div class="rec-genres">${renderGenrePills(rec.metadata || '')}</div>
-                        </div>
-                        ${CONFIG.exampleMode ? markBarHtml(movieId) : ''}
+                        ${isSelected ? '<div class="selected-badge rec-selected-badge">Selected</div>' : ''}
+                        <div class="rec-poster">${posterContent}</div>
+                        <div class="rec-title${titleParts.rest ? ' sk-cut' : ''}" title="${shownTitle}">${titleParts.html}</div>
+                        ${CONFIG.exampleMode ? markBarHtml(movieId, naturalTitle(rec.title || '')) : ''}
                     </div>
                 `;
             }).join('');
-            attachTooltips(container);
-            renderApprovalCount();
+            updateCardRoles();
+            renderControlState();
         }
 
         // The plot popover: one element, opened beside the card in hover (after a short delay) and in keyboard focus.
@@ -2569,7 +1807,8 @@
             });
             document.addEventListener('focusin', e => {
                 const card = e.target.closest && e.target.closest('.rec-card');
-                if (card && e.target === card && card.matches(':focus-visible')) arm(card); else if (!card) hide();
+                const own = card && (e.target === card || e.target.classList.contains('mark-btn'));   // the card or its mark buttons (C)
+                if (own && e.target.matches(':focus-visible')) arm(card); else if (!card) hide();
             });
             document.addEventListener('focusout', hide);
             document.addEventListener('click', hide);
@@ -2589,7 +1828,7 @@
         }
 
         function toggleLikeFromCard(card) {
-            if (isStudyLocked || startingList) return;   // the starting list is not selected from
+            if (!selectionIsOpen()) return;   // outside the select step a click on a card selects nothing
             const movieId = parseInt(card.dataset.movieId, 10);
             if (Number.isNaN(movieId)) return;
             const title = card.dataset.title || card.querySelector('.rec-title')?.textContent || '';
@@ -2610,32 +1849,28 @@
                 if (card.hasAttribute('aria-pressed')) card.setAttribute('aria-pressed', String(isSelected));
                 const existingBadge = card.querySelector('.rec-selected-badge');
                 if (isSelected && !existingBadge) {
-                    card.insertAdjacentHTML('afterbegin', '<div class="rec-selected-badge">Selected</div>');
+                    card.insertAdjacentHTML('afterbegin', '<div class="selected-badge rec-selected-badge">Selected</div>');
                 } else if (!isSelected && existingBadge) {
                     existingBadge.remove();
                 }
             });
-            renderApprovalCount();
+            renderControlState();
         }
 
-        // Step 1 once confirmed: one line, the button's "Selection confirmed" and how many movies of this list are
-        // selected (display only). Pure text; unit-tested in tests/plugins/steering.
+        // The foot while a selection is open: how many movies of the list on screen are selected (display only).
+        // Pure text; unit-tested in tests/plugins/steering.
+        // The movies ticked on the list on screen: the block's selection is cumulative (likedMovies), a tick belongs to the list
+        // it was made on (likedInIteration); the ones restored from earlier lists after a reload belong to list 0.
+        function selectedOnList() {
+            return Object.keys(likedMovies).filter(id => likedInIteration[id] === currentIteration).map(Number);
+        }
+
         function selectedCountText(n) {
             return `${n} movie${n === 1 ? '' : 's'} selected`;
         }
 
-        function renderApprovalCount() {
-            const box = document.getElementById('approval-count');
-            if (!box) return;
-            const n = document.querySelectorAll('.recommendations-scroll .rec-card.selected').length;
-            const text = selectedCountText(n);   // "3 movies selected": the number is drawn large, the text is the same string
-            box.innerHTML = '<span class="sk-n">' + n + '</span>' + escapeText(text.slice(String(n).length));
-            box.dataset.count = String(n);
-            renderCoach();
-        }
-
         function toggleLike(movieId, title, url, metadata, context = {}) {
-            if (isStudyLocked) return;
+            if (!selectionIsOpen()) return;
             // no toast per movie: the card's own selected state says it (UI review 2026-11-28)
             if (likedMovies[movieId]) {
                 delete likedMovies[movieId];
@@ -2647,7 +1882,6 @@
             syncCardSelectionUI(movieId);
             logFeedback(movieId, likedMovies[movieId] ? 'like' : 'neutral', context);
             snapshotIterationFeedback();
-            renderActivityHistory();
         }
 
         function logFeedback(movieId, action, context = {}) {
@@ -2662,6 +1896,9 @@
                     rank: context.rank ?? null,
                     list_id: context.list_id ?? null
                 })
+            }).then(response => {
+                // 409: the click was made on another list (a second tab moved on); the server stored nothing
+                if (response.status === 409) showToast('This page shows an older list. Please reload the page.');
             }).catch(() => {});
         }
 
@@ -2679,52 +1916,25 @@
             setTimeout(() => { el.remove(); }, duration + 350);
         }
 
-        // ------------------------------------------------------------------
-        // Tooltip: single global element on <body>, never clipped
-        // ------------------------------------------------------------------
-        const globalTip = document.createElement('div');
-        globalTip.className = 'rec-tooltip';
-        document.body.appendChild(globalTip);
-
-        function attachTooltips(container) {
-            container.querySelectorAll('.rec-card').forEach(card => {
-                card.addEventListener('mouseenter', () => {
-                    const text = card.dataset.overview;
-                    if (!text) return;
-                    globalTip.textContent = text;
-                    globalTip.style.display = 'block';
-                    const rect = card.getBoundingClientRect();
-                    let top = rect.top - globalTip.offsetHeight - 8;
-                    if (top < 4) top = rect.bottom + 8;
-                    let left = rect.left + rect.width / 2 - globalTip.offsetWidth / 2;
-                    left = Math.max(4, Math.min(left, window.innerWidth - globalTip.offsetWidth - 4));
-                    globalTip.style.top = top + 'px';
-                    globalTip.style.left = left + 'px';
-                });
-                card.addEventListener('mouseleave', () => {
-                    globalTip.style.display = 'none';
-                });
-            });
-        }
-
-        // ------------------------------------------------------------------
-        // Slider sync & active features panel
-        // ------------------------------------------------------------------
         function syncSlider(neuronId, value) {
             const slider = document.getElementById(`slider-${neuronId}`);
             const clamped = snapAdjustmentValue(value);
             const display = document.getElementById(`slider-value-${neuronId}`);
-            if (slider) slider.value = sliderRawFromAdjustment(clamped);
-            // the track's fill runs from 0 to the thumb (study.css reads --v; display only)
-            if (slider) slider.style.setProperty('--v', String(clamped));
+            const word = sliderWord(clamped);
+            if (slider) {
+                slider.value = sliderRawFromAdjustment(clamped);
+                // the track's fill runs from 0 to the thumb (study.css reads --v; display only)
+                slider.style.setProperty('--v', String(clamped));
+                slider.setAttribute('aria-valuetext', word);
+            }
             if (display) display.textContent = formatAdjustmentValue(clamped);
-            setLocalImpactLabel(neuronId, clamped);
             applyToggleState(neuronId, clamped);
             const card = document.getElementById(`slider-card-${neuronId}`);
             if (card) {
                 card.classList.remove('active-boost', 'active-suppress');
                 if (value > 0.05) card.classList.add('active-boost');
                 else if (value < -0.05) card.classList.add('active-suppress');
+                card.dataset.word = clamped ? word : '';
             }
             const searchSlider = document.getElementById(`search-slider-${neuronId}`);
             const searchValue = document.getElementById(`search-slider-value-${neuronId}`);
@@ -2732,6 +1942,7 @@
             if (searchSlider) {
                 searchSlider.value = sliderRawFromAdjustment(clamped);
                 searchSlider.style.setProperty('--v', String(clamped));
+                searchSlider.setAttribute('aria-valuetext', word);
             }
             if (searchValue) searchValue.textContent = formatAdjustmentValue(clamped);
             applyToggleState(`search-${neuronId}`, clamped);
@@ -2739,15 +1950,23 @@
                 searchCard.classList.remove('active-boost', 'active-suppress');
                 if (value > 0.05) searchCard.classList.add('active-boost');
                 else if (value < -0.05) searchCard.classList.add('active-suppress');
+                searchCard.dataset.word = clamped ? word : '';
             }
             renderControlState();
         }
+
 
         /**
          * Rebuild the entire slider grid from updated_features returned by the server.
          * - Keeps the current slider value for features the user has already adjusted.
          * - New features get their initial value at 0 (center = 100 on the 0–200 range).
          * - New features are highlighted briefly so the user notices the change.
+         */
+        /**
+         * Rebuild the slider grid from updated_features returned by the server (a new set of concepts after each list).
+         * - Keeps the current slider value for concepts the user has already adjusted.
+         * - A concept moved by an earlier list is not in the grid: it is in Previous adjustments (renderPrevAdjustments).
+         * - New concepts are highlighted briefly so the user notices the change.
          */
         function rebuildSliderGrid(features) {
             if (!features || !features.length) return;
@@ -2762,52 +1981,28 @@
             // Text-only mode: concepts that still act stay on screen next to the new ones.
             features = features.concat(
                 carriedOverFeatures(features, savedValues, CONFIG.readOnlySliders, featureLabelMap, featureDescMap));
+            // the concepts that act already live in the history, one place for each (the ids are unique)
+            const acting = new Set(movedConceptIds());
+            features = features.filter(f => !acting.has(String(f.id)));
 
-            // Determine which feature IDs currently exist
             const existingIds = new Set();
             container.querySelectorAll('.slider-card').forEach(el => {
                 existingIds.add(el.id.replace('slider-card-', ''));
             });
 
-            // Clear the grid
             container.innerHTML = '';
-
-            // Also clear featureAdjustments (will re-populate)
             for (const k of Object.keys(featureAdjustments)) {
                 delete featureAdjustments[k];
             }
 
-            function renderFeatureCard(f, sectionClass) {
+            features.forEach(f => {
                 const fid = String(f.id);
                 const prevVal = savedValues[fid] !== undefined ? savedValues[fid] : 0;
-                const snappedVal = snapAdjustmentValue(prevVal);
-                const sliderVal = sliderRawFromAdjustment(snappedVal);
-                const displayVal = formatAdjustmentValue(snappedVal);
-                const boostCls = snappedVal > 0.05 ? ' active-boost' : (snappedVal < -0.05 ? ' active-suppress' : '');
                 const isNew = !existingIds.has(fid);
-                const desc = f.description || f.label || '';
-                const descSnippet = desc;   // one line on screen; the whole text on hover and on keyboard focus (CSS)
-                const controlHtml = isToggleMode()
-                    ? toggleControlsHtml(fid)
-                    : sliderControlHtml(fid, sliderVal, CONFIG.readOnlySliders, f.label);
-
-                return `
-                    <div class="slider-card${boostCls}${isNew ? ' slider-new' : ''} ${sectionClass}${CONFIG.readOnlySliders ? ' slider-readonly' : ''}"
-                         id="slider-card-${fid}"
-                         title="${desc}">
-                        <div class="slider-label" title="${desc}">${f.label || 'Neuron N' + fid}</div>
-                        <div class="slider-description-snippet">${descSnippet}</div>
-                        ${controlHtml}
-                        ${valueHtml(fid, displayVal)}
-                        <div class="slider-local-impact" id="slider-impact-${fid}">${localImpactLabel(snappedVal)}</div>
-                    </div>`;
-            }
-
-            if (features.length) {
-                features.forEach(f => {
-                    container.insertAdjacentHTML('beforeend', renderFeatureCard(f, 'role-activated'));
-                });
-            }
+                container.insertAdjacentHTML('beforeend',
+                    sliderCardHtml(fid, f.label, f.description, prevVal, CONFIG.readOnlySliders, 'role-activated' + (isNew ? ' slider-new' : '')));
+            });
+            fitSliderRows();
 
             // Re-register adjustments and wire events for ALL features
             features.forEach(f => {
@@ -2816,7 +2011,6 @@
                 if (Math.abs(prevVal) > 0.001) {
                     featureAdjustments[fid] = snapAdjustmentValue(prevVal);
                 }
-
                 wireFeatureControl(fid);
             });
 
@@ -2825,7 +2019,6 @@
                 setTimeout(() => el.classList.remove('slider-new'), 2000);
             });
 
-            // Update the featureLabelMap
             features.forEach(f => {
                 featureLabelMap[String(f.id)] = f.label || 'Neuron N' + f.id;
                 featureDescMap[String(f.id)] = f.description || f.label || '';
@@ -2833,57 +2026,130 @@
             });
         }
 
-        // No history panel (CONFIG.keepMovedSliders): every concept whose slider is not at 0 (it acts) is listed at the top
-        // of the slider list after each new list, also one that is no longer among the sliders on screen (a new slider
-        // set, or a search result), so it can be moved again or set back to 0. Its value was sent already; it is not
-        // sent again. Display and reach only (the history panel used to be the way back to such a slider).
-        function keepMovedSlidersOnScreen() {
+
+        // ------------------------------------------------------------------
+        // Previous adjustments: one collapsed list in the same place in S, T and C, editable in all three.
+        // S: the concepts moved by an earlier list, each with its slider (move it, or Remove: back to 0). T: the requests that act,
+        // as chips with an x. C: the marks of earlier requests, each with a Remove (study key click_history_editable; without it
+        // only the counts). Every change goes through the page's own paths, so the events are the ones of the controls themselves
+        // (slider-change, remove-request, example-mark). The state is what acts: a change waits for the next list.
+        // ------------------------------------------------------------------
+        // The grid has two columns that fill top to bottom: its row count follows the number of tiles (display only).
+        function fitSliderRows() {
             const container = document.getElementById('sliders-container');
-            if (!CONFIG.keepMovedSliders || CONFIG.readOnlySliders || !container) return;
-            container.querySelectorAll('.moved-slider-header').forEach(h => h.remove());
-            const moved = Object.entries(sentAdjustments).filter(([, v]) => Math.abs(Number(v)) > 0.001);
-            if (!moved.length) return;
-            const header = text => {
-                const el = document.createElement('div');
-                el.className = 'slider-section-header moved-slider-header';
-                el.textContent = text;
-                return el;
-            };
-            const top = header('Concepts you moved (they act now)');
-            container.prepend(top);
-            let anchor = top;
-            moved.forEach(([fid, v]) => {
-                const value = snapAdjustmentValue(Number(v));
-                let card = document.getElementById(`slider-card-${fid}`);
-                const isNew = !card;
-                if (isNew) {
-                    const label = featureLabelMap[fid] || `Concept ${fid}`;
-                    const desc = featureDescMap[fid] || label;
-                    const boostCls = value > 0.05 ? ' active-boost' : (value < -0.05 ? ' active-suppress' : '');
-                    const controlHtml = isToggleMode()
-                        ? toggleControlsHtml(fid)
-                        : sliderControlHtml(fid, sliderRawFromAdjustment(value), false, label);
-                    const holder = document.createElement('div');
-                    holder.innerHTML = `
-                        <div class="slider-card${boostCls} role-activated" id="slider-card-${fid}" title="${escapeText(desc)}">
-                            <div class="slider-label" title="${escapeText(desc)}">${escapeText(label)}</div>
-                            <div class="slider-description-snippet">${escapeText(desc)}</div>
-                            ${controlHtml}
-                            ${valueHtml(fid, formatAdjustmentValue(value))}
-                            <div class="slider-local-impact" id="slider-impact-${fid}">${localImpactLabel(value)}</div>
-                        </div>`;
-                    card = holder.firstElementChild;
-                }
-                anchor.after(card);
-                anchor = card;
-                if (isNew) {
-                    featureAdjustments[fid] = value;
-                    sliderCommitted[fid] = value;
-                    wireFeatureControl(fid);
-                }
-            });
-            if (anchor.nextElementSibling) anchor.after(header('Other concepts'));
+            if (container) container.style.setProperty('--srows', String(Math.max(1, Math.ceil(container.querySelectorAll('.slider-card').length / 2))));
         }
+
+        // The concepts whose value the last list was made with is not 0 (they act), in the order they were moved.
+        function movedConceptIds() {
+            if (CONFIG.readOnlySliders || !document.getElementById('sliders-container')) return [];
+            return Object.keys(sentAdjustments).filter(fid => Math.abs(Number(sentAdjustments[fid] || 0)) > 0.001);
+        }
+
+        // The body of Previous adjustments and the count of its rows. ``d``: {sliders: [{id, label, description, value}],
+        // requests: [chips html], marks: [{round, movie_id, title, direction}], editable}. Pure; unit-tested.
+        function historyBody(d) {
+            const parts = [];
+            const sliders = d.sliders || [], requests = d.requests || [], marks = d.marks || [];
+            if (sliders.length) {
+                parts.push('<div class="prev-sliders">' + sliders.map(f => `<div class="prev-row">`
+                    + sliderCardHtml(f.id, f.label, f.description, f.value, false, 'prev-slider')
+                    + `<button type="button" class="btn quiet small prev-remove" data-remove-slider="${escapeText(f.id)}" aria-label="Remove ${escapeText(f.label)}">Remove</button></div>`).join('') + '</div>');
+            }
+            if (requests.length) parts.push('<div class="prev-chips">' + requests.join('') + '</div>');
+            if (marks.length && d.editable) {
+                parts.push('<ul class="prev-marks">' + marks.map(m => {
+                    const word = m.direction > 0 ? 'more' : 'less';
+                    const name = escapeText(naturalTitle(m.title || ''));
+                    return `<li class="prev-mark"><span class="prev-dir ${word}">${word}</span><span class="prev-title">${name}</span>`
+                        + `<button type="button" class="btn quiet small prev-remove" data-remove-mark="${Number(m.round)}:${Number(m.movie_id)}" aria-label="Remove ${word}: ${name}">Remove</button></li>`;
+                }).join('') + '</ul>');
+            } else if (marks.length) {
+                const more = marks.filter(m => m.direction > 0).length;
+                parts.push(`<p class="prev-line">Earlier: ${more} more, ${marks.length - more} less</p>`);
+            }
+            return { html: parts.join('') || '<p class="prev-empty">Nothing adjusted yet.</p>',
+                     count: sliders.length + requests.length + marks.length };
+        }
+
+        // The requests that act, as chips: T keeps the block's clauses (the new ones wait), the other text modes one request.
+        function requestChips() {
+            if (!document.getElementById('text-input')) return [];
+            if (TEXT_ACCUMULATES) return reqState.acting.map(e => requestChipHtml(e, true));
+            if (!requestInForce) return [];
+            return [`<span class="text-request-chip">“${escapeText(requestInForce)}”<button type="button" class="text-request-remove" aria-label="Remove this request" data-remove-request="1">&times;</button></span>`];
+        }
+
+        function renderPrevAdjustments() {
+            const body = document.getElementById('prev-adjustments-body');
+            if (!body) return;
+            const ids = movedConceptIds();
+            // a concept that acts is listed here only: its tile leaves the grid (and the ids stay unique)
+            ids.forEach(fid => document.querySelector(`#sliders-container #slider-card-${fid}`)?.remove());
+            const sliders = ids.map(fid => ({
+                id: fid, label: featureLabelMap[fid] || `Concept ${fid}`, description: featureDescMap[fid] || '',
+                value: featureAdjustments[fid] !== undefined ? featureAdjustments[fid] : sentAdjustments[fid],
+            }));
+            const d = historyBody({ sliders, requests: requestChips(), marks: CONFIG.exampleMode ? clickHistory : [], editable: CLICK_HISTORY_EDITABLE });
+            body.innerHTML = d.html;
+            document.getElementById('prev-adjustments-summary')?.setAttribute('data-count', String(d.count));
+            sliders.forEach(f => {
+                featureAdjustments[f.id] = snapAdjustmentValue(f.value);
+                if (!(f.id in sliderCommitted)) sliderCommitted[f.id] = featureAdjustments[f.id];
+                wireFeatureControl(f.id);
+            });
+            fitSliderRows();
+            renderControlState();
+        }
+
+        // S: after a reset the concepts that were in Previous adjustments exist nowhere: they come back to the grid at 0.
+        function returnTilesToGrid(ids) {
+            const container = document.getElementById('sliders-container');
+            if (!container || CONFIG.readOnlySliders) return;
+            (ids || []).forEach(fid => {
+                if (container.querySelector(`#slider-card-${fid}`)) return;
+                container.insertAdjacentHTML('beforeend',
+                    sliderCardHtml(fid, featureLabelMap[fid], featureDescMap[fid], 0, false, 'role-activated'));
+                delete featureAdjustments[fid];
+                wireFeatureControl(fid);
+            });
+            fitSliderRows();
+        }
+
+        // S: Remove puts a moved concept back to 0 (the slider-change event of the slider itself, trigger "remove").
+        function removeMovedSlider(fid) {
+            if (Math.abs(featureAdjustments[fid] || 0) < 0.001) return;
+            featureAdjustments[fid] = 0;
+            syncSlider(fid, 0);
+            recordSliderChange(fid, 'remove');
+        }
+
+        // C: an earlier mark taken out of the marks in force. The server stores the request's marks again without it; nothing
+        // acts before the next list (a change waiting, as a text chip's x or a slider put back to 0).
+        async function removeEarlierMark(round, movieId) {
+            if (!CLICK_HISTORY_EDITABLE) return false;
+            let data = {};
+            try {
+                const response = await fetch(ROUTES.removeExampleMark, {
+                    method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS,
+                    body: JSON.stringify({ round, movie_id: movieId, marks: exampleMarksPayload(exampleMarks), trigger: 'history' })
+                });
+                data = await response.json();
+                if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
+            } catch (error) {
+                console.error(error);
+                showToast(data.message || 'Could not remove the mark. Please try again.');
+                return false;
+            }
+            if (data.message) showToast(data.message);
+            if (data.removed) removedMarks.add(`${round}:${movieId}`);
+            clickHistory = Array.isArray(data.click_history)
+                ? data.click_history : clickHistory.filter(m => !(m.round === round && m.movie_id === movieId));
+            renderExampleBars(data.shown || []);
+            renderPrevAdjustments();
+            return true;
+        }
+
 
         function injectTextSliders(topFeatures) {
             if (!topFeatures || !topFeatures.length) return;
@@ -2913,24 +2179,8 @@
                     return;
                 }
                 const clamped = snapAdjustmentValue(f.weight);
-                const sliderVal = sliderRawFromAdjustment(clamped);
-                const display = formatAdjustmentValue(clamped);
-                const boostClass = clamped > 0.05 ? ' active-boost' : (clamped < -0.05 ? ' active-suppress' : '');
                 const arrow = f.direction === 'boost' ? '↑' : '↓';
-                const descSnippet = (f.description || '').substring(0, 120);
-                const controlHtml = isToggleMode()
-                    ? toggleControlsHtml(nid)
-                    : sliderControlHtml(nid, sliderVal, CONFIG.readOnlySliders, f.label);
-
-                const html = `
-                    <div class="slider-card text-injected${boostClass}${CONFIG.readOnlySliders ? ' slider-readonly' : ''}" id="slider-card-${nid}"
-                         title="${(f.description || '').replace(/"/g, '&quot;')}">
-                        <div class="slider-label" title="${(f.description || '').replace(/"/g, '&quot;')}">${arrow} ${f.label}</div>
-                        <div class="slider-description-snippet">${descSnippet}</div>
-                        ${controlHtml}
-                        ${valueHtml(nid, display)}
-                        <div class="slider-local-impact" id="slider-impact-${nid}">${localImpactLabel(clamped)}</div>
-                    </div>`;
+                const html = sliderCardHtml(nid, `${arrow} ${f.label}`, f.description, clamped, CONFIG.readOnlySliders, 'text-injected');
 
                 // Insert after the header
                 const hdr = container.querySelector('.text-slider-header');
@@ -2942,21 +2192,14 @@
                 featureAdjustments[nid] = clamped;
                 wireFeatureControl(nid);
             });
+            fitSliderRows();
         }
 
         // ------------------------------------------------------------------
-        // Activity History – iteration-based timeline with editable entries
+        // The record of each round (autosave only: the page shows no history of it; Previous adjustments is the control package's)
         // ------------------------------------------------------------------
         // Structure: { iteration_number: { sliders: [...], liked: [...] } }
         const activityByIteration = {};
-
-        function toggleActivityHistory() {
-            const body = document.getElementById('activity-body');
-            const icon = document.getElementById('activity-toggle-icon');
-            const isOpen = body.style.display !== 'none';
-            body.style.display = isOpen ? 'none' : 'block';
-            icon.classList.toggle('open', !isOpen);
-        }
 
         function ensureIterationEntry(iteration) {
             if (!activityByIteration[iteration]) {
@@ -2995,171 +2238,8 @@
             }
 
             snapshotIterationFeedback(iteration);
-            renderActivityHistory();
         }
 
-        function renderActivityHistory() {
-            const panel = document.getElementById('activity-history-panel');
-            const container = document.getElementById('activity-items');
-            const countBadge = document.getElementById('activity-count');
-            // the study hides the panel (show_steering_history: false): activityByIteration is still kept (autosave)
-            if (!panel || !container || !countBadge) return;
-
-            panel.style.display = 'block';
-
-            const totalEntries = Object.values(activityByIteration).reduce(
-                (sum, e) => sum + e.sliders.length + e.liked.length, 0
-            );
-            countBadge.textContent = totalEntries;
-
-            let html = '';
-
-            // Iteration sections (newest first)
-            const iterations = Object.keys(activityByIteration).map(Number).sort((a, b) => b - a);
-            if (iterations.length === 0) {
-                container.innerHTML = '<div class="text-muted small">No activity yet.</div>';
-                return;
-            }
-
-            for (const iter of iterations) {
-                const entry = activityByIteration[iter];
-                const itemCount = entry.sliders.length + entry.liked.length;
-
-                html += `<div class="history-iteration">
-                    <div class="history-iteration-header" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? 'block' : 'none'">
-                        <span style="font-size:0.7em;">▶</span>
-                        Iteration ${iter}
-                        <span class="badge bg-secondary" style="font-size:0.65em;">${itemCount} items</span>
-                    </div>
-                    <div class="history-iteration-body" style="display:none;">`;
-
-                if (entry.liked.length > 0) {
-                    html += `<div class="history-subsection">
-                        <div class="history-subsection-label">Liked Movies</div>
-                        <div class="history-movie-list">`;
-                    for (const item of entry.liked) {
-                        html += `<span class="history-movie-tag" title="Click to remove like">
-                            ${item.title}
-                            <span class="history-movie-remove" onclick="event.stopPropagation(); removeLikeFromHistory(${item.mid})" title="Remove like">&times;</span>
-                        </span>`;
-                    }
-                    html += `</div></div>`;
-                }
-
-                if (entry.sliders.length > 0) {
-                    html += `<div class="history-subsection">
-                        <div class="history-subsection-label">Feature Adjustments</div>
-                        <div class="activity-items" style="display:flex;flex-wrap:wrap;gap:4px;">`;
-                    for (const s of entry.sliders) {
-                        const cls = s.value > 0 ? 'boost' : 'suppress';
-                        const arrow = s.value > 0 ? '↑' : '↓';
-                        const valStr = `${s.value >= 0 ? '+' : ''}${s.value.toFixed(2)}`;
-                        const inGrid = !!document.getElementById(`slider-card-${s.fid}`);
-                        const safeLabel = (s.label || '').replace(/'/g,"\\'");
-                        const safeDesc = (s.description || '').replace(/'/g,"\\'");
-                        const action = inGrid
-                            ? `onclick="editActivitySlider('${s.fid}')" title="Click to scroll to slider"`
-                            : `onclick="restoreSliderFromHistory('${s.fid}', '${safeLabel}', '${safeDesc}', ${s.movie_count || 0}, ${s.value})" title="Click to re-add slider"`;
-                        const icon = inGrid ? '' : ' <span style="font-size:0.8em;opacity:0.5;">↩</span>';
-                        html += `<span class="activity-tag ${cls}" ${action}>
-                            ${arrow} ${s.label} ${valStr}${icon}
-                            ${CONFIG.readOnlySliders ? '' : `<span class="activity-tag-close" onclick="event.stopPropagation(); resetActivitySlider('${s.fid}')">&times;</span>`}
-                        </span>`;
-                    }
-                    html += `</div></div>`;
-                }
-
-                if (entry.liked.length === 0 && entry.sliders.length === 0) {
-                    html += `<div class="history-subsection">
-                        <div class="text-muted small">No activity yet for this iteration.</div>
-                    </div>`;
-                }
-
-                html += `</div></div>`;
-            }
-
-            container.innerHTML = html;
-        }
-
-        function editActivitySlider(fid) {
-            const card = document.getElementById(`slider-card-${fid}`);
-            if (card) {
-                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                card.style.boxShadow = '0 0 0 3px rgba(67,97,238,0.4)';
-                setTimeout(() => { card.style.boxShadow = ''; }, 2000);
-            }
-        }
-
-        function restoreSliderFromHistory(fid, label, description, movieCount, value) {
-            fid = String(fid);
-            if (CONFIG.readOnlySliders) { showToast('Rephrase your text to change this.'); return; }
-            const existing = document.getElementById(`slider-card-${fid}`);
-            if (existing) {
-                editActivitySlider(fid);
-                return;
-            }
-            const container = document.getElementById('sliders-container');
-            if (!container) return;
-
-            const snappedValue = snapAdjustmentValue(value);
-            const sliderVal = sliderRawFromAdjustment(snappedValue);
-            const displayVal = formatAdjustmentValue(snappedValue);
-            const boostCls = snappedValue > 0.05 ? ' active-boost' : (snappedValue < -0.05 ? ' active-suppress' : '');
-            const desc = description || label || '';
-            const descSnippet = desc.length > 80 ? desc.substring(0, 80) + '…' : desc;
-            const controlHtml = isToggleMode()
-                ? toggleControlsHtml(fid)
-                : sliderControlHtml(fid, sliderVal, CONFIG.readOnlySliders, label);
-
-            const html = `
-                <div class="slider-card${boostCls} role-activated slider-new"
-                     id="slider-card-${fid}"
-                     title="${desc}">
-                    <div class="slider-label" title="${desc}">${label}</div>
-                    <div class="slider-description-snippet">${descSnippet}</div>
-                    ${controlHtml}
-                    ${valueHtml(fid, displayVal)}
-                    <div class="slider-local-impact" id="slider-impact-${fid}">${localImpactLabel(snappedValue)}</div>
-                </div>`;
-
-            container.insertAdjacentHTML('beforeend', html);
-
-            featureAdjustments[fid] = snappedValue;
-            featureLabelMap[fid] = label;
-            featureDescMap[fid] = desc;
-            featureMovieCountMap[fid] = movieCount || 0;
-
-            wireFeatureControl(fid);
-
-            setTimeout(() => document.getElementById(`slider-card-${fid}`)?.classList.remove('slider-new'), 2000);
-            showToast(`Restored "${label}"`);
-            logUiEvent('slider-restored-from-history', {
-                feature_id: fid, label: label, value: snappedValue, source: 'history_panel',
-            });
-            renderActivityHistory();
-        }
-
-        function resetActivitySlider(fid) {
-            if (CONFIG.readOnlySliders) { showToast('Rephrase your text to change this.'); return; }
-            syncSlider(fid, 0);
-            featureAdjustments[fid] = 0;
-            renderActivityHistory();
-        }
-
-        function removeLikeFromHistory(mid) {
-            const origIter = likedInIteration[mid] || currentIteration;
-            delete likedMovies[mid];
-            delete likedInIteration[mid];
-            syncCardSelectionUI(mid);
-            logFeedback(mid, 'neutral');
-            snapshotIterationFeedback(origIter);
-            renderActivityHistory();
-            showToast('Like removed');
-        }
-
-        // ------------------------------------------------------------------
-        // Feature Search – search all available SAE features by label
-        // ------------------------------------------------------------------
         function renderSearchResults() {
             const resultsContainer = document.getElementById('feature-search-results');
             const status = document.getElementById('feature-search-status');
@@ -3169,26 +2249,22 @@
             resultsContainer.innerHTML = visibleResults.map(f => {
                 const fid = String(f.id);
                 const currentValue = snapAdjustmentValue(featureAdjustments[fid] || 0);
-                const sliderValue = sliderRawFromAdjustment(currentValue);
-                            const displayValue = formatAdjustmentValue(currentValue);
                 const badge = f.already_shown
                     ? '<span class="search-shown-note">(already shown)</span>'
                     : '';
                 const desc = f.description || f.label || '';
-                const descSnippet = desc;   // one line on screen; the whole text on hover and on keyboard focus (CSS)
                 const controlHtml = isToggleMode()
                     ? `<div class="toggle-control-stack">
                             <button type="button" class="btn btn-sm btn-outline-success toggle-control" id="toggle-boost-search-${fid}" data-feature-id="${fid}" data-toggle-direction="boost">Boost</button>
                             <button type="button" class="btn btn-sm btn-outline-danger toggle-control" id="toggle-suppress-search-${fid}" data-feature-id="${fid}" data-toggle-direction="suppress">Suppress</button>
                        </div>`
-                    : `<input type="range" class="slider-control" id="search-slider-${fid}"
-                               data-search-feature-id="${fid}" min="0" max="${SLIDER_MAX}" step="10" value="${sliderValue}">`;
+                    : sliderTrackHtml(`<input type="range" class="slider-control" id="search-slider-${fid}" aria-label="${escapeText(f.label)}" aria-valuetext="${sliderWord(currentValue)}"
+                               data-search-feature-id="${fid}" min="0" max="${SLIDER_MAX}" step="10" value="${sliderRawFromAdjustment(currentValue)}">`)
+                        + `<div class="slider-value" id="search-slider-value-${fid}" hidden>${formatAdjustmentValue(currentValue)}</div>`;
                 return `
-                    <div class="slider-card" id="search-slider-card-${fid}" title="${desc}">
-                        <div class="slider-label">${f.label}${badge}</div>
-                        <div class="slider-description-snippet">${descSnippet}</div>
+                    <div class="slider-card" id="search-slider-card-${fid}" title="${escapeText(desc)}" data-word="${currentValue ? sliderWord(currentValue) : ''}">
+                        <div class="slider-label">${escapeText(f.label)}${badge}</div>
                         ${controlHtml}
-                        ${isToggleMode() ? '' : `<div class="slider-value" id="search-slider-value-${fid}">${displayValue}</div>`}
                     </div>`;
             }).join('');
 
@@ -3196,7 +2272,7 @@
                 const buttonLabel = searchShowAll ? 'Show less' : `Show more (${searchResultsData.length - 8} more)`;
                 resultsContainer.insertAdjacentHTML('beforeend', `
                     <div class="search-show-more">
-                        <button class="btn quiet small" id="search-show-more-btn">${buttonLabel}</button>
+                        <button type="button" class="btn quiet small" id="search-show-more-btn">${buttonLabel}</button>
                     </div>
                 `);
                 document.getElementById('search-show-more-btn')?.addEventListener('click', () => {
@@ -3235,7 +2311,6 @@
                 });
             });
 
-            fitSliderGrid();
         }
 
         function clientSideSearch(query) {
@@ -3300,7 +2375,7 @@
                     lastSearchResultIds = [];
                     searchResultsData = [];
                     searchShowAll = false;
-                    skSearchView(false, false);
+                    showSearchView(false);
                     return;
                 }
                 const data = clientSideSearch(q);
@@ -3312,9 +2387,7 @@
                 searchResultsData = data;
                 searchShowAll = false;
                 renderSearchResults();
-                skSearchView(true, data.length === 0);
-                const area = document.getElementById('steering-lock-target');
-                if (area) area.scrollTop = 0;   // the results sit at the top of the control area
+                showSearchView(true);
 
                 searchQueryHistory.push({
                     query: q,
@@ -3336,6 +2409,20 @@
         // ------------------------------------------------------------------
         // Render initial recommendations from server-side data
         // ------------------------------------------------------------------
+        // A reload keeps the selection: the server sends the ids already selected, and the list on screen shows them again.
+        // The block's selections of earlier lists come back too (they are sent on approve: final_liked_* must not depend on a reload).
+        EARLIER_SELECTION.forEach(id => {
+            const movieId = Number(id);
+            if (Number.isNaN(movieId) || likedMovies[movieId]) return;
+            likedMovies[movieId] = { title: '', url: '', metadata: '' };
+            likedInIteration[movieId] = 0;
+        });
+        RESTORED_SELECTION.forEach(id => {
+            const movieId = Number(id);
+            if (Number.isNaN(movieId)) return;
+            likedMovies[movieId] = { title: '', url: '', metadata: '' };
+            likedInIteration[movieId] = currentIteration;
+        });
         (function renderInitial() {
             const initialA = {{ initial_recs_a | tojson }};
             const initialB = {{ initial_recs_b | tojson }};
@@ -3349,8 +2436,7 @@
         })();
 
         ensureIterationEntry(currentIteration);
-        renderActivityHistory();
-        updateApprovalUI();
+        applyStep();
         loadSteeringSuggestions();
         window.addEventListener('resize', () => refreshResolutionGate(false));
         document.querySelectorAll('.lock-msg-btn').forEach(link => {

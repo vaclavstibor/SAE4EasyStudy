@@ -1,9 +1,11 @@
-"""Recall aid of the final page: each block's label, goal and a thumbnail of its last list (the list on screen at the
-finish when the block ended early, 2026-12-01).
+"""Recall aid of the final page: each block's label and what the participant did and got in it.
 
-The two blocks are some minutes apart by the time the participant compares them; the aid
-shows what they asked for and what they got in each. ``render_recall_html`` is pure (it
-escapes every value); ``load_blocks`` reads the last recommendation list per block.
+The blocks are some minutes apart by the time the participant compares them. Two sources (study option
+``selection_scope``): ``every_list`` (default since 2026-12-11) shows the movies the participant SELECTED in each block,
+from the block's ``movie-feedback`` events with the round they were selected in (never the final recommendation list),
+and the one study goal once; ``legacy`` shows a thumbnail of each block's last list (the list on screen at the finish
+when the block ended early, 2026-12-01) and the block's goal. ``render_recall_html`` is pure (it escapes every value);
+``last_list`` reads the last recommendation list per block and ``selected_movies`` the selections.
 """
 
 from __future__ import annotations
@@ -61,6 +63,32 @@ def last_list(participation_id: int, approach_index: int, limit: int = THUMBNAIL
     return [{"title": it.title, "url": (it.raw_payload or {}).get("url") or ""} for it in items]
 
 
+def selected_movies(participation_id: int, approach_index: int) -> List[dict]:
+    """The movies the participant selected in the block, in the order of the lists and of the first click:
+    ``[{"list_number", "title", "url"}]``. From the block's movie-feedback events (the latest state of each movie on
+    each list: a later un-select takes it back); the title and poster come from the list the click was made on."""
+    from . import selections
+
+    out: List[dict] = []
+    for number, rows in selections.selected_by_list(participation_id, approach_index).items():
+        for row in rows:
+            item = None
+            if row.get("recommendation_set_id"):
+                item = SaeRecommendationItem.query.filter_by(
+                    recommendation_set_id=int(row["recommendation_set_id"]), movie_id=int(row["movie_id"])).first()
+            out.append({
+                "list_number": number,
+                "title": item.title if item is not None else "Movie %d" % row["movie_id"],
+                "url": ((item.raw_payload or {}).get("url") or "") if item is not None else "",
+            })
+    return out
+
+
+def round_label(list_number: int, rounds_total: int) -> str:
+    """"Round 1" .. "Round n" (the starting list is round 1) and "Final list" (the list after the last round)."""
+    return "Final list" if int(list_number) > int(rounds_total) else "Round %d" % int(list_number)
+
+
 _ARTICLE = re.compile(r"^(.+), (The|A|An|Les|La|Le|Il|El|Das|Der|Die)$")
 
 
@@ -78,9 +106,52 @@ def natural_title(title: str) -> str:
     return text
 
 
+NO_SELECTION = "You did not select a movie in this part."
+
+
+def _thumb(title: str, url: str, tag: str = "") -> str:
+    shown = html.escape(natural_title(title))
+    img = (
+        '<img src="%s" alt="%s" loading="lazy">' % (html.escape(url, quote=True), shown)
+        if url.startswith(("http://", "https://", "/"))
+        else ""
+    )
+    caption = ("%s \u00b7 %s" % (html.escape(tag), shown)) if tag else shown
+    return '<div class="recall-thumb" title="%s">%s<div>%s</div></div>' % (
+        ("%s: %s" % (html.escape(tag), shown)) if tag else shown, img, caption)
+
+
+def render_selected_recall_html(blocks: List[Dict], study_goal: str = "", rounds_total: int = 3) -> str:
+    """Markup for the recall aid built from the movies the participant selected. ``blocks``: dicts with name,
+    ``selected`` (``selected_movies``: list_number, title, url) and, optionally, steered (how the block was steered)
+    and goal (the block's own goal, when goals are per block). ``study_goal``: the one goal, shown once above the
+    blocks. A block without a selection says so."""
+    parts = ['<div class="recall-aid" id="recall-aid">']
+    if study_goal:
+        parts.append('<div class="goal-reminder"><strong>Your goal:</strong> <em>%s</em></div>' % html.escape(study_goal))
+    for block in blocks:
+        steered = block.get("steered") or ""
+        goal = block.get("goal") or ""
+        parts.append(
+            '<div class="card mb-3 recall-block"><div class="card-body">'
+            '<h5 class="card-title">%s</h5>%s%s<div class="recall-thumbs">'
+            % (html.escape(block.get("name") or ""),
+               '<p class="recall-steered">%s</p>' % html.escape(steered) if steered else "",
+               '<p class="recall-goal"><strong>Your goal:</strong> <em>%s</em></p>' % html.escape(goal) if goal else "")
+        )
+        for item in block.get("selected") or []:
+            parts.append(_thumb(item.get("title") or "", item.get("url") or "",
+                                round_label(item.get("list_number", 1), rounds_total)))
+        if not block.get("selected"):
+            parts.append('<span class="text-muted small">%s</span>' % html.escape(NO_SELECTION))
+        parts.append("</div></div></div>")
+    parts.append("</div>")
+    return "".join(parts)
+
+
 def render_recall_html(blocks: List[Dict]) -> str:
-    """Markup for the recall aid. ``blocks``: dicts with name, goal, items (title, url) and, optionally, steered (the
-    line saying how the block was steered)."""
+    """Markup for the recall aid (``selection_scope`` legacy). ``blocks``: dicts with name, goal, items (title, url)
+    and, optionally, steered (the line saying how the block was steered)."""
     parts = ['<div class="recall-aid" id="recall-aid">']
     for block in blocks:
         goal = html.escape(block.get("goal") or "(no goal was stated)")

@@ -70,5 +70,8 @@
   "feature_selection_algorithm": "personalized_grouped_topk",
   "selection_signal_weight": 0.25,
   "require_goal": false,
-  "time_estimate": "15-20 minutes"
+  "time_estimate": "15-20 minutes",
+  "selection_scope": "legacy",
+  "allow_finish_early": true,
+  "goal_scope": "block"
 }

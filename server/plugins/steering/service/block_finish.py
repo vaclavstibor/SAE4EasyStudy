@@ -22,6 +22,7 @@ SESSION_KEY = "block_finish"
 NOT_YET = "Finishing early is offered from round 2 on, once you have seen a list that you steered."
 ALREADY_FINAL = "This is already the final list of this part."
 UNCONFIRMED = "Please confirm your movie selections first."
+NOT_ALLOWED = "Finishing a part early is not offered in this study."
 
 
 def refusal(iteration: int, max_iterations: int, locked_final: bool, approved: bool, finished: bool) -> Optional[str]:

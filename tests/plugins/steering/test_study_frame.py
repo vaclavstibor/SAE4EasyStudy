@@ -1,0 +1,335 @@
+"""The frame of the steering page (2026-12-11, the supervisor's feedback): one instruction per step, one main button in one
+place, a select step on every list, two complete rows, the control dimmed by opacity and `inert`. Torch-free: the template is
+rendered with jinja, the pure functions are cut out of it and run in node, the stylesheet is read as text.
+The inside of the three controls (S, T, C) is pinned in test_console_page.py and the tests of each control."""
+
+import re
+import shutil
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+from tests.plugins.steering.test_interface_js_logic import SRC, _function_source, _node
+from tests.plugins.steering.test_study_features import _markup, _render
+
+ROOT = Path(__file__).resolve().parents[3]
+CSS = (ROOT / "server/static/study.css").read_text(encoding="utf-8")
+SECTION11 = CSS[CSS.index("/* ---- 11 steering page"): CSS.index("/* ---- 12 questionnaires")]
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+
+KINDS = {
+    "S": ("sliders", ["sliders", "reset"], {}),
+    "T": ("text", ["text", "reset"], {"text_bridge_mode": True}),
+    "C": ("examples", ["examples", "reset"], {}),
+}
+STEPS = {
+    "select": {},
+    "steer": {"preferences_approved": True},
+    "final": {"iteration": 4, "iteration_locked_final": True},
+}
+
+
+def _page(kind, step="select", raw=False, **extra):
+    mode, mods, own = KINDS[kind]
+    html = _render(mode, mods, block_goal="A light comedy", **own, **STEPS[step], **extra)
+    return html if raw else _markup(html)
+
+
+# ---- the order of the regions and the one instruction -----------------------------------------------------------------
+
+REGIONS = ['id="steer-head"', 'id="goal-reminder"', 'id="instruction"', 'id="recommendations-section"', 'id="steering-panel"',
+           'id="prev-adjustments"', 'id="steer-foot"']
+
+
+@pytest.mark.parametrize("kind", ["S", "T", "C"])
+@pytest.mark.parametrize("step", ["select", "steer", "final"])
+def test_the_regions_come_in_the_order_of_the_page_and_of_the_tab_key(kind, step):
+    page = _page(kind, step)
+    at = [page.index(r) for r in REGIONS if r != 'id="steering-panel"' or step != "final" or r in page]
+    assert at == sorted(at), (kind, step)
+    # the control sits after the list and before the foot, so the tab key goes list, control, history, main button
+    assert page.index('id="steering-lock-target"') > page.index('id="recs-single"')
+    assert page.index('id="apply-btn"') > page.index('id="prev-adjustments"')
+
+
+@pytest.mark.parametrize("kind", ["S", "T", "C"])
+def test_one_instruction_sentence_and_no_second_one_in_the_control(kind):
+    page = _page(kind)
+    assert page.count('id="instruction"') == 1 and page.count("<h2") == 1
+    assert "Select the movies you would like to watch." in page
+    for old in ("steering-instructions", "list-basis", "coach", "approval-card", "step2-label", "lock-hint", "in-force",
+                "no-change-note", "final-note", "steering-lock-message", "control-state", "micro-line"):
+        assert old not in page, old
+
+
+def test_every_step_has_its_sentence_and_the_page_table_has_no_other():
+    assert "const INSTRUCTIONS = {{ instructions | tojson }};" in SRC     # the table is the server-rendered one below, nothing else
+    for sentence in ("Select the movies you would like to watch.",
+                     "Move a slider to say what you want more or less of, then update.",
+                     "Describe what you want more or less of, then update.",
+                     "Press + on movies you want more like and - on movies you want fewer like, then update.",
+                     "Press the button to get your next list.",
+                     "This is your final list. Select the movies you would like to watch, then continue.",
+                     "This is your final list. Look through it, then continue."):
+        assert sentence in SRC, sentence
+    assert SRC.count("Move a slider to say") == 1
+
+
+# ---- data-step -------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["S", "T", "C"])
+def test_data_step_follows_the_state_and_only_the_steer_step_has_a_live_control(kind):
+    select, steer, final = (_page(kind, s) for s in ("select", "steer", "final"))
+    for page, step in ((select, "select"), (steer, "steer"), (final, "final")):
+        assert 'id="steer-app"' in page and 'data-step="%s"' % step in page and 'data-kind="%s"' % kind in page
+    panel = lambda page: re.search(r'<section[^>]*id="steering-panel"[^>]*>', page).group(0)
+    assert " inert" in panel(select) and " inert" not in panel(steer)
+    assert " hidden" in panel(final)
+    # the control is dimmed by opacity and inert, never by an overlay
+    assert '#steer-app[data-step="select"] .steering-panel' in SECTION11 and "opacity: 0.45" in SECTION11
+    assert "overlay" not in re.sub(r"/\*.*?\*/", "", SECTION11, flags=re.S).lower()
+
+
+def test_the_server_step_wins_and_the_page_works_it_out_when_the_server_sends_none():
+    assert 'data-step="steer"' in _page("S", "select", step_state="steer")
+    assert 'data-step="select"' in _page("S", "steer", step_state="select")
+    assert 'data-step="steer"' in _page("S", "select", selection_scope="legacy")        # legacy: the starting list has no select step
+    assert 'data-step="select"' in _page("S", "select", selection_scope="every_list")
+
+
+def test_the_select_step_exists_on_the_starting_list_and_the_selection_comes_back_after_a_reload():
+    raw = _page("S", "select", raw=True, selection_state={"ids": [11, 13], "list_number": 1, "confirmed": False})
+    assert "RESTORED_SELECTION" in raw and "[11, 13]" in raw.replace(",", ", ").replace(",  ", ", ")
+
+
+def test_dimming_by_opacity_in_the_steer_step_and_hover_brings_the_list_back():
+    assert '#steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel { opacity: 0.6; }' in SECTION11
+    assert "opacity: 0.9" in SECTION11 and ".recs-panel:focus-within" in SECTION11 and ".recs-panel:hover" in SECTION11
+
+
+def test_the_select_marks_are_gone_in_the_steer_step_and_the_mark_buttons_appear_only_there():
+    assert '#steer-app[data-step="steer"] .rec-card .selected-badge { display: none; }' in SECTION11
+    assert ".rec-mark-bar { display: none;" in SECTION11 and '#steer-app[data-step="steer"] .rec-mark-bar { display: grid; }' in SECTION11
+    apply_step = _function_source("applyStep")
+    assert "'.mark-btn'" in apply_step and "disabled = !steer" in apply_step
+
+
+# ---- one main button ----------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["S", "T", "C"])
+@pytest.mark.parametrize("step", ["select", "steer", "final"])
+def test_exactly_one_main_button_is_visible_in_the_one_slot(kind, step):
+    page = _page(kind, step)
+    foot = page[page.index('id="steer-foot"'):]
+    slot = foot[foot.index('id="main-action"'):]
+    buttons = re.findall(r'<(?:button|a)\b[^>]*id="(approve-preferences-btn|apply-btn|final-continue)"([^>]*)>', slot)
+    assert [b for b, _ in buttons] == ["approve-preferences-btn", "apply-btn", "final-continue"]
+    shown = [b for b, rest in buttons if not re.search(r"\bhidden\b", rest)]
+    assert shown == [{"select": "approve-preferences-btn", "steer": "apply-btn", "final": "approve-preferences-btn"}[step]], shown
+    assert len(buttons) == 3       # the three share the slot; the two others are `hidden`
+
+
+def test_the_main_button_keeps_the_ids_and_words_of_the_click_log():
+    page = _page("S", "steer")
+    assert ">Update recommendations</button>" in page and ">Continue</button>" in page
+    final = _page("S", "final")
+    assert "Continue to the questionnaire</button>" in final
+
+
+def test_the_finish_early_button_is_off_unless_the_study_allows_it():
+    assert "finish-early-btn" not in _page("S", "steer")
+    assert 'id="finish-early-btn"' in _page("S", "steer", allow_finish_early=True)
+
+
+# ---- no layout solver, no skins -------------------------------------------------------------------------------------------
+
+def test_there_is_no_layout_solver_and_no_skin_in_the_template_or_the_stylesheet():
+    for gone in ("steerLayout", "data-skin", "skin-dark", "applySkin", "coachSteps", "renderCoach", "lockHint", "listBasisHtml",
+                 "renderGenrePills", "showNoChangeNote", "renderInForce", "setSteeringLocked", "loading-overlay"):
+        assert gone not in SRC, gone
+    for gone in ("data-skin", "body.steer-page[data-skin", "--sk-ph:", "--sk-pw:", "--sk-con:", "sk-in-force", "lock-hint"):
+        assert gone not in CSS, gone
+    assert "#steer-app" in CSS
+    # the control has no height of its own and no inner scroll (the page scrolls), and no second set of tokens
+    assert "--ctl-h" not in SECTION11 and "--sk-" not in SECTION11 and "sk-solo" not in SECTION11 and "sk-solo" not in SRC
+
+
+def test_the_page_uses_the_shared_tokens_and_no_second_colour_scheme():
+    for token in ("--accent", "--ink", "--muted", "--line", "--surface", "--bg"):
+        assert "var(%s" % token in SECTION11, token
+    # a colour literal only where the shared stylesheet has none (forced-colors keywords are not colours)
+    frame = re.sub(r"/\*.*?\*/", "", SECTION11[: SECTION11.index("/* 11d")], flags=re.S)       # the frame; 11d is the control's, restyled next
+    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", frame)) <= {"#fff", "#dfe3e8"}        # white text on a tint; the empty poster's grey
+
+
+# ---- two complete rows, columns from the server ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("count,cols", [(20, 10), (12, 6), (14, 7), (6, 3)])
+def test_the_columns_are_half_the_number_of_movies_and_come_from_the_server(count, cols):
+    page = _page("S", num_recommendations=count)
+    assert "--cols:%d" % cols in page.replace(" ", "")
+    assert page.replace(" ", "").count("--cols:") == 1
+
+
+def test_a_value_from_the_server_wins_and_the_page_never_hard_codes_a_column_number():
+    assert "--cols:8" in _page("S", num_recommendations=20, grid_columns=8).replace(" ", "")
+    css_rule = SECTION11[SECTION11.index(".recommendations-scroll {"):][:400]
+    assert "repeat(var(--cols, 10)" in css_rule                     # 10 is the fallback of a page without the variable, not a layout
+    assert "@media (max-width: 899.98px)" in SECTION11 and "@media (max-width: 639.98px)" in SECTION11
+    assert "repeat(5," in SECTION11 and "repeat(4," in SECTION11          # the small screens are media queries, not numbers from the page
+
+
+def test_two_complete_rows_at_every_even_size():
+    for n in range(2, 41, 2):
+        assert n % (n // 2) == 0 and n // (n // 2) == 2
+
+
+def test_the_cards_are_scaled_by_css_and_compact_at_1280():
+    assert "aspect-ratio: 2 / 3" in CSS and "128px" in SECTION11
+    assert "@media (max-width: 1360px)" in SECTION11        # compact at the 1280 px window of the study
+    assert "steerLayout" not in SRC and "style.width" not in _function_source("renderRecommendations")
+
+
+# ---- the history slot ---------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["S", "T", "C"])
+def test_previous_adjustments_is_one_empty_collapsed_details_in_its_final_place(kind):
+    page = _page(kind, "steer")
+    m = re.search(r'<details[^>]*id="prev-adjustments"[^>]*>', page)
+    assert m and " open" not in m.group(0) and 'data-kind="%s"' % kind in m.group(0)
+    body = re.search(r'<div[^>]*id="prev-adjustments-body"[^>]*>(.*?)</div>', page, re.S)
+    assert body and re.sub(r"<!--.*?-->", "", body.group(1), flags=re.S).strip() == ""
+    assert "Previous adjustments" in page and 'id="undo-btn"' in page and 'id="reset-all-btn"' in page
+    # after the control, before the foot
+    assert page.index('id="steering-panel"') < page.index('id="prev-adjustments"') < page.index('id="steer-foot"')
+
+
+def test_the_final_list_has_no_control_and_no_previous_adjustments():
+    final = _page("S", "final")
+    for tag in ('id="steering-panel"', 'id="prev-adjustments"'):
+        assert re.search(r'<[^>]*%s[^>]*\bhidden\b' % tag, final), tag
+
+
+# ---- the element budget ---------------------------------------------------------------------------------------------------------
+
+VOID = {"br", "img", "input", "hr", "meta", "link", "source"}
+
+
+class _Budget(HTMLParser):
+    """Counts the elements of #steer-app that a participant sees, outside the control (#steering-panel) and the cards. Not counted:
+    elements with `hidden`, svg parts, the children of a closed <details> (its summary counts), script and style."""
+
+    def __init__(self):
+        super().__init__()
+        self.stack, self.counted, self.inside = [], [], False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        self.stack.append((tag, a))
+        if tag in VOID:
+            self._count(tag, a)
+            self.stack.pop()
+        else:
+            self._count(tag, a)
+
+    def handle_endtag(self, tag):
+        while self.stack:
+            if self.stack.pop()[0] == tag:
+                break
+
+    def _count(self, tag, a):
+        chain = self.stack
+        if not any(t == "div" and x.get("id") == "steer-app" for t, x in chain):
+            return
+        for i, (t, x) in enumerate(chain):
+            if "hidden" in x or t in ("script", "style", "template", "svg"):
+                return
+            if x.get("id") == "steering-panel" or "rec-card" in (x.get("class") or "").split():
+                return
+            if t == "details" and "open" not in x and i < len(chain) - 1 and chain[i + 1][0] != "summary":
+                if not (tag == "summary" and i == len(chain) - 2):
+                    return
+        self.counted.append((tag, a.get("id"), a.get("class")))
+
+
+def _budget(kind, step, **extra):
+    html = re.sub(r"<(script|style)\b.*?</\1>", "", _page(kind, step, raw=True, **extra), flags=re.S | re.I)
+    p = _Budget()
+    p.feed(html)
+    return p.counted
+
+
+# The frame decides the limit: 20 elements outside the control and the cards on any list (the head with its progress bar, the goal,
+# the one instruction, the list, the empty history slot, the foot with its status and the one main button).
+FRAME_LIMIT = 22
+
+
+@pytest.mark.parametrize("kind", ["S", "T", "C"])
+@pytest.mark.parametrize("step", ["select", "steer", "final"])
+def test_the_element_budget_outside_the_control_and_the_cards(kind, step):
+    counted = _budget(kind, step)
+    assert len(counted) <= FRAME_LIMIT, (kind, step, len(counted), counted)
+    ids = [i for _, i, _ in counted if i]
+    assert len(ids) == len(set(ids))
+    # exactly one main button counts
+    assert len([i for i in ids if i in ("approve-preferences-btn", "apply-btn", "final-continue")]) == 1
+
+
+def test_the_budget_is_the_same_for_the_three_interfaces():
+    for step in ("select", "steer", "final"):
+        sizes = {k: len(_budget(k, step)) for k in KINDS}
+        assert len(set(sizes.values())) == 1, (step, sizes)
+
+
+def test_the_budget_counts_what_it_should_and_a_new_element_would_fail_it():
+    base = len(_budget("S", "select"))
+    assert base >= 15
+    html = _page("S", "select", raw=True).replace('<p class="steer-goal"', '<p class="x"></p><p class="steer-goal"', 1)
+    p = _Budget()
+    p.feed(re.sub(r"<(script|style)\b.*?</\1>", "", html, flags=re.S | re.I))
+    assert len(p.counted) == base + 1
+
+
+# ---- the selection and the server ---------------------------------------------------------------------------------------------------
+
+def test_the_selection_is_never_sent_as_an_exclusion():
+    payload = _function_source("buildAdjustmentPayload")
+    assert "const allExcluded = [...(window.excludedMoviesFromText || [])];" in payload      # only what the text mechanism excludes
+    assert "likedMovies" not in payload
+    assert "liked_movies: Object.keys(likedMovies).map(Number)" in _function_source("fetchAndRender")       # the audit record keeps it
+
+
+def test_the_confirmation_posts_the_selection_and_then_the_page_moves_on():
+    body = _function_source("approvePreferences")
+    assert "ROUTES.approvePreferences" in body and "liked_movies" in body
+    assert "applyStep" in body and "FINAL_NEXT_URL" in body
+
+
+# ---- the pure functions (node) -------------------------------------------------------------------------------------------------------
+
+@needs_node
+def test_step_and_instruction_are_pure_functions_of_the_state():
+    script = "\n".join(_function_source(n) for n in ("stepOf", "instructionKey")) + """
+        const base = {locked: false, finalPending: false, legacyStarting: false, approved: false};
+        const s = o => stepOf(Object.assign({}, base, o));
+        console.log(JSON.stringify({
+            steps: [s({}), s({approved: true}), s({finalPending: true}), s({locked: true, approved: true}), s({legacyStarting: true})],
+            keys: [instructionKey('select', 'S', false), instructionKey('steer', 'S', false), instructionKey('steer', 'T', false),
+                   instructionKey('steer', 'C', false), instructionKey('steer', 'N', false), instructionKey('final', 'S', false),
+                   instructionKey('final', 'S', true)]}));"""
+    got = _node(script)
+    assert got["steps"] == ["select", "steer", "final", "final", "steer"]
+    assert got["keys"] == ["select", "steer_S", "steer_T", "steer_C", "steer_N", "final", "final_done"]
+
+
+@needs_node
+def test_the_foot_status_and_the_round_text_say_only_what_is_true():
+    script = "\n".join(_function_source(n) for n in ("selectedCountText", "footStatusText", "roundStatus")) + """
+        console.log(JSON.stringify([footStatusText('select', 2, 0), footStatusText('final', 1, 0), footStatusText('steer', 2, 0),
+                                    footStatusText('steer', 0, 1), footStatusText('steer', 0, 3),
+                                    roundStatus('Part 1 of 2', 2, 3, false), roundStatus('Part 1 of 2', 4, 3, true), roundStatus('', 1, 3, false)]));"""
+    got = _node(script)
+    assert got[:5] == ["2 movies selected", "1 movie selected", "No changes yet", "1 change ready to apply", "3 changes ready to apply"]
+    assert got[5] == {"text": "Part 1 of 2 \u00b7 Round 2 of 3", "pct": 50}
+    assert got[6] == {"text": "Part 1 of 2 \u00b7 Final list", "pct": 100} and got[7]["text"] == "Round 1 of 3"

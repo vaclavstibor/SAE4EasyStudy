@@ -1,18 +1,23 @@
-{% set bar_where = ('Part %d of %d' % (part, parts)) if (parts is defined and parts > 1) else 'Your goal' %}
+{% set study_goal_page = (scope is defined and scope == 'study') %}
+{% set bar_where = 'Your goal' if study_goal_page else (('Part %d of %d' % (part, parts)) if (parts is defined and parts > 1) else 'Your goal') %}
 {% include 'header.html' %}
 
 <main class="p-col narrow goal-page">
     <h1 id="goal-title">{{ approach_name }}</h1>
+    {% if study_goal_page %}
+    <p class="lead">Tell us in a few words what you want from movie recommendations. You will keep this goal through the whole study.</p>
+    {% else %}
     <p class="lead">Before you start, tell us in a few words what you want from the recommendations in this part.</p>
+    {% endif %}
     <form id="goalForm" method="POST" action="{{ url_for('sae_steering.goal') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-        <label for="goal" class="field-label">Your goal for this approach</label>
+        <label for="goal" class="field-label">{{ 'Your goal' if study_goal_page else 'Your goal for this approach' }}</label>
         <textarea class="textarea{% if error %} is-invalid{% endif %}" id="goal" name="goal" rows="3"
                   maxlength="{{ max_chars }}" required
                   placeholder="Describe in a few words what you feel like watching">{{ goal_text }}</textarea>
         {% if error %}<div class="invalid-feedback" id="goal-error">{{ error }}</div>{% endif %}
         <p class="hint">
-            A sentence is enough (at most {{ max_chars }} characters). You will see it again in the questionnaire.
+            A sentence is enough (at most {{ max_chars }} characters). You will see it again in the {{ 'questionnaires' if study_goal_page else 'questionnaire' }}.
             <span id="goal-counter" class="faint">({{ goal_text|length }} / {{ max_chars }})</span>
         </p>
         <div class="end">

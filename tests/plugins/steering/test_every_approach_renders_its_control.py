@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CONFIGS = sorted((ROOT / "qa" / "configs").glob("*.json"))
 CREATE_FORM = ROOT / "server/plugins/steering/templates/sae_steering_create.html"
 CONTROLS = {"sliders", "toggles", "text", "examples"}
-NONE_TEXT = "This approach uses movie selection only"
+NONE_TEXT = 'data-kind="N"'   # the frame marks a page without a control (its instruction is then "Press the button to get your next list.")
 
 # The stored approaches of the buggy form-made study (copied from the QA database; no participant data).
 BUG_STUDY_6_MODELS = [

@@ -37,6 +37,8 @@ from ..study_config import (
     get_study_dataset_variant,
     normalize_steering_mode,
     normalize_study_config,
+    first_gated_list,
+    selection_scope_of,
     selection_signal_weight_of,
     selections_feed_recommendations,
     slider_pool_of,
@@ -44,6 +46,13 @@ from ..study_config import (
 from . import audit, block_finish, example_marks, steering_state, text_requests
 from .engine import update_elsa_seed_with_likes
 from .participation import get_effective_models
+
+
+def _as_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def preference_confirmation_error():
@@ -210,9 +219,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     suppressed_genres = data.get("suppressed_features", data.get("suppressed_genres", []))
     search_context = data.get("search_context", {})
     control_state = data.get("control_state", [])
-    preferences_approved = bool(
-        data.get("preferences_approved", session.get("iteration_preferences_approved", False))
-    )
+    session_approved = bool(session.get("iteration_preferences_approved", False))
 
     cluster_map = session.get("cluster_map", {})
     feature_adjustments = expand_feature_adjustments(
@@ -230,6 +237,13 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
                 "num_recommendations": 20,
             }
         )
+    # With selection_scope "every_list" the gate trusts the server's own record (the approve-preferences call of the list
+    # on screen) and never the request body: a stale tab or a hand-made post cannot skip the confirmation (the list would
+    # lack its preferences-approved event). "legacy" keeps the earlier rule (the body's flag, else the session's).
+    if selection_scope_of(conf) == "every_list":
+        preferences_approved = session_approved
+    else:
+        preferences_approved = bool(data.get("preferences_approved", session_approved))
     max_iterations = conf.get("num_iterations", 3)
     enable_comparison = conf.get("enable_comparison", False)
     interaction_mode = conf.get("interaction_mode", request_interaction_mode)
@@ -252,9 +266,10 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     if block_finish.finished_early():  # the participant ended this block with the list on screen
         return {"status": "error", "message": block_finish.ALREADY_FINAL, "recommendations": [],
                 "recommendations_a": [], "recommendations_b": []}
-    # Round 1 shows the starting list (built from the picked movies, before any steering): there is no selection step,
-    # so the first list request needs no confirmation; from round 2 on every request still does.
-    if not preferences_approved and int(session.get("iteration", 1) or 1) >= 2:
+    # The selection on the list on screen must be confirmed before the next list is requested. With selection_scope
+    # "every_list" (default) that is every list, the starting list included (it opens with the monitoring selection);
+    # with "legacy" the starting list has no selection step, so its request needs no confirmation (from list 2 on it does).
+    if not preferences_approved and int(session.get("iteration", 1) or 1) >= first_gated_list(conf):
         return preference_confirmation_error()
 
     # The study's slider pool: a concept outside it cannot be moved (nor a unit by its raw id). Checked before any
@@ -457,6 +472,10 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
         session.pop("excluded_movies_from_text", None)
     else:
         excluded_movie_ids = list(set(excluded_movies_from_text or []))
+        if selection_scope_of(conf) == "every_list":
+            # A monitoring selection never excludes a movie (the earlier page listed the selected ids here):
+            # whatever the page sends, the selected ids are not part of the exclusions.
+            excluded_movie_ids = [m for m in excluded_movie_ids if _as_int(m) not in current_liked_set]
         if excluded_movie_ids:
             session["excluded_movies_from_text"] = excluded_movie_ids
 

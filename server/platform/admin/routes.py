@@ -270,11 +270,11 @@ def create_user_study():
     if "config" not in json_data:
         json_data["config"] = {}
     if json_data["parent_plugin"] == "sae_steering":
-        from server.plugins.steering.study_config import list_size_error
+        from server.plugins.steering.study_config import config_errors
 
-        problem = list_size_error(json_data["config"])
-        if problem:
-            return problem, 400
+        problems = config_errors(json_data["config"])
+        if problems:
+            return " ".join(problems), 400
 
     study = UserStudy(
         creator=current_user.email,

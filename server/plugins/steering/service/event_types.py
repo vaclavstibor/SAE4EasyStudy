@@ -18,6 +18,8 @@ register(
         F("effective_order", "list", doc="Approach names in the order they are shown."),
         F("channel", "str", required=False,
           doc="Entry path: 'prolific' (the link carried a Prolific ID) or 'direct' (own recruitment); exploratory covariate."),
+        F("ui_version", "str", required=False,
+          doc="The study page the participant met (e.g. 'study-ui-2026-12-11'); absent in earlier data. Added 2026-12-11."),
     ],
     description="The study run was created (first server-side event of a participation).",
     group="flow",
@@ -62,6 +64,10 @@ register(
           doc="Movies selected in the block as confirmed at its last confirmation, the final list's included (the "
           "set of the block's last preferences-approved; before 2026-11-28 the final list's selections were missing)."),
         F("final_liked_movie_ids", "list", required=False, doc="Those movies (ids, sorted)."),
+        F("starting_liked_count", "int", required=False,
+          doc="Movies selected on the block's starting list as confirmed there (monitoring selection, selection_scope "
+          "every_list; zero is allowed; absent in earlier data). Added 2026-12-11."),
+        F("starting_liked_movie_ids", "list", required=False, doc="Those movies (ids, sorted)."),
         F("total_slider_changes", "int", required=False),
     ],
     description="The participant finished an approach (summary of the run).",
@@ -240,7 +246,10 @@ register(
         F("movie_id", "int", doc="The marked movie (in the list on screen)."),
         F("direction", "int", doc="+1 more like this, -1 less like this, 0 the mark was removed."),
         F("previous", "int", doc="The movie's mark before this change (+1, -1 or 0)."),
-        F("trigger", "str", doc="click (a mark button) or undo."),
+        F("trigger", "str", doc="click (a mark button), undo, or history (a mark of an earlier request removed in the "
+          "collapsed history; direction 0)."),
+        F("round", "int", required=False,
+          doc="history removals only: the request (list) the removed mark was made on. Added 2026-12-11."),
         F("rank", "num", required=False, doc="Position of the movie in the list (1-based)."),
         F("list_id", "str", required=False),
         F("marks_in_round", "int", doc="Marks of this request after the change."),
@@ -308,7 +317,16 @@ register(
 )
 register(
     "preferences-approved",
-    [F("liked_movies", "list"), F("is_final_confirmation", "bool")],
+    [
+        F("liked_movies", "list"),
+        F("is_final_confirmation", "bool"),
+        F("list_number", "int", required=False,
+          doc="The list the selection was made on (1 = the starting list, num_iterations + 1 = the final list). Added 2026-12-11."),
+        F("selection_scope", "str", required=False,
+          doc="'starting' (the confirmation on the starting list) or 'monitoring' (on a later list). A monitoring selection "
+          "has exactly zero steering weight. Added 2026-12-11."),
+        F("n_selected", "int", required=False, doc="Movies selected at the confirmation."),
+    ],
     description="The participant approved the current selection.",
     group="steering",
 )
@@ -353,6 +371,10 @@ register(
         F("rank", "num", required=False, doc="Position in the list (1-based)."),
         F("list_id", "str"),
         F("recommendation_set_id", "int"),
+        F("list_number", "int", required=False,
+          doc="The list the click was made on (1 = the starting list ... num_iterations + 1 = the final list). Added 2026-12-11."),
+        F("selection_scope", "str", required=False,
+          doc="'starting' (starting list) or 'monitoring' (later list): a selection never changes the recommender. Added 2026-12-11."),
     ],
     description="The participant selected or unselected a movie.",
     group="lists",
@@ -376,6 +398,11 @@ for _name in ("approach-questionnaire", "final-questionnaire"):
             F("rank_conditions", "dict", required=False,
               doc="Three-way final page: per criterion (r1_preference, r2_better_recs, r3_more_control, r4_easier) "
               "the rank of each condition (1 = best), mapped back from the A/B/C answers <criterion>_<label>."),
+            F("comparison_format", "str", required=False,
+              doc="Three-way final page: 'best_worst' (two single-choice questions per criterion; rank_conditions is the "
+              "order rebuilt from them) or 'ranking' (the ranking grid). Added 2026-12-11."),
+            F("best_worst_conditions", "dict", required=False,
+              doc="best_worst format: per criterion {best: condition id, worst: condition id}, mapped back from the A/B/C answers."),
             F("rank_pairwise", "dict", required=False,
               doc="Three-way final page: per criterion and pair of conditions (s_vs_t, s_vs_c, t_vs_c) the one "
               "ranked higher."),
@@ -413,7 +440,11 @@ register(
           doc="slider-change / undo: the concept id moved (or, for a mark, the movie id)."),
         F("label", "str", required=False, doc="slider-change: the concept's label on screen."),
         F("trigger", "str", required=False,
-          doc="slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle."),
+          doc="slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle, remove "
+          "(the Remove button of a concept in Previous adjustments: back to 0)."),
+        F("place", "str", required=False,
+          doc="slider-change: where the slider was: grid (the concept grid) or history (Previous adjustments, "
+          "2026-12-11); absent in earlier exports."),
         F("before", "any", required=False, free_text=True,
           doc="slider-change / undo: the value before (a number for a slider or a mark; a text undo's request is "
           "free text)."),
@@ -523,6 +554,19 @@ register(
     description="Free-text goal (at most 200 characters) the participant stated before a block; "
     "written by the server when the goal page is submitted.",
     source="both",
+    group="flow",
+)
+
+register(
+    "study-goal",
+    [
+        F("text", "str", free_text=True, doc="The one goal the participant stated for the whole study."),
+        F("field", "str", required=False),
+        F("scope", "str", required=False, doc="'study'."),
+    ],
+    description="Free-text goal (at most 200 characters) the participant stated once, before the first block "
+    "(goal_scope 'study'); written by the server when the goal page is submitted. Replaces the per-block goal-text. "
+    "Added 2026-12-11.",
     group="flow",
 )
 

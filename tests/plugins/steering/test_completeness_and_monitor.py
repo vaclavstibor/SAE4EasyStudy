@@ -29,7 +29,10 @@ from server.plugins.steering.service import audit, completeness  # noqa: E402
 from tests._minimal_app import add_participation, make_app  # noqa: E402
 from tests.plugins.steering.test_audit_eventlog import SETTINGS  # noqa: E402
 
-CONF = dict(SETTINGS, num_iterations=2, questionnaire_file="final.html", phase_questionnaire_file="phase.html")
+# the earlier page (no selection on the starting list): the rules of these tests; the every_list rules are tested in
+# test_study_ui_backend.py
+CONF = dict(SETTINGS, num_iterations=2, questionnaire_file="final.html", phase_questionnaire_file="phase.html",
+            selection_scope="legacy")
 
 
 def _full_events(conf=CONF):

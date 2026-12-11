@@ -57,6 +57,9 @@
   "show_general_features": false,
   "skip_participation_details": true,
   "disable_demographics": true,
+  "selection_scope": "legacy",
+  "allow_finish_early": true,
+  "goal_scope": "block",
   "time_estimate": "15-20 minutes",
   "questionnaire_file": "sae_final_questionnaire.html"
 }

@@ -17,9 +17,13 @@ def _settings(weight, mode="sliders", **model_extra):
              "enabled_modalities": [mode, "reset"], "selection_signal_weight": weight, **model_extra}
     other = {"id": "t", "name": "T", "base": "elsa", "sae": "TopKSAE-1024", "steering_mode": "text",
              "enabled_modalities": ["text", "reset"], "selection_signal_weight": weight}
+    # selection_scope "legacy" and allow_finish_early: the page before the redesign of 2026-12-11 (a selection feeds the
+    # profile at a positive weight; no selection step on the starting list; "Finish with this list" is offered). The
+    # new defaults are tested in test_study_ui_backend.py.
     return {"models": [model, other], "comparison_mode": "sequential", "enable_comparison": True,
             "randomize_approach_order": False, "reranking_strategy": "latent-centroid", "num_iterations": 3,
-            "num_recommendations": 20, "selection_signal_weight": weight}
+            "num_recommendations": 20, "selection_signal_weight": weight,
+            "selection_scope": "legacy", "allow_finish_early": True}
 
 
 @pytest.fixture()
@@ -179,15 +183,10 @@ def test_a_text_request_in_force_that_stays_is_no_change_and_a_new_one_is(flow, 
     assert calls[-1]["reranking_params"]["text_vector"] == [len("dark thrillers")]  # the request acting before
 
 
-def test_the_page_shows_the_server_message_only_after_a_round_without_change():
-    from tests.plugins.steering.test_interface_js_logic import SRC, _function_source, _node, needs_node  # noqa: F401
+def test_the_page_has_no_line_for_a_round_without_change():
+    """Specification section 1: the no-change note is removed from the frame. The server still sends the message (for the log and the
+    export); the page does not show it."""
+    from tests.plugins.steering.test_interface_js_logic import SRC
 
-    assert 'id="no-change-note"' in SRC and "showNoChangeNote(data);" in _function_source("fetchAndRender")
-    import shutil
+    assert 'id="no-change-note"' not in SRC and "no_change_message" not in SRC and "showNoChangeNote" not in SRC
 
-    if shutil.which("node") is None:
-        pytest.skip("node not installed")
-    script = _function_source("noChangeText") + """
-        console.log(JSON.stringify([noChangeText({steering_changed: false, no_change_message: 'm'}),
-            noChangeText({steering_changed: true, no_change_message: 'm'}), noChangeText({})]));"""
-    assert _node(script) == ["m", "", ""]

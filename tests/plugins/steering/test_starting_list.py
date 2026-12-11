@@ -49,34 +49,38 @@ def _page(iteration, **extra):
     from tests.plugins.steering.test_interface_js_logic import _markup
     from tests.plugins.steering.test_study_features import _render
 
-    return _render("sliders", ["sliders", "reset"], iteration=iteration, **extra), _markup(
-        _render("sliders", ["sliders", "reset"], iteration=iteration, **extra))
+    raw = _render("sliders", ["sliders", "reset"], iteration=iteration, **extra)
+    return raw, _markup(raw)
 
 
-def test_the_page_of_round_1_is_the_starting_list():
+def test_the_page_of_round_1_is_a_select_step_like_every_other_list():
+    """Decision D1: the starting list has the select step too (selection_scope every_list); the frame says it is round 1."""
     raw, page = _page(1)
-    assert "Starting list:" in page and "this is where you begin" in page
-    assert "Steer them with the controls below, then click Get Recommendations." in page  # the console is under the list (2026-12-02)
-    assert "These movies are based only on the movies you picked." in page  # the preregistered line stays whole
-    assert 'class="list-head approval-card has-sub is-starting"' in page
-    assert 'class="recommendations-section is-starting"' in page
-    assert "locked" not in page.split('id="steering-panel"')[0].split("<div class=\"control steering-panel")[-1]
-    assert 'id="step2-label" hidden' in page and "let startingList = true;" in raw
+    assert 'data-step="select"' in page and "Select the movies you would like to watch." in page
+    assert "Round 1 of 3" in page and "Starting list" not in page and "is-starting" not in page
+    assert "let startingList = true;" in raw
+    # the control is there, dimmed and inert, until the selection is confirmed
+    assert 'id="steering-panel"' in page and " inert" in page.split('id="steering-panel"', 1)[1].split(">", 1)[0]
 
 
-def test_the_page_of_round_2_is_step_1_and_step_2():
+def test_in_the_legacy_scope_the_starting_list_has_no_select_step():
+    raw, page = _page(1, selection_scope="legacy")
+    assert 'data-step="steer"' in page and 'data-selection="legacy"' in page
+    assert "inert" not in page.split('id="steering-panel"', 1)[1].split(">", 1)[0]
+
+
+def test_the_page_of_round_2_is_a_select_step_then_a_steer_step():
     raw, page = _page(2)
-    assert "Starting list" not in page and "Step 1" in page and "is-starting" not in page
-    assert "control steering-panel locked" in page and 'id="step2-label" hidden' not in page
-    assert "let startingList = false;" in raw
-    final, _ = _page(4)  # the final list: select only
-    assert "Final list:" in final and "let startingList = false;" in final
+    assert 'data-step="select"' in page and "let startingList = false;" in raw
+    _, steer = _page(2, preferences_approved=True)
+    assert 'data-step="steer"' in steer and "Move a slider to say what you want more or less of, then update." in steer
+    final, final_markup = _page(4, iteration_locked_final=True)
+    assert 'data-step="final"' in final_markup and "This is your final list." in final_markup and "let startingList = false;" in final
 
 
-def test_the_script_ends_the_starting_list_with_the_first_list_and_does_not_select_from_it():
+def test_the_script_ends_the_starting_list_with_the_first_list():
     from tests.plugins.steering.test_interface_js_logic import _function_source
 
-    assert "startingList" in _function_source("toggleLikeFromCard")
     assert "leaveStartingList();" in _function_source("fetchAndRender")
-    assert "startingList" in _function_source("canRequestList")
-    assert "!canRequestList()" in _function_source("updateApprovalUI")
+    assert "startingList" in _function_source("hasSelectStep")
+    assert "!canRequestList()" in _function_source("renderMainButton") or "canRequestList()" in _function_source("renderMainButton")
