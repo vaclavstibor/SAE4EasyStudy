@@ -258,8 +258,8 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 img.movie-poster.is-broken { visibility: hidden; }
 .movie-hover-info { position: static; padding: 0; background: none; opacity: 1; transform: none; color: var(--ink); }
 .movie-title {
-    margin-top: 7px; font-size: 13px; line-height: 1.25; font-weight: 600; color: var(--ink); height: 2.5em; overflow: hidden;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    margin-top: 7px; font-size: 12px; line-height: 1.25; font-weight: 600; color: var(--ink);
+    display: block; overflow: visible; overflow-wrap: anywhere; hyphens: auto;
 }
 /* the tick of a selected movie (the element keeps its word "Selected", which the event log reads; only the tick shows) */
 .selected-badge {
@@ -376,7 +376,7 @@ body.steer-page { background: var(--bg); color: var(--ink); }
 #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel:hover, #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel:focus-within { opacity: 0.9; }
 body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 
-/* 11b the list and its card: two complete rows, the poster at 2:3, a one-line title with its year, every card the same height */
+/* 11b the list and its card: two complete rows, the poster at 2:3, the full title (wrapped) with its year below; posters align at the top of each row */
 .recs-panel { padding: 12px; }
 .recommendations-scroll {
     --gap-x: 8px;
@@ -396,10 +396,10 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 }
 .rec-poster > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; }
 .rec-poster:empty, .rec-poster.sk-nopic { background-image: repeating-linear-gradient(135deg, rgba(93, 102, 115, 0.12) 0 2px, transparent 2px 9px); }
-.rec-title { display: flex; align-items: baseline; gap: 4px; min-width: 0; margin-top: 5px; font-size: 12.5px; line-height: 1.3; font-weight: 600; color: var(--ink); white-space: nowrap; }
-.rec-title .sk-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rec-title .sk-tl { display: none; }
-.rec-title .sk-y { flex: none; font-weight: 450; color: var(--muted); }
+/* the whole title always shows: it wraps, nothing is cut; the year sits under it as secondary information */
+.rec-title { display: block; min-width: 0; margin-top: 5px; font-size: 12px; line-height: 1.25; font-weight: 600; color: var(--ink); white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
+.rec-title .sk-t, .rec-title .sk-tl { display: inline; }
+.rec-title .sk-y { display: block; margin-top: 1px; font-size: 11px; font-weight: 450; color: var(--muted); }
 .rec-title .sk-y i { font-style: normal; }
 .rec-title:empty::before { content: "Untitled"; }
 /* selected: the green ring and the tick of the elicitation page (the badge element keeps its word, which the click log reads) */
@@ -455,7 +455,7 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
     .steer-instruction { margin: 0 0 8px; font-size: 16px; }
     .recs-panel { padding: 10px; }
     .recommendations-scroll { gap: 8px var(--gap-x); }
-    .rec-title { margin-top: 4px; font-size: 12px; }
+    .rec-title { margin-top: 4px; font-size: 11.5px; }
 }
 /* smaller windows: more rows with fewer columns (the study asks for 1280 px or more; this is the fallback) */
 @media (max-width: 899.98px) {
@@ -708,7 +708,7 @@ html .q-wrap .recall-aid { margin-top: 16px; }
 .recall-thumbs { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 12px 8px; margin-top: 12px; }
 .recall-thumb { min-width: 0; font-size: 11px; line-height: 1.3; color: var(--muted); }
 .recall-thumb img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; background: var(--line); }
-.recall-thumb div { margin-top: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.recall-thumb div { margin-top: 4px; overflow-wrap: anywhere; }
 /* the rankings: a row per approach, three places, no ties (the page's own rule) */
 html .q-wrap .ranking-question { padding: 16px 0 6px; }
 html .q-wrap .ranking-table { width: auto; border-collapse: separate; border-spacing: 0 8px; margin: 2px 0 -8px; }

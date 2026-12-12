@@ -311,7 +311,10 @@ class LatentRuntime:
             from sentence_transformers import SentenceTransformer
 
             with _ENCODER_LOCK:  # two first requests must not load the model twice
-                model = SentenceTransformer(self.text_encoder, device="cpu")
+                # STEERING_TEXT_ENCODER_REVISION pins the encoder's Hugging Face revision (a commit hash); empty = by name only
+                revision = os.environ.get("STEERING_TEXT_ENCODER_REVISION", "").strip() or None
+                kwargs = {"revision": revision} if revision else {}
+                model = SentenceTransformer(self.text_encoder, device="cpu", **kwargs)
 
             def _embed(texts, prefix):
                 with _ENCODER_LOCK:  # one tokenizer/model shared by gthread request threads

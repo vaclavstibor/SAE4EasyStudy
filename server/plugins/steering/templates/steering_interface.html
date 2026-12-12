@@ -1691,8 +1691,7 @@
         }
 
         // The card's title row (display only). The title is split into spans that the stylesheet shows differently: the name
-        // (cut at a colon when it is long, one line with an ellipsis), the part after the colon (hidden when cut) and the year
-        // (always shown). The spans' text and the spaces between them add up to the title, byte for byte, so the card's text,
+        // and the part after a colon (both shown in full and wrapped, never cut) and the year (shown under the title). The spans' text and the spaces between them add up to the title, byte for byte, so the card's text,
         // which the click log records, does not change. Pure; unit-tested in tests/plugins/steering.
         function splitCardTitle(title) {
             const full = String(title || '');

@@ -80,6 +80,36 @@ fi
 [ -f "${DATA_DIR}/llm_labels_TopKSAE-1024_llm.json" ] || die_missing_asset "${DATA_DIR}/llm_labels_TopKSAE-1024_llm.json"
 [ -f "${DATA_DIR}/semantic_merged_TopKSAE-1024.json" ] || die_missing_asset "${DATA_DIR}/semantic_merged_TopKSAE-1024.json"
 
+# ---------------------------------------------------------------------------
+# Text bridge (the text steering of the thesis). The study's text interface needs the exact artefact the thesis
+# tested; without it the server must not start, so that text steering can never fall back to another method.
+# TEXT_BRIDGE_REQUIRED=0 turns the check off (only for a deployment without the text interface).
+# TEXT_BRIDGE_URL: where to download the artefact when it is missing (e.g. a GitHub Release asset).
+# TEXT_BRIDGE_SHA256: the expected hash (default: the artefact of the thesis, sha256 7c7ae1f5cfd2de38...).
+# ---------------------------------------------------------------------------
+if [ "${TEXT_BRIDGE_REQUIRED:-1}" = "1" ]; then
+  [ -n "${STEERING_TEXT_ENCODER:-}" ] || { echo "ERROR: STEERING_TEXT_ENCODER is not set (the study needs Qwen/Qwen3-Embedding-0.6B)" >&2; exit 1; }
+  TB_FILE="${DATA_DIR}/text_bridge_$(basename "${STEERING_TEXT_ENCODER}").npz"
+  TB_SHA="${TEXT_BRIDGE_SHA256:-7c7ae1f5cfd2de3856e5a627459f9536cecf8b211bc8efadde1ba11f0ba75cf0}"
+  if [ ! -f "${TB_FILE}" ] && [ -n "${TEXT_BRIDGE_URL:-}" ]; then
+    echo "Downloading the text bridge artefact..."
+    python - "${TEXT_BRIDGE_URL}" "${TB_FILE}" <<'PY'
+import sys, urllib.request, shutil
+url, dst = sys.argv[1], sys.argv[2]
+with urllib.request.urlopen(url, timeout=600) as r, open(dst + ".part", "wb") as f:
+    shutil.copyfileobj(r, f)
+shutil.move(dst + ".part", dst)
+PY
+  fi
+  [ -f "${TB_FILE}" ] || die_missing_asset "${TB_FILE} (set TEXT_BRIDGE_URL or place the file on the volume)"
+  TB_GOT="$(python -c "import hashlib,sys; h=hashlib.sha256(); f=open(sys.argv[1],'rb'); [h.update(b) for b in iter(lambda: f.read(1<<20), b'')]; print(h.hexdigest())" "${TB_FILE}")"
+  if [ "${TB_GOT}" != "${TB_SHA}" ]; then
+    echo "ERROR: ${TB_FILE} has sha256 ${TB_GOT}, expected ${TB_SHA} (not the thesis's text bridge)" >&2
+    exit 1
+  fi
+  echo "Text bridge OK: $(basename "${TB_FILE}") sha256 ${TB_SHA}"
+fi
+
 cd /app
 
 echo "Initializing database schema..."

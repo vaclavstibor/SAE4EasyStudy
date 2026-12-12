@@ -166,7 +166,7 @@ def collect(model_id: str, *, data_dir: str, models_dir: str, pools_dir: str, en
         "model_id": model_id,
         "app": {**read_commit(app_dir), "code": _code(app_dir)},
         "files": files,
-        "sentence_encoder": {"name": encoder, "revision": None},
+        "sentence_encoder": {"name": encoder, "revision": os.environ.get("STEERING_TEXT_ENCODER_REVISION", "").strip() or None},
         "libraries": {name: _version(name) for name in _LIBRARIES},
     }
 
