@@ -50,12 +50,19 @@ def test_the_config_has_s_t_c_with_selection_weight_0_everywhere():
     assert conf["require_goal"] is True and conf["num_iterations"] == 3 and conf["reranking_strategy"] == "latent-centroid"
     c = conf["models"][2]
     assert c["enabled_modalities"] == ["examples", "reset"]
+    # author 2026-12-10: a text clause and a click request move the user by half the artifact's length
+    # (0.5 * 0.264525), set in BOTH keys so that the two stay equally long; the slider step is not affected
+    half = 0.5 * 0.264525
     assert c["example_step"] == {"act": "dense", "k": 20, "nonneg": False, "dictionary": "decoder", "top_n": 5,
-                                 "step_norm": None}
-    # S and T are the approved two-way conditions; only the selection weight changed (0.25 -> 0)
+                                 "step_norm": pytest.approx(half)}
+    assert conf["models"][1]["text_bridge"]["step_norm"] == pytest.approx(half)
+    assert "step_norm" not in CONFIG["models"][0].get("text_bridge", {})
+    # S and T are the approved two-way conditions; only the selection weight changed (0.25 -> 0) and, on
+    # 2026-12-10, the text step length
     for new, old in zip(CONFIG["models"][:2], TWO_WAY["models"]):
-        assert {k: v for k, v in new.items() if k != "selection_signal_weight"} == \
-               {k: v for k, v in old.items() if k != "selection_signal_weight"}
+        strip = lambda m: {k: ({kk: vv for kk, vv in v.items() if kk != "step_norm"} if k == "text_bridge" else v)
+                           for k, v in m.items() if k != "selection_signal_weight"}
+        assert strip(new) == strip(old)
     for m in CONFIG["models"]:
         assert m["phase_questionnaire_file"] == "sae_interface_study_block_questionnaire.html"
     assert (REPO / "server/static/questionnairs" / FINAL_Q).exists()
