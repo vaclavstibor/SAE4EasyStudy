@@ -152,21 +152,27 @@ def _study_settings(**kwargs):
 
 
 DEFAULT_SETTINGS = {"selection_scope": "every_list", "allow_finish_early": False, "goal_scope": "study",
-                    "final_comparison_format": "best_worst", "grid_rows": 2, "click_history_editable": True}
+                    "final_comparison_format": "best_worst", "grid_rows": 2, "click_history_editable": True,
+                    "require_goal": False, "slider_pool": "all"}
 
 
 def test_manifest_records_how_the_study_page_was_shown(app):
-    """2026-12-11: the six keys of the study page are study settings; the export names them itself."""
+    """2026-12-11: the six keys of the study page are study settings; the export names them itself. 2026-12-13: also
+    whether a goal was asked and which slider catalogue the study used."""
     _populate()
     # absent settings: the defaults of the redesigned page
     assert _study_settings() == DEFAULT_SETTINGS
     legacy = {"selection_scope": "legacy", "allow_finish_early": True, "goal_scope": "block",
-              "final_comparison_format": "ranking", "grid_rows": 1, "click_history_editable": False}
+              "final_comparison_format": "ranking", "grid_rows": 1, "click_history_editable": False,
+              "require_goal": True, "slider_pool": "not_mixed"}
     _set_settings(**legacy)
     assert _study_settings() == _study_settings(anonymise=False) == legacy
+    # the interface study: no goal, the catalogue of 456 SAE features
+    _set_settings(require_goal=False, slider_pool="intervention_aware")
+    assert (_study_settings()["require_goal"], _study_settings()["slider_pool"]) == (False, "intervention_aware")
     # as the page reads them: an unknown value is the default
     _set_settings(selection_scope="sepia", goal_scope="x", final_comparison_format="y", grid_rows="z",
-                  allow_finish_early=None, click_history_editable=None)
+                  allow_finish_early=None, click_history_editable=None, require_goal=None, slider_pool="no-such-pool")
     assert _study_settings() == DEFAULT_SETTINGS
 
 

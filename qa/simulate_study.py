@@ -4,6 +4,8 @@ three approaches 2026-11-26).
 Runs the real Flask app in-process (Flask's test client: no server, no port) on its own SQLite file under
 qa/sim/ (never the study database), with a study config (default qa/configs/study_s_vs_t.json; the three-way
 study: --config qa/configs/study_s_t_c.json):
+Both configurations ask a goal before each block, and this script posts one (item g1_goal_met included). The interface
+study of 2026-12-13 (qa/configs/study_s_t_c_feature.json) asks no goal; it is walked by qa/walkthrough.py, not here.
 
 - PER_CHANNEL participants per channel (Prolific and direct), the order assigned by the app (all k! orders);
 - every condition steers as a participant would: S moves a slider on screen (every slider screen is recorded for

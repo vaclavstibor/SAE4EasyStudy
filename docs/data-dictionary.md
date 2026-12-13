@@ -54,9 +54,11 @@ How the study was shown, as the app acted on it. No participant data.
 | `allow_finish_early` | Whether the participant could end a block with 'Finish with this list' (default false). |
 | `click_history_editable` | Whether earlier marks of the click condition could be taken out in Previous adjustments (default true). |
 | `final_comparison_format` | `best_worst`: the final comparison asks best and worst per criterion; `ranking`: the ranking grid. |
-| `goal_scope` | `study`: one goal for the whole study; `block`: one goal before each block. |
+| `goal_scope` | `study`: one goal for the whole study; `block`: one goal before each block. Read it only when `require_goal` is true. |
 | `grid_rows` | Rows of the recommendation list on a desktop screen (columns = list size / rows). |
+| `require_goal` | Whether participants were asked to state a goal (default false). False: no goal page, no goal line, no item g1_goal_met in the questionnaire after a block, no goal event. Added 2026-12-13. |
 | `selection_scope` | `every_list`: every list, the starting list too, opens with a monitoring selection (weight 0); `legacy`: no selection on the starting list. |
+| `slider_pool` | The slider catalogue of the study: `intervention_aware` (456 SAE features, one per slider), `intervention_aware_all` (all 1,023 named features), `not_mixed` (224 grouped concepts) or `all` (668 grouped concepts). The catalogue file and its SHA-256 are in the events study-started and approach-started. Added 2026-12-13. |
 
 ## Further manifest keys (`manifest.json`)
 

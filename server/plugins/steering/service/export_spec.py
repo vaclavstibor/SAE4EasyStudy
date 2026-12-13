@@ -7,7 +7,7 @@ from server.platform.eventlog.export import register_export_table, register_mani
 # because the study's settings do not travel with it. Normalised exactly as the page reads them (study_config.py): an
 # absent or unknown value is the default. The look (steering_theme) and the example requests of T (text_examples) are no
 # longer settings of the page.
-from ..study_config import FINAL_COMPARISON_FORMATS, grid_rows_of, selection_scope_of  # noqa: E402
+from ..study_config import FINAL_COMPARISON_FORMATS, grid_rows_of, normalize_slider_pool, selection_scope_of  # noqa: E402
 from .goals import scope_of as _goal_scope_of  # noqa: E402
 
 register_manifest_setting(
@@ -21,7 +21,18 @@ register_manifest_setting(
 )
 register_manifest_setting(
     "goal_scope", lambda value: _goal_scope_of({"goal_scope": value}),
-    "`study`: one goal for the whole study; `block`: one goal before each block.",
+    "`study`: one goal for the whole study; `block`: one goal before each block. Read it only when `require_goal` is true.",
+)
+register_manifest_setting(
+    "require_goal", lambda value: bool(value),
+    "Whether participants were asked to state a goal (default false). False: no goal page, no goal line, no item "
+    "g1_goal_met in the questionnaire after a block, no goal event. Added 2026-12-13.",
+)
+register_manifest_setting(
+    "slider_pool", normalize_slider_pool,
+    "The slider catalogue of the study: `intervention_aware` (456 SAE features, one per slider), "
+    "`intervention_aware_all` (all 1,023 named features), `not_mixed` (224 grouped concepts) or `all` (668 grouped "
+    "concepts). The catalogue file and its SHA-256 are in the events study-started and approach-started. Added 2026-12-13.",
 )
 register_manifest_setting(
     "final_comparison_format",
