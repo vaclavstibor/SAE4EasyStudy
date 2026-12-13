@@ -6,7 +6,8 @@
   E1, E2 and G1 are new single items. All Likert items use a 7-point scale.
   %%APPROACH%%, %%GOAL%% and %%GOAL_LABEL%% are filled by the server (the neutral label, the goal, and its label: "Your goal"
   with the study's one goal, goal_scope study, the default; "Your goal for Approach X" with a goal per block).
-  The attention check is the slider study's (p_attention_check; passes on 1-3).
+  The goal reminder and G1 are one conditional part (GOAL_ASKED): the server drops it when the study asks for no goal
+  (require_goal false). The attention check is the slider study's (p_attention_check; passes on 1-3).
 -->
 
 <script type="application/json" data-attention-checks>
@@ -105,6 +106,7 @@
       </div>
       <div class="likert-anchors"><span>Strongly disagree</span><span>Indifferent</span><span>Strongly agree</span></div>
     </div>
+    %%WHEN GOAL_ASKED%%
     <div class="goal-reminder" id="goal-reminder">%%GOAL_LABEL%%: <em id="goal-reminder-text">%%GOAL%%</em></div>
     <div class="form-group">
       <label class="font-weight-bold">The final list met the goal I stated.</label>
@@ -119,6 +121,7 @@
       </div>
       <div class="likert-anchors"><span>Strongly disagree</span><span>Indifferent</span><span>Strongly agree</span></div>
     </div>
+    %%END GOAL_ASKED%%
   </div>
 </div>
 <div class="card mb-3">

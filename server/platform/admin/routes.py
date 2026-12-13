@@ -126,6 +126,19 @@ def loaded_plugins():
     return get_loaded_plugins()
 
 
+def _setup_lines(study):
+    """What the steering plugin says a study was set up with (catalogue, step, goal), read from its stored settings;
+    [] for another plugin's study or settings that cannot be read."""
+    if study.parent_plugin != "sae_steering":
+        return []
+    try:
+        from server.plugins.steering.study_presets import study_setup_lines
+
+        return study_setup_lines(json.loads(study.settings or "{}"))
+    except Exception:
+        return []
+
+
 @main.route("/existing-user-studies")
 @login_required_for(JSON)
 def existing_user_studies():
@@ -155,6 +168,7 @@ def existing_user_studies():
                 "initialized": study.initialized,
                 "results": gen_user_study_results_url(study.parent_plugin, study.guid),
                 "error": study.initialization_error,
+                "setup_lines": _setup_lines(study),
             }
             for study, participant_count in result
             if filter_cond(study)

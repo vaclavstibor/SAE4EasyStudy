@@ -127,7 +127,7 @@ def test_the_earlier_catalogue_is_untouched():
 
 
 def test_a_studys_catalogue_follows_from_its_slider_pool_alone():
-    assert SUPPORTED_SLIDER_POOLS == {"all", "not_mixed", "intervention_aware"} and DEFAULT_SLIDER_POOL == "all"
+    assert SUPPORTED_SLIDER_POOLS == {"all", "not_mixed", "intervention_aware", "intervention_aware_all"} and DEFAULT_SLIDER_POOL == "all"
     assert normalize_slider_pool("Intervention_Aware") == "intervention_aware"
     assert concept_catalogue_of({"slider_pool": "intervention_aware"}) == CATALOGUE_INTERVENTION_AWARE
     for stored in ({}, None, {"slider_pool": "all"}, {"slider_pool": "not_mixed"}, {"slider_pool": "nonsense"}):
@@ -180,6 +180,25 @@ def test_the_personalised_first_screen_is_16_different_features_of_the_catalogue
         assert len({str(f["id"]) for f in features}) == 16 and {str(f["id"]) for f in features} <= ids
         labels = [f["label"] for f in features]
         assert len(set(labels)) == 16  # no two sliders on the screen read the same
+
+
+def test_a_later_screen_keeps_this_catalogue_and_never_offers_a_moved_slider_again(monkeypatch):
+    """After Get Recommendations the sliders that were not moved are replaced. The moved one (id feature_<n>) is
+    remembered as steered, so no later screen offers it as a new slider, and every new slider is one feature of
+    this catalogue."""
+    from flask import Flask
+
+    ids = {c["cluster_id"] for c in _registry()["clusters"]}
+    first = _first_screen(monkeypatch, env.REAL_ITEMS[:5])
+    moved = first[0]["id"]
+    app = Flask("later-screen")
+    app.config["SECRET_KEY"] = "k"
+    later, state = env.later_screen(app, current=first, moved=[moved], last_shown=env.REAL_ITEMS[:20],
+                                    catalogue="intervention_aware")
+    assert str(moved).startswith("feature_") and state["steered"] == [moved]
+    got = [f["id"] for f in later]
+    assert len(got) == 16 and len(set(got)) == 16 and set(got) <= ids and moved not in got
+    assert not set(got) & {f["id"] for f in first}  # 456 features: a whole new screen, nothing shown before
 
 
 def test_the_first_screen_differs_between_participants(monkeypatch):
@@ -300,9 +319,11 @@ def test_the_three_approach_preset_uses_the_feature_step_and_this_catalogue():
 
 
 def test_the_form_offers_the_three_catalogues_with_the_features_first():
+    """The three catalogues of the study's history; the experimental pool (test_intervention_aware_all_pool.py) comes last."""
     control = FORM_SRC[FORM_SRC.index('<div class="seg" data-input="slider-pool">'):FORM_SRC.index('<select id="slider-pool"')]
-    assert re.findall(r'data-value="([a-z_]+)"', control) == ["intervention_aware", "not_mixed", "all"]
+    assert re.findall(r'data-value="([a-z_]+)"', control) == ["intervention_aware", "not_mixed", "all", "intervention_aware_all"]
     options = FORM_SRC[FORM_SRC.index('<select id="slider-pool"'):]
     options = options[:options.index("</select>")]
-    assert re.findall(r'<option value="([a-z_]+)"', options) == ["intervention_aware", "not_mixed", "all"]
+    assert re.findall(r'<option value="([a-z_]+)"', options) == [
+        "intervention_aware", "not_mixed", "all", "intervention_aware_all"]
     assert "Slider catalogue" in FORM_SRC and "Sliders offered" not in FORM_SRC

@@ -20,7 +20,7 @@ from ...constants import (
 )
 from ...modalities.registry import get_modality_strategy
 from ...plugin import bp
-from ...recommendation.semantic_registry import load_semantic_clusters
+from ...recommendation.semantic_registry import evidence_fields, load_semantic_clusters
 from ...service import audit, block_finish, selections, text_requests
 from ...service.audit import AuditContractError
 from ...service.engine import update_elsa_seed_with_likes
@@ -313,14 +313,20 @@ def clear_text_steering():
         return _audit_error_response("clear-text-steering", exc)
 
 
-def _acting_bars(conf, active_model, entries) -> list:
-    """The read-only bars (id, label, coef, atoms) of a clause list with counts: the bridge's code of the sum of
-    the clauses' steps. Nothing to read for an empty list."""
+def _acting_state(conf, active_model, entries) -> tuple:
+    """(bars, code) of a clause list with counts: the read-only bars (id, label, coef, atoms) and the whole code
+    (every feature with its coefficient) of the sum of the clauses' steps. Nothing to read for an empty list."""
     if not entries:
-        return []
+        return [], []
     resolved = get_modality_strategy("text").apply({"query": "", "text_clauses": entries}, conf=conf,
                                                    active_model=active_model)
-    return (resolved.metadata or {}).get("text_bridge_shown") or []
+    meta = resolved.metadata or {}
+    return meta.get("text_bridge_shown") or [], (meta.get("text_bridge") or {}).get("code") or []
+
+
+def _acting_bars(conf, active_model, entries) -> list:
+    """The read-only bars of a clause list with counts (see _acting_state)."""
+    return _acting_state(conf, active_model, entries)[0]
 
 
 @bp.route("/remove-text-clause", methods=["POST"])
@@ -339,7 +345,7 @@ def remove_text_clause():
         if not removed:
             return jsonify({"status": "ok", "removed": False, "requests": text_requests.page_state()})
         active_after, draft_clauses = text_requests.remove_clause(active_before, draft["clauses"], key)
-        bars = _acting_bars(conf, active_model, text_requests.commit(active_after, draft_clauses))
+        bars, code_after = _acting_state(conf, active_model, text_requests.commit(active_after, draft_clauses))
         text_requests.save(active_after, {"text": draft["text"] if draft_clauses else "", "clauses": draft_clauses}, bars)
         participation_id = session.get("participation_id")
         if participation_id:
@@ -358,6 +364,8 @@ def remove_text_clause():
                         "acting_text": text_requests.canonical(acting_after),
                     },
                     trigger=str(data.get("trigger") or "remove"),
+                    shown=bars,
+                    code=code_after,
                 )
         return jsonify({"status": "ok", "removed": True, "text_bridge_shown": bars,
                         "requests": text_requests.page_state()})
@@ -628,6 +636,7 @@ def search_features():
                     "description": cluster.get("description", ""),
                     "member_ids": cluster["neuron_ids"],
                     "movie_count": cluster.get("support", len(cluster["neuron_ids"])),
+                    **evidence_fields(cluster),
                     "already_shown": cluster["cluster_id"] in current_feature_ids,
                     "match_rank": match_rank,
                 }

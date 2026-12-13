@@ -71,7 +71,7 @@ from .latent_steering import (
     user_concept_gram,
 )
 from .example_step import block_step as example_block_step
-from .semantic_registry import load_semantic_clusters
+from .semantic_registry import bar_trace_fields, feature_trace, load_semantic_clusters
 from .unit_effect import safe_unit_effect
 from .text_bridge import (
     ARTIFACT_BUILDER as TEXT_BRIDGE_BUILDER,
@@ -368,11 +368,13 @@ class LatentRuntime:
             if not atom.startswith("unit_") or not atom[5:].isdigit():
                 return entry
             info = names.get(int(atom[5:]))
+            trace = feature_trace(names, int(atom[5:]))  # the logged trace: feature number, shown and plain name, status
             return {
                 **entry,
-                "label": info["label"] if info else f"Feature {int(atom[5:])} (no name)",
+                **trace,
                 "in_catalogue": bool(info and info["in_catalogue"]),
                 "merge_key": atom,
+                **bar_trace_fields(trace),
             }
 
         out["code"] = [named(c) for c in out.get("code", [])]

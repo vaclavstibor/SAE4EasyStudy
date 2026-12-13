@@ -6,15 +6,70 @@ import re
 
 from ..constants import (
     CATALOGUE_INTERVENTION_AWARE,
+    CATALOGUE_INTERVENTION_AWARE_ALL,
     CATALOGUE_MERGED,
     DEFAULT_TOPK_SAE_MODEL_ID,
+    EVIDENCE_LIMITED,
+    EVIDENCE_SELECTED,
     FUZZY_LABEL_JACCARD_THRESHOLD,
+    INTERVENTION_AWARE_ALL_POOL,
     INTERVENTION_AWARE_POOL,
+    NAME_STATUS_CATALOGUE,
+    NAME_STATUS_LIMITED,
+    NAME_STATUS_UNNAMED,
 )
 
 SEMANTIC_CLUSTERS_CACHE = {}
 SLIDER_POOL_CACHE = {}
 INTERVENTION_AWARE_CACHE = {}
+INTERVENTION_AWARE_ALL_CACHE = {}
+
+
+def has_limited_evidence(entry) -> bool:
+    """The ONE decision "does this name get the mark" on the server: True for a catalogue row or a feature name whose
+    ``evidence`` is "limited". The page decides the same way, in one function of its own (``evidenceMarkHtml`` in
+    templates/steering_interface.html); both read the field ``evidence``, nothing else."""
+    return str((entry or {}).get("evidence") or "").strip().lower() == EVIDENCE_LIMITED
+
+
+def evidence_fields(entry) -> dict:
+    """The field a catalogue row carries into a page row: ``{"evidence": "limited"}`` for a name with limited evidence,
+    nothing otherwise (so a row of the study catalogue is the same as before the field existed)."""
+    return {"evidence": EVIDENCE_LIMITED} if has_limited_evidence(entry) else {}
+
+
+def name_status(entry) -> str:
+    """Where a feature stands in the names catalogue: ``study_catalogue``, ``limited_evidence`` (a named feature outside
+    the study catalogue; the one with the mark) or ``unnamed`` (``entry`` None: the catalogue has no name for it)."""
+    if not entry:
+        return NAME_STATUS_UNNAMED
+    return NAME_STATUS_LIMITED if has_limited_evidence(entry) else NAME_STATUS_CATALOGUE
+
+
+def feature_trace(feature_names, unit) -> dict:
+    """What a log row says about one SAE feature (the decoder row ``unit``), from the catalogue's ``feature_names``:
+    ``feature`` (the integer), ``label`` (the exact string the page shows; "Feature n (no name)" for an unnamed
+    feature), ``name`` (the plain intervention-aware name, None when unnamed) and ``name_status``. Empty when the
+    catalogue has no feature names (the earlier catalogues group features into concepts)."""
+    if not feature_names:
+        return {}
+    info = feature_names.get(int(unit))
+    return {
+        "feature": int(unit),
+        "label": info["label"] if info else f"Feature {int(unit)} (no name)",
+        "name": (info.get("name") or info["label"]) if info else None,
+        "name_status": name_status(info),
+    }
+
+
+def bar_trace_fields(row) -> dict:
+    """The fields a read-only bar carries from the runtime into the page and the log: the trace of its feature and
+    ``evidence`` "limited" for the mark. A row without them (the earlier catalogues) gives nothing."""
+    row = row or {}
+    out = {k: row[k] for k in ("feature", "name", "name_status") if k in row}
+    if has_limited_evidence(row) or row.get("name_status") == NAME_STATUS_LIMITED:
+        out["evidence"] = EVIDENCE_LIMITED
+    return out
 
 
 def normalize_label(label: str) -> str:
@@ -73,8 +128,10 @@ def load_slider_pool(pool: str, model_id: str = None) -> frozenset:
     key = (pool, resolved)
     if key in SLIDER_POOL_CACHE:
         return SLIDER_POOL_CACHE[key]
-    if pool == INTERVENTION_AWARE_POOL:  # a catalogue of its own: every one of its features is offered
-        result = frozenset(c["cluster_id"] for c in load_intervention_aware_catalogue(resolved)["clusters"])
+    if pool in (INTERVENTION_AWARE_POOL, INTERVENTION_AWARE_ALL_POOL):  # a catalogue of its own: every feature is offered
+        catalogue = (load_intervention_aware_catalogue if pool == INTERVENTION_AWARE_POOL
+                     else load_intervention_aware_all_catalogue)(resolved)
+        result = frozenset(c["cluster_id"] for c in catalogue["clusters"])
         SLIDER_POOL_CACHE[key] = result
         return result
     path = slider_pool_path(pool, resolved)
@@ -97,17 +154,9 @@ def feature_cluster_id(unit) -> str:
     return f"feature_{int(unit)}"
 
 
-def load_intervention_aware_catalogue(model_id: str = None) -> dict:
-    """The intervention-aware catalogue (slider_pools/intervention_aware_<sae>.json, written by
-    bench-taste/n4_catalogue_export.py of the thesis repository): ONE control per SAE feature, with the name written
-    from the effect of its steering step. Returns the registry shape of ``load_semantic_clusters`` plus
-    ``feature_names``: {feature: {"label", "description", "in_catalogue"}} for every named feature, used only to name
-    a dictionary direction in a read-only explanation (features outside the catalogue are never offered as controls).
-    Fails loudly when the file is missing or inconsistent: a study that asks for this catalogue must never fall back
-    to the merged concepts. Features are never merged by name; equal labels stay separate controls."""
-    resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
-    if resolved in INTERVENTION_AWARE_CACHE:
-        return INTERVENTION_AWARE_CACHE[resolved]
+def _read_intervention_aware_file(resolved: str):
+    """``(path, raw, rows)`` of slider_pools/intervention_aware_<sae>.json; fails loudly when it is missing or does not
+    match its header."""
     path = slider_pool_path(INTERVENTION_AWARE_POOL, resolved)
     if not os.path.exists(path):
         raise RuntimeError(
@@ -126,6 +175,21 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
     )
     if not consistent:
         raise RuntimeError(f"Intervention-aware catalogue {path} does not match its header (pool, model_id, count, ids).")
+    return path, raw, rows
+
+
+def load_intervention_aware_catalogue(model_id: str = None) -> dict:
+    """The intervention-aware catalogue (slider_pools/intervention_aware_<sae>.json, written by
+    bench-taste/n4_catalogue_export.py of the thesis repository): ONE control per SAE feature, with the name written
+    from the effect of its steering step. Returns the registry shape of ``load_semantic_clusters`` plus
+    ``feature_names``: {feature: {"label" (as shown), "name" (plain), "description", "in_catalogue", "evidence"}} for every named feature, used only to name
+    a dictionary direction in a read-only explanation (features outside the catalogue are never offered as controls).
+    Fails loudly when the file is missing or inconsistent: a study that asks for this catalogue must never fall back
+    to the merged concepts. Features are never merged by name; equal labels stay separate controls."""
+    resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
+    if resolved in INTERVENTION_AWARE_CACHE:
+        return INTERVENTION_AWARE_CACHE[resolved]
+    path, raw, rows = _read_intervention_aware_file(resolved)
     # Features that share a label are never merged. Each shows its label with one of its most promoted movies
     # ("Label · e.g. Movie"; the file's "example"), so that two controls never look the same on the page. The name
     # written by the naming model stays in "name".
@@ -152,16 +216,19 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
                 "description": r.get("description", ""),
                 "neuron_ids": [unit],
                 "support": 1,
+                "evidence": EVIDENCE_SELECTED,
             }
         )
         cluster_map[cid] = [unit]
         neuron_to_cluster[unit] = cid
-        feature_names[unit] = {"label": shown, "description": r.get("description", ""), "in_catalogue": True}
+        feature_names[unit] = {"label": shown, "name": r["label"], "description": r.get("description", ""),
+                               "in_catalogue": True, "evidence": EVIDENCE_SELECTED}
     for unit, r in (raw.get("other_names") or {}).items():
         unit = int(unit)
         if unit in feature_names:
             raise RuntimeError(f"Intervention-aware catalogue {path}: feature {unit} is listed twice.")
-        feature_names[unit] = {"label": r["label"], "description": r.get("description", ""), "in_catalogue": False}
+        feature_names[unit] = {"label": r["label"], "name": r["label"], "description": r.get("description", ""),
+                               "in_catalogue": False, "evidence": EVIDENCE_LIMITED}
     result = {
         "clusters": clusters,
         "cluster_map": cluster_map,
@@ -174,14 +241,95 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
     return result
 
 
+def load_intervention_aware_all_catalogue(model_id: str = None) -> dict:
+    """EXPERIMENTAL (study option ``slider_pool = "intervention_aware_all"``, custom configurations only): every named
+    SAE feature of slider_pools/intervention_aware_<sae>.json is a control, one slider each: the 456 features of the study
+    catalogue (``evidence`` "selected") and the 567 of ``other_names`` (``evidence`` "limited"; ``in_catalogue`` stays
+    False for them in ``feature_names``). Features are never merged by name. A name shared by several features shows its
+    example movie ("Name · e.g. Movie") when the feature has one, else its SAE feature number ("Name · feature 123"), so
+    that no two controls show the same text; loading fails loudly when two would. An unnamed feature is never offered.
+    The study catalogue (``load_intervention_aware_catalogue``) is not touched."""
+    resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
+    if resolved in INTERVENTION_AWARE_ALL_CACHE:
+        return INTERVENTION_AWARE_ALL_CACHE[resolved]
+    path, raw, rows = _read_intervention_aware_file(resolved)
+    named = [(int(r["unit"]), r["label"], r.get("description", ""), str(r.get("example", "")).strip(), EVIDENCE_SELECTED)
+             for r in rows]
+    seen = {u for u, *_ in named}
+    for unit, r in sorted((int(u), r) for u, r in (raw.get("other_names") or {}).items()):
+        if unit in seen:
+            raise RuntimeError(f"Intervention-aware catalogue {path}: feature {unit} is listed twice.")
+        seen.add(unit)
+        if str(r.get("label", "")).strip():  # an unnamed feature is never offered
+            named.append((unit, r["label"], r.get("description", ""), str(r.get("example", "")).strip(), EVIDENCE_LIMITED))
+    label_count = {}
+    for _unit, label, *_rest in named:
+        label_count[label.lower()] = label_count.get(label.lower(), 0) + 1
+    clusters, cluster_map, neuron_to_cluster, feature_names, shown_labels = [], {}, {}, {}, set()
+    for unit, label, description, example, evidence in named:
+        cid = feature_cluster_id(unit)
+        shown = label
+        if label_count[label.lower()] > 1:
+            shown = f"{label} · e.g. {example}" if example else f"{label} · feature {unit}"
+        if shown.lower() in shown_labels:
+            raise RuntimeError(f"Intervention-aware catalogue {path}: two controls would show the same text ({shown}).")
+        shown_labels.add(shown.lower())
+        clusters.append({"cluster_id": cid, "label": shown, "name": label, "description": description,
+                         "neuron_ids": [unit], "support": 1, "evidence": evidence})
+        cluster_map[cid] = [unit]
+        neuron_to_cluster[unit] = cid
+        feature_names[unit] = {"label": shown, "name": label, "description": description,
+                               "in_catalogue": evidence == EVIDENCE_SELECTED, "evidence": evidence}
+    result = {
+        "clusters": clusters,
+        "cluster_map": cluster_map,
+        "neuron_to_cluster": neuron_to_cluster,
+        "feature_names": feature_names,
+        "catalogue": CATALOGUE_INTERVENTION_AWARE_ALL,
+    }
+    INTERVENTION_AWARE_ALL_CACHE[resolved] = result
+    print(f"[clusters] Intervention-aware catalogue (experimental, all named features): {len(clusters)} features from {path}")
+    return result
+
+
+CATALOGUE_FILE_SHA256 = {}
+
+
+def catalogue_identity(catalogue: str, model_id: str = None) -> dict:
+    """Which names catalogue a study used, as the log states it: ``catalogue`` (its id), ``catalogue_file``, its
+    ``catalogue_sha256``, ``catalogue_controls`` (features offered as controls: 456 for the study) and ``named_features``
+    (features with a name: 1,023 for TopKSAE-1024). The earlier catalogue is the merged concepts file. A file that is
+    missing gives None for the hash."""
+    from .artifact_identity import sha256_of
+
+    resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
+    wanted = catalogue or CATALOGUE_MERGED
+    intervention = wanted in (CATALOGUE_INTERVENTION_AWARE, CATALOGUE_INTERVENTION_AWARE_ALL)
+    path = (slider_pool_path(INTERVENTION_AWARE_POOL, resolved) if intervention else
+            os.path.join(os.path.dirname(__file__), "..", "data", f"semantic_merged_{resolved}.json"))
+    key = os.path.realpath(path)
+    if key not in CATALOGUE_FILE_SHA256:
+        CATALOGUE_FILE_SHA256[key] = sha256_of(key) if os.path.isfile(key) else None
+    out = {"catalogue": wanted, "catalogue_file": os.path.basename(path), "catalogue_sha256": CATALOGUE_FILE_SHA256[key],
+           "catalogue_controls": None, "named_features": None}
+    if intervention and out["catalogue_sha256"]:
+        registry = load_semantic_clusters(resolved, wanted)
+        out["catalogue_controls"] = len(registry["clusters"])
+        out["named_features"] = len(registry["feature_names"])
+    return out
+
+
 def load_semantic_clusters(model_id: str = None, catalogue: str = None) -> dict:
     """The concept registry of a catalogue (recommendation/catalogue.py). ``catalogue`` None = the catalogue of the
     study of this request (the merged concepts outside a request)."""
     from .catalogue import normalize_catalogue
 
     resolved = model_id or DEFAULT_TOPK_SAE_MODEL_ID
-    if normalize_catalogue(catalogue) == CATALOGUE_INTERVENTION_AWARE:
+    wanted = normalize_catalogue(catalogue)
+    if wanted == CATALOGUE_INTERVENTION_AWARE:
         return load_intervention_aware_catalogue(resolved)
+    if wanted == CATALOGUE_INTERVENTION_AWARE_ALL:
+        return load_intervention_aware_all_catalogue(resolved)
     if resolved in SEMANTIC_CLUSTERS_CACHE:
         return SEMANTIC_CLUSTERS_CACHE[resolved]
 

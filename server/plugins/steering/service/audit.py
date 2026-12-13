@@ -43,8 +43,12 @@ from server.plugins.utils.data_loading import load_ml_dataset
 
 from . import event_types  # noqa: F401  (registers the steering event schemas)
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID
+from ..recommendation.catalogue import catalogue_of_config
 from ..recommendation.semantic_registry import (
+    bar_trace_fields,
+    catalogue_identity,
     expand_feature_adjustments,
+    feature_trace,
     load_semantic_clusters,
 )
 from ..study_config import (
@@ -138,6 +142,53 @@ def _conf(participation: Participation) -> dict:
     return normalize_study_config(load_user_study_config(participation.user_study_id))
 
 
+def _feature_names(conf: dict, model_id: str) -> Optional[dict]:
+    """The names of every SAE feature of the study's catalogue (``feature_names`` of the registry), or None when the
+    catalogue has none (the earlier catalogues group features into concepts): then the rows carry no feature trace."""
+    try:
+        return load_semantic_clusters(model_id, catalogue_of_config(conf)).get("feature_names") or None
+    except Exception:  # noqa: BLE001  (the trace is additive: a missing registry must not fail the action)
+        return None
+
+
+def _identity_fields(conf: dict, model_id: str) -> dict:
+    """The names catalogue the study used, for ``study-started`` and ``approach-started``: slider_pool, catalogue id, file,
+    SHA-256 of the file, number of controls and of named features (``catalogue_identity``)."""
+    try:
+        return {"slider_pool": (conf or {}).get("slider_pool"), **catalogue_identity(catalogue_of_config(conf), model_id)}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _control_units(control_id: str, cluster_map: dict) -> list:
+    """The SAE features behind one control id (``feature_<n>`` is feature n; a grouped concept lists its features)."""
+    units = (cluster_map or {}).get(control_id)
+    if units is None and str(control_id).startswith("feature_") and str(control_id)[8:].isdigit():
+        units = [int(str(control_id)[8:])]
+    return [int(u) for u in units or []]
+
+
+def _slider_trace(names: dict, raw_adjustments: dict, recommendation_adjustments: dict, control_state: list,
+                  cluster_map: dict) -> tuple:
+    """``(features, acting_features)`` of a steering step: the features of the sliders moved in this action (``coef`` = the
+    value sent, with the slider's before and after when the page sent its control state) and the features that act
+    after it (``coef`` = the value used for ranking)."""
+    state = {str(i.get("id")): i for i in control_state or [] if isinstance(i, dict) and i.get("id") is not None}
+    moved = []
+    for cid, value in (raw_adjustments or {}).items():
+        if abs(float(value or 0)) <= 1e-9:
+            continue
+        for unit in _control_units(str(cid), cluster_map):
+            row = {**feature_trace(names, unit), "control_id": str(cid), "coef": float(value)}
+            if str(cid) in state:
+                row["before"], row["after"] = float(state[str(cid)].get("before", 0) or 0), float(state[str(cid)].get("after", 0) or 0)
+            moved.append(row)
+    acting = [{**feature_trace(names, int(u)), "coef": float(v)}
+              for u, v in sorted((recommendation_adjustments or {}).items(), key=lambda kv: str(kv[0]))
+              if str(u).isdigit() and abs(float(v)) > 1e-9]
+    return moved, acting
+
+
 def _movie_snapshot(loader, movie_id: Any) -> dict:
     """Return the movie snapshot for a given movie id.
 
@@ -218,6 +269,15 @@ def _attach_refs(event: Any, **refs: Any) -> None:
     row.payload = env["payload"]
 
 
+def _study_identity(conf: dict) -> dict:
+    """``sae_model_id`` (the first approach's) and the names catalogue of the study (see ``_identity_fields``)."""
+    try:
+        model_id = str(get_active_model_config(normalize_study_config(conf), 0).get("sae") or DEFAULT_TOPK_SAE_MODEL_ID)
+    except Exception:  # noqa: BLE001
+        return {}
+    return {"sae_model_id": model_id, **_identity_fields(conf, model_id)}
+
+
 @transactional
 def ensure_study_run(
     participation_id: int,
@@ -263,6 +323,7 @@ def ensure_study_run(
             "effective_order": list(effective_names),
             "channel": channel_of(participation),
             "ui_version": UI_VERSION,
+            **_study_identity(conf),
         },
         participation,
     )
@@ -343,6 +404,7 @@ def ensure_approach_run(
             "base_model_id": run.base_model_id,
             "composition_mode": run.composition_mode,
             "reranking_strategy": run.reranking_strategy,
+            **_identity_fields(conf, run.sae_model_id),
         },
         participation,
         approach_run=run,
@@ -650,6 +712,15 @@ def record_feature_search(
     if not query:
         raise AuditContractError("Feature search query is required")
     hit_list = list(hits or [])
+    conf = _conf(_participation(participation_id))
+    model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+    names = _feature_names(conf, model_id)
+    cluster_map = load_semantic_clusters(model_id, catalogue_of_config(conf)).get("cluster_map", {}) if names else {}
+
+    def _hit_trace(hit):
+        units = _control_units(str(hit.get("id") or hit.get("feature_id")), cluster_map) if names else []
+        return {k: v for k, v in feature_trace(names, units[0]).items() if k != "label"} if len(units) == 1 else {}
+
     event = record_event(
         "feature-search",
         participation_id=participation_id,
@@ -669,6 +740,7 @@ def record_feature_search(
                     "id": str(hit.get("id") or hit.get("feature_id")),
                     "label": hit.get("label"),
                     "score": hit.get("match_score") or hit.get("score"),
+                    **_hit_trace(hit),
                 }
                 for rank, hit in enumerate(hit_list, start=1)
             ],
@@ -784,7 +856,9 @@ def _bars(shown) -> list:
         {"id": c.get("atom_id", c.get("id")), "label": c.get("label"), "coef": round(float(c["coef"]), 4),
          "atoms": list(c.get("atoms", [])),
          # intervention-aware catalogue: whether the named SAE feature is one of the catalogue's sliders
-         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {})}
+         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {}),
+         # the feature trace (intervention-aware catalogues): feature number, plain name, name_status, evidence "limited"
+         **bar_trace_fields(c)}
         for c in shown or []
     ]
 
@@ -798,9 +872,15 @@ def record_text_clause_removed(
     removed: list,
     requests: dict,
     trigger: str = "remove",
+    shown: Optional[list] = None,
+    code: Optional[list] = None,
 ) -> SaeSteeringEvent:
     """Condition T (text bridge): the participant removed a clause chip (all its counts); it acts with the next list."""
     payload = {"removed": removed, "requests": requests, "trigger": str(trigger)}
+    if code is not None:
+        payload["code"] = code  # every feature of the acting state after the removal (the rows of text_bridge.code)
+    if shown is not None:
+        payload["shown"] = _bars(shown)  # the bars of the acting state after the removal, with the feature trace
     return record_event(
         "text-clause-removed",
         participation_id=participation_id,
@@ -917,7 +997,7 @@ def record_example_step(
         "residual": None if this.get("residual") is None else round(float(this["residual"]), 6),
         "code": [
             {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"]),
-             "coef_raw": float(c.get("coef_raw", c["coef"]))}
+             "coef_raw": float(c.get("coef_raw", c["coef"])), **bar_trace_fields(c)}
             for c in this.get("code", [])
         ],
         "step": [round(float(x), 6) for x in (this["step"] if this.get("step") is not None else [])],
@@ -931,6 +1011,11 @@ def record_example_step(
         "atom_kind": out.get("atom_kind"),
         "beta": None if out.get("beta") is None else float(out["beta"]),
         "centre": EXAMPLE_STEP_CENTRE,
+        # What the step is: with act "dense" the step is the direct latent step from the marked movies' item embeddings and
+        # no SAE feature builds it; the bars and the code only explain it. With act "coded" the code's direction acts.
+        "step_basis": "feature-code" if (this.get("act") or (active_model.get("example_step") or {}).get("act")) == "coded"
+        else "direct-latent",
+        "step_built_from_features": (this.get("act") or (active_model.get("example_step") or {}).get("act")) == "coded",
     }
     return record_event(
         "example-steering-applied",
@@ -1032,6 +1117,8 @@ def record_feature_adjustment(
     text_requests_acted: Optional[dict] = None,
 ) -> SaeSteeringEvent:
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+    conf = _conf(_participation(participation_id))
+    names = _feature_names(conf, model_id)
     searched_feature_ids = {
         str(item.get("id"))
         for item in (search_context or {}).get("adjusted_features", [])
@@ -1098,10 +1185,16 @@ def record_feature_adjustment(
             control_state=normalized_control_state,
             modality=modality,
             source=event_source,
-            strategy=_conf(_participation(participation_id)).get("reranking_strategy"),
+            strategy=conf.get("reranking_strategy"),
             **({"steering_changed": bool(steering_changed)} if steering_changed is not None else {}),
             # text bridge: the block's active clauses (with counts) that acted on this list
             **({"text_requests": text_requests_acted} if text_requests_acted is not None else {}),
+            # the feature trace (intervention-aware catalogues): the features of the sliders moved in this action and the
+            # features that act after it, each with feature number, shown label, plain name, name_status, coef
+            **(dict(zip(("features", "acting_features"), _slider_trace(
+                names, raw_adjustments, recommendation_adjustments, control_state,
+                cluster_map or load_semantic_clusters(model_id, catalogue_of_config(conf)).get("cluster_map", {}))))
+               if names is not None else {}),
         ),
     )
     now = utcnow()

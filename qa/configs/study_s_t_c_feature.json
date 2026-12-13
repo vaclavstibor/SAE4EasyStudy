@@ -91,7 +91,7 @@
   "feature_selection_algorithm": "personalized_grouped_topk",
   "slider_pool": "intervention_aware",
   "selection_signal_weight": 0,
-  "require_goal": true,
+  "require_goal": false,
   "selection_scope": "every_list",
   "allow_finish_early": false,
   "goal_scope": "study",
@@ -106,7 +106,7 @@
   "min_resolution_error": "This study needs a browser window of at least 1280 x 600 pixels. Please make the window larger, or zoom out (Ctrl and minus; on a Mac, Cmd and minus). On a phone or tablet, please switch to a laptop or desktop computer.",
   "time_estimate": "about 30 to 35 minutes",
   "text_overrides": {
-    "study_intro": "<h3>What is this study about?</h3><p>You will try three approaches to getting movie recommendations, one after the other. Each approach has its own way of telling the system what you want. The approaches are called Approach A, Approach B and Approach C.</p><h3>What will you do?</h3><ol class=\"steps\"><li>Select a few movies you like so the system knows your starting taste.</li><li>Write down one short goal. It is the same for all three approaches.</li><li>For each approach: work through three rounds of steering and a final list. On every list, first select the movies you would consider watching, then tell the system how to change the next list. On the final list, you only select.</li><li>After each approach, answer a short questionnaire about it.</li><li>At the end, choose the best and the worst approach in a few questions.</li></ol><p>There are no right or wrong answers. It takes about 30 to 35 minutes. Please do the study in one go, on a computer, without help from others.</p>"
+    "study_intro": "<h3>What is this study about?</h3><p>You will try three approaches to getting movie recommendations, one after the other. Each approach has its own way of telling the system what you want. The approaches are called Approach A, Approach B and Approach C.</p><h3>What will you do?</h3><ol class=\"steps\"><li>Select a few movies you like so the system knows your starting taste.</li><li>For each approach: work through three rounds of steering and a final list. On every list, first select the movies you would consider watching, then tell the system how to change the next list. On the final list, you only select.</li><li>After each approach, answer a short questionnaire about it.</li><li>At the end, choose the best and the worst approach in a few questions.</li></ol><p>There are no right or wrong answers. It takes about 30 to 35 minutes. Please do the study in one go, on a computer, without help from others.</p>"
   },
   "questionnaire_file": "sae_interface_study_final_questionnaire_ranks.html"
 }

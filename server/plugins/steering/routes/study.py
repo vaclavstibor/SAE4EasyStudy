@@ -385,12 +385,14 @@ def show_features():
 
 def _set_approach_questionnaire_context(conf, phase):
     """Goal and neutral name for the block's questionnaire (item G1 shows the goal again). With goal_scope "study" the
-    goal is the study's one goal and its label says just "Your goal"; with "block" it is the block's own goal."""
+    goal is the study's one goal and its label says just "Your goal"; with "block" it is the block's own goal. A study
+    without a goal (require_goal false) drops the goal reminder and item G1 from the page (GOAL_ASKED)."""
     approach = phase_display_name(conf, phase, fallback=approach_label(phase)) or ""
     session["questionnaire_context"] = {
         "APPROACH": approach,
         "GOAL": goals.goal_for_block(conf, phase) or "(no goal was stated)",
         "GOAL_LABEL": "Your goal" if goals.scope_of(conf) == "study" else "Your goal for %s" % approach,
+        "GOAL_ASKED": goals.goal_required(conf),
     }
 
 
@@ -413,11 +415,12 @@ def _set_final_questionnaire_context(conf):
     steered = bool(conf.get("recall_steering_line"))
     monitoring = conf.get("selection_scope") == "every_list"
     study_goal = goals.scope_of(conf) == "study"
+    asks_goal = goals.goal_required(conf)  # a study without a goal shows none in the recall aid
     blocks = []
     for phase in range(len(models)):
         block = {
             "name": phase_display_name(conf, phase, fallback=approach_label(phase)) or "",
-            "goal": None if (monitoring and study_goal) else goals.goal_for_block(conf, phase),
+            "goal": None if (monitoring and study_goal) or not asks_goal else goals.goal_for_block(conf, phase),
             "steered": recall.steering_line(model_page_control(conf, models[phase])[0]) if steered else "",
         }
         if monitoring:
@@ -429,9 +432,10 @@ def _set_final_questionnaire_context(conf):
     comparison = conf.get("final_comparison_format") or ranking.FORMATS[0]
     if monitoring:
         recall_html = recall.render_selected_recall_html(
-            blocks, goals.get_study_goal() or "" if study_goal else "", int(conf.get("num_iterations", 3)))
+            blocks, goals.get_study_goal() or "" if (study_goal and asks_goal) else "",
+            int(conf.get("num_iterations", 3)))
     else:
-        recall_html = recall.render_recall_html(blocks)
+        recall_html = recall.render_recall_html(blocks, show_goal=asks_goal)
     session["questionnaire_context"] = {
         "RECALL_HTML": recall_html,
         "RECALL_INTRO": ("Here are the movies you selected in each approach." if monitoring

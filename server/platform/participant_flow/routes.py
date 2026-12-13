@@ -61,6 +61,7 @@ def get_lang() -> str:
 
 
 _CONTEXT_TOKEN_RE = re.compile(r"%%[A-Z][A-Z0-9_]*%%")
+_CONTEXT_WHEN_RE = re.compile(r"[ \t]*%%WHEN ([A-Z][A-Z0-9_]*)%%[ \t]*\n?(.*?)[ \t]*%%END \1%%[ \t]*\n?", re.S)
 
 
 def fill_questionnaire_context(text: str, context: Optional[dict]) -> str:
@@ -68,7 +69,13 @@ def fill_questionnaire_context(text: str, context: Optional[dict]) -> str:
 
     Values are HTML-escaped, except those of names ending in ``_HTML`` (markup built by the
     plugin from escaped parts). Tokens without a value are removed, so none show up on a page.
+
+    A part between ``%%WHEN NAME%%`` and ``%%END NAME%%`` is dropped when the context holds NAME with a false value;
+    it stays when NAME is true or absent, so a page filled without a context shows everything.
     """
+    context = context or {}
+    text = _CONTEXT_WHEN_RE.sub(
+        lambda m: "" if (m.group(1) in context and not context[m.group(1)]) else m.group(2), text)
     for key, value in (context or {}).items():
         replacement = str(value) if str(key).endswith("_HTML") else html.escape(str(value))
         text = text.replace("%%" + str(key) + "%%", replacement)

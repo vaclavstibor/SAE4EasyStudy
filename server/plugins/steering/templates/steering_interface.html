@@ -152,8 +152,9 @@
                     {% for feature in features %}
                     <div class="slider-card{% if read_only_sliders %} slider-readonly{% endif %}" id="slider-card-{{ feature.id }}" title="{{ feature.description }}">
                         {# a feature that shares its name with another one carries an example movie: shown on its own line, so the one-line label never cuts it off #}
-                        {% set label_parts = feature.label.split(' · e.g. ', 1) %}
-                        <div class="slider-label">{{ label_parts[0] }}{% if label_parts|length > 1 %}<span class="slider-cue">e.g. {{ label_parts[1] }}</span>{% endif %}</div>
+                        {% set cue_sep = ' · e.g. ' if ' · e.g. ' in feature.label else (' · feature ' if ' · feature ' in feature.label else '') %}
+                        {% set label_parts = feature.label.split(cue_sep, 1) if cue_sep else [feature.label] %}
+                        <div class="slider-label">{{ label_parts[0] }}{% if label_parts|length > 1 %}<span class="slider-cue">{{ cue_sep[3:] }}{{ label_parts[1] }}</span>{% endif %}</div>
                         {% if steering_mode == 'toggles' %}
                         <div class="toggle-control-stack">
                             <button type="button" class="btn small toggle-control"
@@ -191,6 +192,7 @@
                     </div>
                     {% endfor %}
                 </div>
+                {% if limited_name_ids|default([]) %}<p class="evidence-note" id="evidence-note" hidden>&deg; This name is less certain.</p>{% endif %}
             </div>
             {% endif %}
             </div>
@@ -833,7 +835,7 @@
                 : sliderTrackHtml(sliderControlHtml(fid, sliderRawFromAdjustment(snapped), readOnly, label, word)) + valueHtml(fid, formatAdjustmentValue(snapped));
             return `<div class="slider-card${dir}${extraClass ? ' ' + extraClass : ''}${readOnly ? ' slider-readonly' : ''}" id="slider-card-${fid}"
                          title="${escapeText(description || label || '')}" data-word="${snapped ? word : ''}">
-                        <div class="slider-label">${sliderLabelHtml(label || 'Neuron N' + fid)}</div>
+                        <div class="slider-label">${sliderLabelHtml(label || 'Neuron N' + fid, evidenceMarkHtml(fid))}</div>
                         ${control}
                     </div>`;
         }
@@ -968,16 +970,18 @@
             const atoms = Array.isArray(shownAtoms) ? shownAtoms : [];
             if (!atoms.length) return '';
             const maxCoef = Math.max(1e-9, ...atoms.map(a => Math.abs(Number(a.coef))));
+            const marked = atoms.some(a => evidenceMarkHtml(null, a.evidence));
             return `
                         <div class="text-bridge-bars" aria-label="${escapeText(ariaLabel)}">
                             ${atoms.map(a => {
                                 const pct = Math.round(50 * Math.abs(Number(a.coef)) / maxCoef);
                                 const neg = Number(a.coef) < 0;
-                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}"><i class="tri ${neg ? 'down' : 'up'}"></i><span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${escapeText(a.label)}</span>
+                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}"><i class="tri ${neg ? 'down' : 'up'}"></i><span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${escapeText(a.label)}${evidenceMarkHtml(null, a.evidence)}</span>
                                     <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
                                         style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
                             }).join('')}
                             <div class="text-bridge-legend"><span><i class="tri up"></i>more of it</span><span><i class="tri down"></i>less of it</span></div>
+                            ${marked ? '<p class="evidence-note">\u00b0 This name is less certain.</p>' : ''}
                         </div>`;
         }
 
@@ -1077,11 +1081,43 @@
                 list_id: card.dataset.listId || null }, 'click', true));
         }
 
-        // A slider's label. A feature that shares its name with another feature carries one of its most promoted
-        // movies ("Name · e.g. Movie"): the example goes on a line of its own, so the one-line label never cuts it off.
+        // The ONE decision on the page "does this name get the mark": the server lists the controls whose name has limited
+        // evidence (has_limited_evidence, recommendation/semantic_registry.py; none in the study catalogue). Every place that
+        // draws a name (a slider, a search result, a read-only bar) asks this function and puts what it returns after the name.
+        const LIMITED_NAME_IDS = new Set({{ (limited_name_ids|default([])) | tojson }});
+        // A read-only bar names a feature of the study catalogue or not: the server says so in the bar (evidence "limited",
+        // from has_limited_evidence), so a bar asks with ``evidenceMarkHtml(null, bar.evidence)``; a slider asks by its id.
+        function evidenceMarkHtml(fid, evidence) {
+            return LIMITED_NAME_IDS.has(String(fid)) || evidence === 'limited'
+                ? '<span class="name-mark" title="This name is less certain.">\u00b0</span>' : '';
+        }
+        // The note under the control: shown while at least one marked name is on screen.
+        function updateEvidenceNote() {
+            const note = document.getElementById('evidence-note');
+            if (note) note.hidden = !document.querySelector('#sliders-section .name-mark');
+        }
+        // The first screen is drawn by the server: put the marks on it, and keep the note up to date for every redraw.
+        function startEvidenceMarks() {
+            if (!LIMITED_NAME_IDS.size) return;
+            document.querySelectorAll('#sliders-container .slider-card').forEach(card => {
+                const label = card.querySelector('.slider-label');
+                const mark = evidenceMarkHtml(card.id.replace(/^slider-card-/, ''));
+                if (!label || !mark || label.querySelector('.name-mark')) return;
+                const cue = label.querySelector('.slider-cue');
+                if (cue) cue.insertAdjacentHTML('beforebegin', mark); else label.insertAdjacentHTML('beforeend', mark);
+            });
+            const section = document.getElementById('sliders-section');
+            if (section) new MutationObserver(updateEvidenceNote).observe(section, { childList: true, subtree: true });
+            updateEvidenceNote();
+        }
+        startEvidenceMarks();
+
+        // A slider's label. A feature that shares its name with another feature carries one of its most promoted movies
+        // ("Name · e.g. Movie") or, when it has none, its feature number ("Name · feature 12"): the cue goes on a line of
+        // its own, so the one-line label never cuts it off. ``afterName`` (the mark, a note) follows the name.
         function sliderLabelHtml(label, afterName) {
             const text = String(label);
-            const at = text.indexOf(' · e.g. ');
+            const at = text.search(/ \u00b7 (?:e\.g\. |feature \d+$)/);
             if (at < 0) return escapeText(text) + (afterName || '');
             return escapeText(text.slice(0, at)) + (afterName || '')
                 + `<span class="slider-cue">${escapeText(text.slice(at + 3))}</span>`;
@@ -2274,7 +2310,7 @@
                         + `<div class="slider-value" id="search-slider-value-${fid}" hidden>${formatAdjustmentValue(currentValue)}</div>`;
                 return `
                     <div class="slider-card" id="search-slider-card-${fid}" title="${escapeText(desc)}" data-word="${currentValue ? sliderWord(currentValue) : ''}">
-                        <div class="slider-label">${sliderLabelHtml(f.label, badge)}</div>
+                        <div class="slider-label">${sliderLabelHtml(f.label, evidenceMarkHtml(fid) + badge)}</div>
                         ${controlHtml}
                     </div>`;
             }).join('');

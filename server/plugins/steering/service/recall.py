@@ -149,22 +149,23 @@ def render_selected_recall_html(blocks: List[Dict], study_goal: str = "", rounds
     return "".join(parts)
 
 
-def render_recall_html(blocks: List[Dict]) -> str:
+def render_recall_html(blocks: List[Dict], show_goal: bool = True) -> str:
     """Markup for the recall aid (``selection_scope`` legacy). ``blocks``: dicts with name, goal, items (title, url)
-    and, optionally, steered (the line saying how the block was steered)."""
+    and, optionally, steered (the line saying how the block was steered). ``show_goal`` False (a study without a
+    goal): no goal line."""
     parts = ['<div class="recall-aid" id="recall-aid">']
     for block in blocks:
         goal = html.escape(block.get("goal") or "(no goal was stated)")
+        goal_line = '<p class="recall-goal"><strong>Your goal:</strong> <em>%s</em></p>' % goal if show_goal else ""
         steered = block.get("steered") or ""
         # the look is study.css section 13 (no inline styles): the name and how it was steered on one line, the goal,
         # then the last list's posters with their titles
         parts.append(
             '<div class="card mb-3 recall-block"><div class="card-body">'
-            '<h5 class="card-title">%s</h5>%s'
-            '<p class="recall-goal"><strong>Your goal:</strong> <em>%s</em></p>'
+            '<h5 class="card-title">%s</h5>%s%s'
             '<div class="recall-thumbs">'
             % (html.escape(block.get("name") or ""),
-               '<p class="recall-steered">%s</p>' % html.escape(steered) if steered else "", goal)
+               '<p class="recall-steered">%s</p>' % html.escape(steered) if steered else "", goal_line)
         )
         for item in block.get("items") or []:
             title = html.escape(natural_title(item.get("title") or ""))

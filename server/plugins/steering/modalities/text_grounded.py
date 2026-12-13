@@ -27,6 +27,7 @@ from ..constants import (
 from ..recommendation.latent_runtime import get_latent_runtime
 from ..recommendation.latent_steering import snap_to_slider_grid
 from ..recommendation.sae_recommender import get_sae_recommender
+from ..recommendation.semantic_registry import bar_trace_fields
 from .base import SteeringResult
 
 
@@ -144,7 +145,7 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=Non
     out = runtime.text_bridge(query, cfg, default_latent_beta(strategy), clauses=clauses)
     shown = [
         {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4), "atoms": list(c.get("atoms", [])),
-         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {})}
+         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {}), **bar_trace_fields(c)}
         for c in out["shown"]
     ]
     segments = [
@@ -177,7 +178,8 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=Non
                 "code": [
                     {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"]),
                      "coef_raw": float(c.get("coef_raw", c["coef"])),
-                     **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {})} for c in out["code"]
+                     **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {}),
+                     **bar_trace_fields(c)} for c in out["code"]
                 ],
                 "residual": round(float(out["residual"]), 6),
                 "step_norm": float(out["step_norm"]),

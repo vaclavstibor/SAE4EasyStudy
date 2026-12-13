@@ -1107,8 +1107,9 @@ class Walkthrough:
         found = {sel: page.locator(sel).count() for sel in ("#goal-reminder", "#undo-btn", "#reset-all-btn")}
         self.api("shared features", None, found)
         for sel, n in found.items():
-            if n != 1:
-                self.issue(f"{sel} missing on the {label} page")
+            want = 1 if self.require_goal or sel != "#goal-reminder" else 0  # no goal asked: no reminder line
+            if n != want:
+                self.issue(f"{sel} is shown {n} times on the {label} page, expected {want}")
         if page.locator("#undo-btn").count() and not page.locator("#undo-btn").is_disabled():
             self.issue("undo is enabled before any change")
 
@@ -1405,16 +1406,20 @@ class Walkthrough:
                 page.click("#questionnaireSubmit")
 
     def block_questionnaire(self, page, last_label):
-        """The after-block questionnaire names the block neutrally and shows its goal again (G1)."""
-        if page.locator('input[name="g1_goal_met"]').count() == 0:
+        """The after-block questionnaire names the block neutrally; with a goal asked it shows it again (G1)."""
+        if page.locator('input[name="e1_easy_to_use"]').count() == 0:
             return  # another questionnaire file (e.g. the slider study's)
+        if not self.require_goal and (page.locator('input[name="g1_goal_met"]').count()
+                                      or page.locator("#goal-reminder-text").count()):
+            self.issue("the block questionnaire shows the goal item although no goal is asked")
         heading = page.inner_text(".questionnaire-title").strip()
         if self.neutral_expected and not re.search(r"Approach [A-Z]\b", heading):
             self.issue("the block questionnaire does not show the neutral label", heading)
         shown = page.inner_text("#goal-reminder-text").strip() if page.locator("#goal-reminder-text").count() else ""
         if self.require_goal and shown != GOAL_TEXT:
             self.issue("G1 does not show the goal typed before the block", shown)
-        for field in ("e1_easy_to_use", "e2_quick_understanding", "e3_capabilities", "x1_concepts_clear", "g1_goal_met"):
+        fields = ["e1_easy_to_use", "e2_quick_understanding", "e3_capabilities", "x1_concepts_clear"]
+        for field in fields + (["g1_goal_met"] if self.require_goal else []):
             if page.locator(f'input[name="{field}"]').count() != 7:
                 self.issue(f"{field} is not a 7-point item")
         self.api("block questionnaire", None, {"label": last_label, "goal_shown": shown})
@@ -1430,6 +1435,8 @@ class Walkthrough:
                 self.issue(f"recall aid does not name Approach {heading}")
         if self.require_goal and recall_text.count(GOAL_TEXT) != blocks:
             self.issue("recall aid does not show each block's goal")
+        if not self.require_goal and "Your goal" in recall_text:
+            self.issue("recall aid shows a goal although no goal is asked")
         if self.recall_steering_line:  # Q3: each block says how it was steered, from its own condition
             found = page.evaluate("""() => Array.from(document.querySelectorAll('#recall-aid .recall-block')).map(b => [
                 (b.querySelector('.card-title')?.textContent || '').replace('Approach ', '').trim(),
@@ -1505,7 +1512,7 @@ class Walkthrough:
                 n_models = len(json.loads(Path(self.args.config).read_text(encoding="utf-8")).get("models") or [1])
                 conf = json.loads(Path(self.args.config).read_text(encoding="utf-8"))
                 full_walk = not self.args.approaches
-                final_expected = full_walk and conf.get("questionnaire_file") and self.require_goal
+                final_expected = full_walk and conf.get("questionnaire_file")
                 counts, problems = check_export(
                     resp.body(),
                     approaches=self.args.approaches or n_models,
@@ -1526,6 +1533,7 @@ class Walkthrough:
                     no_change_lists=self.no_change_lists,
                     early_finishes=self.early_finishes,
                     max_rounds_run=2 if self.early_finishes else None,
+                    feature_trace=conf.get("slider_pool") in ("intervention_aware", "intervention_aware_all"),
                 )
                 self.log["event_counts"] = counts
                 print("[qa] event counts: %s" % dict(counts), flush=True)

@@ -7,7 +7,7 @@ from typing import Any, Dict, Iterable, List
 import numpy as np
 
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, Modalities
-from ..recommendation.semantic_registry import load_semantic_clusters
+from ..recommendation.semantic_registry import bar_trace_fields, load_semantic_clusters
 from .base import SteeringModality, SteeringResult
 
 DEFAULT_EXAMPLE_TOP_K = 6
@@ -183,6 +183,6 @@ def shown_bars(shown) -> list:
     return [
         {"id": c.get("atom_id"), "label": c.get("label"), "coef": round(float(c["coef"]), 4),
          "atoms": list(c.get("atoms", [])),
-         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {})}
+         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {}), **bar_trace_fields(c)}
         for c in shown or []
     ]

@@ -2,7 +2,7 @@
 
 Branch `feature-step-2026-12-10`. Study config: `qa/configs/study_s_t_c_feature.json` (approved by the author on 2026-12-10:
 SAE feature step for sliders, one common step length 0.1322625, one step from the state; not frozen: this Mac test, the dates,
-recruitment and ethics are open). Nothing here touches a study database. Run everything from `SAE4EasyStudy/`.
+recruitment and ethics are open). Nothing here touches a study database. Every block starts with a `cd` to the application, because the Mac shell (zsh) does not treat `#` as a comment: never paste a comment after a command.
 Logs go to `qa/*.log` and pictures to `qa/screenshots/` (git-ignored, readable from the container).
 Power plus `caffeinate -s` in a spare terminal.
 
@@ -13,17 +13,20 @@ for text and clicks and `replaced_share` for every list.
 
 ## (i) Checkout and environment
 
+Sections (i) to (viii) are the acceptance of 2026-12-10 on the branch `feature-step-2026-12-10`. For the newest state (branch `preview-2026-12-12`) use `git fetch origin` and `git checkout --detach origin/preview-2026-12-12` instead of the checkout below (section 0 of `qa/RAILWAY_PREVIEW.md`).
+
 ```bash
-cd SAE4EasyStudy
-git status --short --untracked-files=no          # expected: empty
-git checkout --detach feature-step-2026-12-10     # detached: the branch is held by the worktree _wt/app-feature-step
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
+git status --short --untracked-files=no
+git checkout --detach feature-step-2026-12-10
 git log -1 --format='%h %s' | tee qa/feature_step_commit.log
-./server/.venv39/bin/python -c "import torch, numpy; print('torch', torch.__version__)"   # expected: a version, no error
+./server/.venv39/bin/python -c "import torch, numpy; print('torch', torch.__version__)"
 ```
 
 ## (ii) Full test suite
 
 ```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 ./scripts/test.sh -q 2>&1 | tee qa/pytest_feature_step.log
 tail -1 qa/pytest_feature_step.log
 ```
@@ -57,6 +60,7 @@ one fails: tests 1, 2, 4: a real failure of the reset or text route, stop and se
 news: send the log.
 
 ```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 ./server/.venv39/bin/python -m pytest tests/plugins/steering/test_blending.py -q 2>&1 | tee qa/pytest_blending_feature_step.log
 ```
 
@@ -68,6 +72,7 @@ request really hung: stop.
 ## (iii) The new three-round tests
 
 ```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 ./server/.venv39/bin/python -m pytest -q tests/plugins/steering/test_three_rounds.py tests/plugins/steering/test_feature_step.py \
   tests/platform/test_eventlog_tabs_and_stale_work_file.py 2>&1 | tee qa/pytest_three_rounds.log
 ```
@@ -110,11 +115,13 @@ Any `delta_h` or `step norm` that differs from the table by more than 0.001, or 
 ## (v) The walkthrough with the event check
 
 ```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 DATABASE_URL=sqlite:///qa_feature_step.sqlite STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B PORT=5055 \
-  ./scripts/run-dev.sh 2>&1 | tee qa/server_feature_step.log        # terminal 1, leave it running
+  ./scripts/run-dev.sh 2>&1 | tee qa/server_feature_step.log
 ```
 
 ```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 QA_ADMIN_EMAIL=qa@example.com QA_ADMIN_PASSWORD=qa-walkthrough QA_SIGNUP=1 \
 ./server/.venv39/bin/python qa/walkthrough.py --base-url http://localhost:5055 \
   --config qa/configs/study_s_t_c_feature.json --check-events --two-tabs \
@@ -137,6 +144,7 @@ and alternately for 30 seconds, finish, then run the completeness line above: `0
 Outbox replay (a fault on the database while events arrive):
 
 ```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 DATABASE_URL=sqlite:///qa_feature_step.sqlite ./server/.venv39/bin/python -m server.scripts.eventlog status | tee qa/eventlog_status_before.log
 sqlite3 server/instance/qa_feature_step.sqlite "BEGIN IMMEDIATE;" ".shell sleep 25"
 ```
@@ -145,6 +153,7 @@ sqlite3 server/instance/qa_feature_step.sqlite "BEGIN IMMEDIATE;" ".shell sleep 
 click hearts in a participant tab, then wait for the command to end. Then:
 
 ```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 DATABASE_URL=sqlite:///qa_feature_step.sqlite ./server/.venv39/bin/python -m server.scripts.eventlog status | tee qa/eventlog_status_locked.log
 DATABASE_URL=sqlite:///qa_feature_step.sqlite ./server/.venv39/bin/python -m server.scripts.eventlog replay | tee qa/eventlog_replay.log
 ```
@@ -162,7 +171,7 @@ One window size for all: 1440 x 900, light skin (the study default), the study o
 
 ```
 start_page.png          the study start page
-goal_page.png           the goal page
+goal_page.png           the goal page (branch 2026-12-10 only; on preview-2026-12-12 the goal step is off, skip it)
 S_r1_start.png          S, round 1, nothing moved
 S_r1_changes_waiting.png  S, round 1 with one slider at +0.60 and one at -0.40, before Get Recommendations
 S_r2_locked.png         S, round 2, the controls locked while the list loads
@@ -182,3 +191,53 @@ finish_early_confirm.png  the "Finish with this list" confirmation
 `qa/feature_step_hand.log`, `qa/server_feature_step.log`, `qa/walkthrough_feature_step.log`,
 `qa/eventlog_status_before.log`, `qa/eventlog_status_locked.log`, `qa/eventlog_replay.log`, the folder
 `qa/screenshots/feature_step/`, and the completeness line of step (v). Do not send the sqlite file.
+
+## (ix) Retake of the figure of the three interfaces (2026-12-13)
+
+Why: the layout of the steering page changed (456 feature names, whole movie titles, no goal line), so the three panels of the
+thesis figure are taken again. The study configuration is `qa/configs/study_s_t_c_feature.json` (456 features, no goal step).
+Nothing in the app is changed; the walk adds one new study and two test participations to the database you start it on.
+
+Requirements: the app checked out at the newest branch state (section 0 of `qa/RAILWAY_PREVIEW.md`), the Playwright
+environment of the walkthrough (`qa/README.md`), and the dataset complete (poster count 8328, same section). Use a separate
+test database, never a study database.
+
+1. Start the app and leave the terminal running (it needs the real models and the text encoder, so the first text request is slow):
+
+```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
+DATABASE_URL=sqlite:///qa_figure.sqlite STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B PORT=5055 ./scripts/run-dev.sh
+```
+
+2. In a second terminal, one command block makes all screenshots. It creates the study, walks once at a window of
+   1440 x 680 (sliders and clicks) and once at 1440 x 900 (text, with the bars in view), through all three approaches. It takes
+   some minutes; `QA_SIGNUP=1` creates the walkthrough's administrator account on the first run and is harmless later.
+
+```bash
+cd ~/Downloads/diploma-thesis
+mkdir -p qa/screenshots/fig_interfaces
+QA_ADMIN_EMAIL=qa@example.com QA_ADMIN_PASSWORD=qa-walkthrough QA_SIGNUP=1 ./SAE4EasyStudy/server/.venv39/bin/python scripts/write/fig_interfaces_walk.py http://localhost:5055 qa/screenshots/fig_interfaces 2>&1 | tee qa/fig_interfaces_walk.log
+```
+
+3. Check the result (the number of issues must be 0, and the two folders must hold the three files below):
+
+```bash
+cd ~/Downloads/diploma-thesis
+grep -E "done:|join link|picked" qa/fig_interfaces_walk.log
+ls qa/screenshots/fig_interfaces/h680/*-it1-sliders_1440.png qa/screenshots/fig_interfaces/h680/*-it1-marks_1440.png qa/screenshots/fig_interfaces/h900/*-it1-text2_1440.png
+```
+
+The pictures are written under `qa/screenshots/fig_interfaces/h680/` and `.../h900/` of the thesis repository (the same
+folder as `/workspaces/diploma-thesis/qa/screenshots/fig_interfaces/` in the container, so they can be read there). The file
+names carry the approach label, so each of the three names above matches one file per approach: the sliders file belongs to
+the block that has sliders, the text file to the block with the text box, the marks file to the block with the poster buttons.
+If a glob matches more than one file, take the one whose page shows that control. The marks file shows two "More like this" and
+one "Less like this" mark; the text file is the second request of the text block.
+
+4. Cutting the panels waits until the author has looked at the screenshots and chosen the crop boxes (the old boxes fit the old
+   layout). `scripts/write/fig_interfaces.py` takes the three files and, optionally, a box `--sliders L,T,R,B`, `--text L,T,R,B`,
+   `--clicks L,T,R,B` in screenshot pixels; without a box it uses the old values.
+
+If the walk stops with "server not reachable", the app of step 1 is not running on port 5055. If it stops with "admin login
+failed", add `QA_SIGNUP=1` (already in the block) or use the account of an earlier run. The study page layout of the experimental
+catalogue (the mark after a name) is not part of this figure.

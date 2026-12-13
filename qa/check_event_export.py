@@ -29,6 +29,7 @@ def check_export(
     text_clause_removals=None,
     early_finishes=None,
     max_rounds_run=None,
+    feature_trace=False,
 ):
     """Return ``(counts_by_type, problems)`` for a one-participant export.
 
@@ -45,7 +46,8 @@ def check_export(
     ``early_finishes``: blocks the walk finished early (2026-12-01): one ``block-finished-early`` each, in round 2 with
     one list request behind it, a block summary with ``finished_early`` true and ``rounds_used`` 1, and every other
     block's summary says false and the study's rounds. ``max_rounds_run``: the rounds the walk ran at most (the lists
-    owed by ``recommendations-shown`` then follow it).
+    owed by ``recommendations-shown`` then follow it). ``feature_trace`` (2026-12-13, intervention-aware catalogue): every
+    action of the export can be traced to its SAE features (``check_feature_trace``).
     Always (2026-11-28): every block's summary (``approach-complete``: final_liked_count, final_liked_movie_ids) is the
     selection confirmed last in the block, the final list's included; the order stored at the start (``study-started``)
     is the order of ``approach-order-assigned`` and of the blocks run.
@@ -189,6 +191,8 @@ def check_export(
                    and started[0].get("effective_order") == want and run_names == want[:len(run_names)],
                    "study-started %s, approach-order-assigned %s, blocks run %s" % (
                        started[0].get("effective_order"), want, run_names))
+    if feature_trace:
+        problems.extend(check_feature_trace(events))
     expect("outbox", not any(e["replayed"] for e in events), "some events came through the outbox")
     rows = list(csv.DictReader(io.StringIO(zf.read("participants.csv").decode())))
     expect("participants", len(rows) >= 1)
@@ -196,3 +200,87 @@ def check_export(
            "participants.csv lacks block_s / time_excluded")
     expect("complete", all(r["complete"] == "true" for r in rows), "completeness verdict is not true")
     return dict(counts), problems
+
+
+# -- the feature trace (2026-12-13) ---------------------------------------------------------------------------------------
+# Requirement: from the exported events alone (no model, no recomputation) an analyst lists, for every action, its approach,
+# round and kind, every SAE feature that built the step (the decoder row, as an integer) with its signed coefficient, the
+# name shown on the screen and the plain name, and whether the feature is in the study catalogue, outside it (limited naming
+# evidence) or unnamed; and per study the names catalogue (slider_pool, catalogue, file, SHA-256) and the SAE model id.
+
+STATUSES = ("study_catalogue", "limited_evidence", "unnamed")
+STUDY_KEYS = ("sae_model_id", "slider_pool", "catalogue", "catalogue_file", "catalogue_sha256")
+
+
+def _row(r, coef=None):
+    """One feature row in the analyst's words: feature number, coefficient, the name as shown, the plain name, status."""
+    return {"feature": r.get("feature"), "coef": r.get("coef") if coef is None else coef, "shown_name": r.get("label"),
+            "name": r.get("name"), "name_status": r.get("name_status")}
+
+
+def study_identity(events):
+    """The names catalogue and SAE of the study, from the first ``study-started`` event."""
+    for e in events:
+        if e["type"] == "study-started":
+            p = e.get("payload") or {}
+            return {k: p.get(k) for k in STUDY_KEYS + ("catalogue_controls", "named_features")}
+    return {}
+
+
+def trace_actions(events):
+    """One entry per steering action of an export: ``{"seq", "approach_id", "round", "kind", "features": [...], ...}``.
+    Kinds: ``slider-step`` (the sliders moved: coef = the value sent), ``text-request`` (per clause of the request: the code's
+    features, coef signed by the clause), ``text-clause-removed`` (the whole code after the removal; ``bars`` the bars), ``example-mark`` (one mark;
+    the bars after it), ``example-step`` (the request's marks, ``built_from_features`` False for the direct latent step; the
+    features are those of the explanation bars), ``feature-search`` (the hits)."""
+    out = []
+    for e in sorted(events, key=lambda x: x.get("seq") or 0):
+        t, p = e["type"], e.get("payload") or {}
+        base = {"seq": e.get("seq"), "approach_id": e.get("approach_id"), "round": e.get("iteration"), "event": t}
+        if t == "feature-adjustment" and p.get("features"):
+            out.append({**base, "kind": "slider-step", "features": [{**_row(r), "control_id": r.get("control_id")} for r in p["features"]],
+                        "acting": [_row(r) for r in p.get("acting_features") or []]})
+        elif t == "text-steering-parsed" and p.get("changed") is not False and isinstance(p.get("text_bridge"), dict):
+            rows = [{**_row(c), "clause": i, "sign": clause.get("sign")}
+                    for i, clause in enumerate(p["text_bridge"].get("clauses") or [])
+                    for c in clause.get("code") or [] if isinstance(c, dict)]
+            out.append({**base, "kind": "text-request", "features": rows, "bars": [_row(b) for b in p.get("shown") or []]})
+        elif t == "text-clause-removed":
+            # the whole code of what acts after the removal (events before 2026-12-13 hold only the bars)
+            out.append({**base, "kind": "text-clause-removed",
+                        "features": [_row(c) for c in (p["code"] if "code" in p else p.get("shown") or [])],
+                        "bars": [_row(b) for b in p.get("shown") or []]})
+        elif t == "example-mark":
+            out.append({**base, "kind": "example-mark", "movie_id": p.get("movie_id"), "direction": p.get("direction"),
+                        "features": [_row(b) for b in p.get("shown") or []]})
+        elif t == "example-steering-applied" and "step_built_from_features" in p:
+            out.append({**base, "kind": "example-step", "built_from_features": p["step_built_from_features"],
+                        "step_basis": p.get("step_basis"), "more": p.get("more_movie_ids"), "less": p.get("less_movie_ids"),
+                        "features": [_row(c) for c in p.get("code") or []], "bars": [_row(b) for b in p.get("shown") or []]})
+        elif t == "feature-search" and p.get("hits"):
+            out.append({**base, "kind": "feature-search",
+                        "features": [{**_row(h, h.get("score")), "shown_name": h.get("label")} for h in p["hits"]]})
+    return out
+
+
+def check_feature_trace(events):
+    """Problems (a list of strings) of an export that cannot be traced: a step without its features, a feature without
+    its number, a name or a status, an example step without the statement that it is not built from features, a study
+    without its catalogue. Empty when the export meets the requirement."""
+    problems = []
+    ident = study_identity(events)
+    for k in STUDY_KEYS:
+        if not ident.get(k):
+            problems.append("trace: study-started lacks %s" % k)
+    for a in trace_actions(events):
+        where = "seq %s (%s, %s)" % (a["seq"], a["approach_id"], a["kind"])
+        if not a["features"] and a["kind"] not in ("text-clause-removed", "example-mark", "example-step"):
+            problems.append("trace: %s names no feature" % where)
+        for r in a["features"] + a.get("bars", []):
+            if not isinstance(r.get("feature"), int) or (r.get("coef") is None and a["kind"] != "feature-search") \
+                    or not r.get("shown_name") \
+                    or r.get("name_status") not in STATUSES or (r["name_status"] != "unnamed" and not r.get("name")):
+                problems.append("trace: %s has an untraceable row %s" % (where, r))
+        if a["kind"] == "example-step" and a["built_from_features"] is not False and a["step_basis"] != "feature-code":
+            problems.append("trace: %s does not say that the step is not built from features" % where)
+    return problems

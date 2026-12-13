@@ -686,12 +686,13 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     elif steering_mode_for_iteration in (Modalities.SLIDERS, Modalities.HYBRID, Modalities.TOGGLES):
         updated_features = compute_updated_sliders(
             current_features=session.get("current_features", []),
-            cumulative_adjustments={cid: 1.0 for cid in user_touched if cid.startswith("cluster_")},
+            cumulative_adjustments={cid: 1.0 for cid in user_touched if cid.startswith(("cluster_", "feature_"))},
             liked_movie_ids=list(current_liked_set),
             model_id=active_sae_id,
             num_sliders=conf.get("num_sliders", 16),
             phase_idx=active_phase_for_profile,
             pool=slider_pool,
+            catalogue=concept_catalogue_of(conf),
         )
         if updated_features and updated_features != session.get("current_features", []):
             session["current_features"] = updated_features

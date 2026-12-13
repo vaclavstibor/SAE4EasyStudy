@@ -28,6 +28,7 @@
                 <h1><span class="study-title">{{ title }}</span>
                     <span class="status {{ study.status.cls }}" id="study-status">{{ study.status.text }}</span></h1>
                 <p>{% if named %}{{ study.design }} · {% endif %}created <time data-format="date" datetime="{{ study.created }}">{{ (study.created or '')[:10] }}</time>{% if study.ready %} · link <a class="link-code" href="{{ study.join_url }}" target="_blank" rel="noopener" title="Open the participant link: {{ study.join_url }}">…/join?guid={{ study.guid[:8] }}…{{ study.guid[-4:] }}</a>{% endif %}</p>
+                <p class="setup-lines" id="study-setup">{{ study.setup_lines | join(' · ') }}</p>
                 {% if study.status.key == 'error' %}<p class="err">The set-up failed: {{ study.error_line }}</p>{% endif %}
             </div>
             <div class="head-actions">
@@ -99,6 +100,13 @@
             <div class="note answers-note" id="use-note" hidden></div>
             <div class="h2row"><h2>Concepts the participants moved</h2><span>per approach, from the event log</span></div>
             <div class="concepts" id="concepts"></div>
+            <div class="h2row"><h2>Features by where their name stands</h2><span>every feature an action used, per approach; &deg; = a named feature outside the study catalogue (limited naming evidence)</span></div>
+            <div class="panel">
+                <table class="r-table" id="feature-status">
+                    <thead><tr><th>Approach</th><th title="Features of the study catalogue">Study catalogue</th><th title="Named features outside the study catalogue (limited naming evidence)">Outside the catalogue &deg;</th><th title="Features without a name">Unnamed</th><th title="Outside the catalogue and unnamed, as a share of all">Share outside</th></tr></thead>
+                    <tbody id="feature-status-body"></tbody>
+                </table>
+            </div>
             <div class="h2row"><h2>Where the selected movies were in the list</h2><span>movies selected, by their place in the list (1 = top)</span></div>
             <div class="panel chart-panel"><div class="chart-wrap"><canvas id="rank-chart" aria-label="Selected movies by their place in the list, one series per approach"></canvas></div><div class="empty-line" id="rank-empty" hidden>No movie selected yet.</div></div>
         </section>
@@ -400,11 +408,28 @@
             note.hidden = d.answers_shown || STUDY.status.key !== "open";
             note.innerHTML = note.hidden ? "" : answersNote(d);
             renderConcepts(d);
+            renderFeatureStatus(d);
             renderRankChart(d);
         }
         function answersNote(d) {
             const [first, ...rest] = String(d.answers_note || "").split(". ");
             return `<b>${esc(first)}.</b> ${esc(rest.join(". "))}`;
+        }
+        // The feature trace: how many features the actions used, by where the name stands (study catalogue, outside it, unnamed).
+        function renderFeatureStatus(d) {
+            const conditions = d.approaches?.conditions || {};
+            document.getElementById("feature-status-body").innerHTML = (STUDY.conditions || []).map(cond => {
+                const c = conditions[cond.id] || {};
+                const inside = c.feature_uses_study || 0, outside = c.feature_uses_outside || 0, unnamed = c.feature_uses_unnamed || 0;
+                const all = inside + outside + unnamed;
+                return `<tr data-approach="${esc(cond.id)}"><td>${esc(cond.name)}</td><td>${num(inside)}</td><td>${num(outside)}</td><td>${num(unnamed)}</td>
+                    <td>${all ? `${num(100 * (outside + unnamed) / all, 1)} %` : "–"}</td></tr>`;
+            }).join("");
+        }
+        function conceptNameHtml(r) {
+            const trace = r.feature == null ? "" : ` <span class="muted" title="SAE feature number">feature ${esc(String(r.feature))}</span>`;
+            const mark = r.name_status === "limited_evidence" ? ' <span class="name-mark" title="Outside the study catalogue: limited naming evidence">\u00b0</span>' : "";
+            return esc(r.label) + mark + trace;
         }
         function renderConcepts(d) {
             const concepts = d.approaches?.concepts || {};
@@ -413,7 +438,7 @@
                 const table = concepts[cond.id] || { rows: [] };
                 const slider = table.kind === "slider-moves";
                 const rows = table.rows || [];
-                const body = rows.length ? rows.map((r, i) => `<tr class="${i >= 8 ? "more-row" : ""}"><td>${esc(r.label)}</td><td>${num(r.n)}</td><td>${slider ? num(r.mean_abs_change, 2) : num(r.mean_weight, 2)}</td></tr>`).join("")
+                const body = rows.length ? rows.map((r, i) => `<tr class="${i >= 8 ? "more-row" : ""}"><td>${conceptNameHtml(r)}</td><td>${num(r.n)}</td><td>${slider ? num(r.mean_abs_change, 2) : num(r.mean_weight, 2)}</td></tr>`).join("")
                     : `<tr><td colspan="3" class="muted">${cond.mode === "none" ? "No control in this approach." : "Nothing moved yet."}</td></tr>`;
                 const more = rows.length > 8 ? `<button type="button" class="btn small quiet more-btn">Show all ${rows.length}</button>` : "";
                 return `<div class="panel concept-panel" data-approach="${esc(cond.id)}">

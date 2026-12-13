@@ -292,6 +292,11 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     assert new.pop("slider_step_norm") == ETA and new.pop("reranking_strategy") == "latent-feature"
     assert new.pop("step_per_action") is True
     old.pop("reranking_strategy")
+    # no goal step in the intended study (author, 2026-12-13): the flag and the one sentence of the introduction that named it
+    goal_li = "<li>Write down one short goal. It is the same for all three approaches.</li>"
+    assert new.pop("require_goal") is False and old.pop("require_goal") is True
+    assert goal_li not in new["text_overrides"]["study_intro"]
+    old["text_overrides"]["study_intro"] = old["text_overrides"]["study_intro"].replace(goal_li, "")
     # the slider catalogue of the intended study (author, 2026-12-13); the earlier one is study_s_t_c_feature_224.json
     assert new.pop("slider_pool") == "intervention_aware" and old.pop("slider_pool") == "not_mixed"
     models = {m["id"]: m for m in new["models"]}

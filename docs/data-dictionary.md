@@ -187,6 +187,12 @@ The participant reached an approach (first record of its run).
 | `base_model_id` | str | yes |  |  |
 | `composition_mode` | str | no |  |  |
 | `reranking_strategy` | str | no |  |  |
+| `slider_pool` | str | no |  | As in study-started. Added 2026-12-13 (feature trace). |
+| `catalogue` | str | no |  | As in study-started. Added 2026-12-13. |
+| `catalogue_file` | str | no |  | As in study-started. Added 2026-12-13. |
+| `catalogue_sha256` | str | no |  | As in study-started. Added 2026-12-13. |
+| `catalogue_controls` | int | no |  | As in study-started. Added 2026-12-13. |
+| `named_features` | int | no |  | As in study-started. Added 2026-12-13. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `completeness-checked`  (source: server, schema v1)
@@ -251,6 +257,13 @@ The study run was created (first server-side event of a participation).
 | `effective_order` | list | yes |  | Approach names in the order they are shown. |
 | `channel` | str | no |  | Entry path: 'prolific' (the link carried a Prolific ID) or 'direct' (own recruitment); exploratory covariate. |
 | `ui_version` | str | no |  | The study page the participant met (e.g. 'study-ui-2026-12-11'); absent in earlier data. Added 2026-12-11. |
+| `sae_model_id` | str | no |  | The SAE of the study's first approach. Added 2026-12-13 (feature trace). |
+| `slider_pool` | str | no |  | The study option slider_pool (intervention_aware = the study catalogue). Added 2026-12-13 (feature trace). |
+| `catalogue` | str | no |  | The names catalogue the study used: intervention_aware, intervention_aware_all or merged. Added 2026-12-13. |
+| `catalogue_file` | str | no |  | The catalogue's file name. Added 2026-12-13. |
+| `catalogue_sha256` | str | no |  | SHA-256 of that file (None when the file was not found by the process that wrote the event). Added 2026-12-13. |
+| `catalogue_controls` | int | no |  | Features the catalogue offers as controls (456 for the study catalogue). Added 2026-12-13. |
+| `named_features` | int | no |  | Features that have a name in the file: the controls and the other named features, which carry limited naming evidence (1,023 for TopKSAE-1024). Added 2026-12-13. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Preference elicitation
@@ -338,7 +351,7 @@ Steering from example movies was applied. Condition C (clicks): one event per Ge
 | `rounds` | int | no |  | C: requests of the block so far, this one included. |
 | `direction_norm` | num | no |  | C: |d| before scaling (d = the difference of means). |
 | `residual` | num | no |  | C: the part of d the SAE code cannot express (||d - Da|| / ||d||). |
-| `code` | list | no |  | C: the sparse code of d (atom_id, label, coef = weight in the applied unit step, coef_raw = OMP coefficient). |
+| `code` | list | no |  | C: the sparse code of d (atom_id, label = the name as shown, coef = weight in the applied unit step, coef_raw = OMP coefficient; with the intervention-aware catalogues also feature = the SAE feature number, name = the plain name, name_status). Feature trace added 2026-12-13. |
 | `step` | list | no |  | C: this request's step in ELSA space (6 decimals): step_norm_group * unit(d). |
 | `step_norm` | num | no |  | C: norm of this request's step (0 or one full slider step). |
 | `step_norm_group` | num | no |  | C: one full slider step (the text bridge's per-clause norm). |
@@ -350,6 +363,8 @@ Steering from example movies was applied. Condition C (clicks): one event per Ge
 | `atom_kind` | str | no |  | C: the text-bridge artifact's atoms the code uses (decoder). |
 | `beta` | num | no |  | C: the operator's beta; the ranking gets the step as vector / beta. |
 | `centre` | str | no |  | C: what 'the mean of all movies' is. |
+| `step_basis` | str | no |  | C: direct-latent (act dense: the step is the direct latent step from the marked movies' item embeddings, no SAE feature builds it) or feature-code (act coded). Added 2026-12-13. |
+| `step_built_from_features` | bool | no |  | C: False when the step is the direct latent step: the bars (shown) and the code only explain it. Added 2026-12-13. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `feature-adjustment`  (source: server, schema v1, contains free text)
@@ -372,6 +387,8 @@ A steering step was applied (sliders, toggles, text, examples).
 | `modality` | str | no |  | Control that produced the step (sliders, text, examples, ...). |
 | `source` | str | no |  | Where the values came from (e.g. slider, text, suggestion). |
 | `steering_changed` | bool | no |  | False when nothing that acts changed since the previous list (slider values, the text request in force, the example marks): the page then says why the list changed little. |
+| `features` | list | no |  | Feature trace (intervention-aware catalogues, added 2026-12-13): one row per SAE feature of a slider moved in this action: feature (the decoder row), control_id, label (as shown), name (plain), name_status (study_catalogue, limited_evidence, unnamed), coef (the value sent), before and after (when the page sent its control state). |
+| `acting_features` | list | no |  | Feature trace: one row per SAE feature that acts after this action (the values used for ranking: sliders accumulated, and the selected-movie examples when used): feature, label, name, name_status, coef. |
 | `text_requests` | any | no | **in** `phrase`, `query`, `acted_text` | Text bridge, from 2026-12-01: acted = the block's active clauses ({phrase, query, sign, count}) that acted on this list (after this round's draft was committed), acted_text their readable form and draft_committed the draft clauses merged in by this request. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
@@ -383,7 +400,7 @@ The participant searched the concept catalogue.
 |---|---|---|---|---|
 | `query` | str | yes | **yes** | Concept search typed by the participant. |
 | `result_count` | int | yes |  |  |
-| `hits` | list | no |  | Ranked hits (id, label, score). |
+| `hits` | list | no |  | Ranked hits (rank, id, label, score; with the intervention-aware catalogues also feature = the SAE feature number, name = the plain name, name_status). Feature trace added 2026-12-13. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `global-reset`  (source: server, schema v1)
@@ -418,6 +435,8 @@ Condition T (text bridge): the participant removed a clause chip. Added 2026-12-
 | `removed` | list | yes | **in** `phrase`, `query` | The clause removed with the chip's x (phrase, query, sign, count); every count of it leaves the block's active clauses and this round's draft. |
 | `requests` | any | yes | **in** `phrase`, `query` | The state after the removal: active_before (before it), draft, acting_after, acting_text. The removal acts with the next Get Recommendations. |
 | `trigger` | str | no |  |  |
+| `shown` | list | no |  | The read-only bars of the acting state after the removal (id, label, coef, atoms, and the feature trace: feature, name, name_status, evidence). Added 2026-12-13. |
+| `code` | list | no |  | Every feature of the acting state after the removal, as the rows of text_bridge.code of a text request (atom_id, label, coef, coef_raw and the feature trace). Empty when no clause is left. Added 2026-12-13. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `text-steering-parsed`  (source: server, schema v1, contains free text)

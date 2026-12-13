@@ -181,17 +181,26 @@ def _num(v, digits=3) -> str:
         return str(v)
 
 
+def trace_tag(row) -> str:
+    """The feature trace of a logged row as one tag: ``[feature 123]``, with ``°`` for a name outside the study catalogue
+    (limited naming evidence) and ``no name`` for an unnamed feature. Empty for a row without a trace (earlier catalogues)."""
+    if not isinstance(row, dict) or row.get("feature") is None:
+        return ""
+    status = row.get("name_status")
+    return " [feature %s%s]" % (row["feature"], " \u00b0" if status == "limited_evidence" else ", no name" if status == "unnamed" else "")
+
+
 def _code(code, limit=8) -> str:
     """An SAE code: unit (atom) id, its label and weight."""
-    parts = ["%s %s %s" % (c.get("atom_id", c.get("id")), repr(c.get("label")), _num(c.get("coef"), 4))
+    parts = ["%s %s %s%s" % (c.get("atom_id", c.get("id")), repr(c.get("label")), _num(c.get("coef"), 4), trace_tag(c))
              for c in (code or [])[:limit]]
     more = " ... %d units in all" % len(code) if code and len(code) > limit else ""
     return "{%s%s}" % ("; ".join(parts), more)
 
 
 def _bars(shown) -> str:
-    return "{%s}" % "; ".join("%s %s (units %s)" % (repr(b.get("label")), _num(b.get("coef"), 3),
-                                                     ",".join(str(a) for a in b.get("atoms") or []))
+    return "{%s}" % "; ".join("%s %s (units %s)%s" % (repr(b.get("label")), _num(b.get("coef"), 3),
+                                                       ",".join(str(a) for a in b.get("atoms") or []), trace_tag(b))
                               for b in shown or [])
 
 
@@ -260,7 +269,7 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
     if t == "slider-restored-from-history":
         return "restored slider from history", str(p.get("feature_id")), _num(p.get("value"), 2)
     if t == "feature-search":
-        hits = [h.get("id") for h in p.get("hits") or []]
+        hits = ["%s%s" % (h.get("id"), trace_tag(h)) for h in p.get("hits") or []]
         return "searched concepts", repr(p.get("query")), "%s found %s" % (p.get("result_count"), _ids(hits, 5))
     if t == "feature-adjustment":
         sent = {k: v for k, v in (p.get("raw_cluster_adjustments") or {}).items() if abs(float(v or 0)) > 1e-9}
@@ -272,6 +281,9 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
             parts.append("controls %s" % "; ".join("%s %r %s -> %s%s" % (
                 s.get("id"), s.get("label"), _num(s.get("before"), 2), _num(s.get("after"), 2),
                 " (found by search)" if s.get("source") == "search" else "") for s in state))
+        if p.get("features"):
+            parts.append("SAE features moved %s" % "; ".join(
+                "%s%s %+.2f" % (repr(f.get("label")), trace_tag(f), float(f.get("coef") or 0)) for f in p["features"]))
         acted = p.get("text_requests") if isinstance(p.get("text_requests"), dict) else {}
         if acted.get("acted_text"):
             parts.append("text clauses acting: %s" % acted["acted_text"])
@@ -301,8 +313,9 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
     if t == "text-clause-removed":
         gone = "; ".join("%s %r x%s" % ("+" if (c.get("sign") or 0) > 0 else "-", c.get("query"), c.get("count", 1))
                          for c in p.get("removed") or [])
-        return "text clause removed", gone, "acts with the next list; then: %s" % (
-            (p.get("requests") or {}).get("acting_text") or "no clause")
+        return "text clause removed", gone, "acts with the next list; then: %s%s" % (
+            (p.get("requests") or {}).get("acting_text") or "no clause",
+            ("; bars %s" % _bars(p.get("shown"))) if p.get("shown") else "")
     if t == "global-reset":
         if p.get("scope") == "text-request":
             return "text request removed (%s)" % p.get("trigger"), "", ""

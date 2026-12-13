@@ -283,7 +283,10 @@ def jinja_text(template_name, **ctx):
 
 
 def fill(html, values):
-    """Replace the %%TOKEN%% placeholders the server fills; a token without a value disappears (as in the app)."""
+    """Replace the %%TOKEN%% placeholders the server fills; a token without a value disappears (as in the app). A part
+    between %%WHEN NAME%% and %%END NAME%% stays unless ``values`` holds NAME with a false value (as in the app)."""
+    html = re.sub(r"%%WHEN ([A-Z_]+)%%\s*(.*?)%%END \1%%\s*",
+                  lambda m: m.group(2) if values.get(m.group(1), True) else "", html, flags=re.S)
     return re.sub(r"%%([A-Z_]+)%%", lambda m: values.get(m.group(1), ""), html)
 
 
@@ -366,7 +369,8 @@ def build(conf_path: Path):
     block_file = ROOT / "server/static/questionnairs/sae_interface_study_block_questionnaire.html"
     block_html = fill(block_file.read_text(encoding="utf-8"), {
         "APPROACH": "Approach A", "GOAL": "(the goal the participant wrote)",
-        "GOAL_LABEL": "Your goal" if conf["goal_scope"] == "study" else "Your goal for Approach A"})
+        "GOAL_LABEL": "Your goal" if conf["goal_scope"] == "study" else "Your goal for Approach A",
+        "GOAL_ASKED": bool(conf.get("require_goal"))})
     add("\n".join(to_markdown(parse(block_html.split("</style>", 1)[-1]))).strip())
     add("")
 

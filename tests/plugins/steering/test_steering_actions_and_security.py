@@ -622,7 +622,7 @@ def test_parse_text_steering_no_match_returns_graceful_message(app_ctx, monkeypa
 
     monkeypatch.setattr(
         "server.plugins.steering.modalities.text.load_semantic_clusters",
-        lambda _sae_id: {"clusters": []},
+        lambda _sae_id, _catalogue=None: {"clusters": []},
     )
 
     client = app.test_client()

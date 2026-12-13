@@ -45,7 +45,7 @@ def study_head(study) -> dict:
     from server.platform.admin.routes import gen_user_study_invitation_url
 
     from ...service.study_monitor import condition_names
-    from ...study_presets import design_words
+    from ...study_presets import design_words, study_setup_lines
 
     from server.platform.shared.common import study_state
 
@@ -69,6 +69,7 @@ def study_head(study) -> dict:
         "guid": study.guid,
         "config": settings,
         "design": design,
+        "setup_lines": study_setup_lines(settings),
         "status": status,
         "created": study.time_created.isoformat(timespec="seconds") + "Z" if study.time_created else None,
         "join_url": gen_user_study_invitation_url(study.parent_plugin, study.guid),

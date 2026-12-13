@@ -1,5 +1,11 @@
 # UI QA walkthrough (Playwright)
 
+**Current version (since 2026-12-13): the branch `main`.** The local test, the Railway preview and the thesis refer to
+`main`; update with `git checkout main` and `git pull`. The guide to follow is `qa/RAILWAY_PREVIEW.md` (local test,
+deployment, acceptance list) and section (ix) of `qa/MAC_COMMANDS_feature_step.md` (screenshots for the thesis figure).
+The other `qa/MAC_COMMANDS_*.md` files are records of earlier acceptance runs; the branches they name are part of `main`
+now and need not be checked out.
+
 `walkthrough.py` drives one participant through the real study flow in a headless
 Chromium and saves full-page screenshots at several widths, so the UI can be judged
 from the images. It also logs browser console errors, page errors, failed requests and

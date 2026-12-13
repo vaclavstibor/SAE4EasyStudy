@@ -56,6 +56,7 @@
                 <td class="study-cell">
                   <div class="name">[[ studyName(study) ]]</div>
                   <div class="sub" v-if="studyName(study) !== studyDesign(study)">[[ studyDesign(study) ]]</div>
+                  <div class="sub setup-lines" v-if="(study.setup_lines || []).length">[[ study.setup_lines.join(' · ') ]]</div>
                   <div class="err" v-if="study.error">[[ errorLine(study.error) ]]</div>
                 </td>
                 <td>[[ formatDate(study.time_created) ]]</td>

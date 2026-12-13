@@ -23,7 +23,7 @@ from ..constants import (
 )
 from ..plugin import get_lang, languages
 from ..recommendation.features import select_slider_features
-from ..recommendation.semantic_registry import load_semantic_clusters
+from ..recommendation.semantic_registry import evidence_fields, has_limited_evidence, load_semantic_clusters
 from ..recommendation.service import (
     generate_steered_recommendations,
     generate_steered_recommendations_for_model,
@@ -97,20 +97,22 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
     cluster_map = semantic_clusters["cluster_map"]
     # what the concept search finds (templates/steering_interface.html, clientSideSearch): the slider pool only
     slider_pool = slider_pool_of(conf, active_model_cfg)
-    all_clusters_catalog = [
-        {
-            "id": cluster["cluster_id"],
-            "label": cluster["label"],
+    all_clusters_catalog = []
+    for cluster in semantic_clusters["clusters"]:
+        if slider_pool is not None and cluster["cluster_id"] not in slider_pool:
+            continue
+        row = {"id": cluster["cluster_id"], "label": cluster["label"]}
+        if "name" in cluster:
             # the text the search matches: the name itself, without the example movie that tells apart two features
-            # of the same name (intervention-aware catalogue); the earlier catalogue has no such cue
-            "name": cluster.get("name", cluster["label"]),
-            "description": cluster.get("description", ""),
-            "member_ids": cluster["neuron_ids"],
-            "movie_count": cluster.get("support", len(cluster["neuron_ids"])),
-        }
-        for cluster in semantic_clusters["clusters"]
-        if slider_pool is None or cluster["cluster_id"] in slider_pool
-    ]
+            # of the same name (the intervention-aware catalogues only; the merged catalogues have no such cue)
+            row["name"] = cluster["name"]
+        row.update(
+            description=cluster.get("description", ""),
+            member_ids=cluster["neuron_ids"],
+            movie_count=cluster.get("support", len(cluster["neuron_ids"])),
+        )
+        row.update(evidence_fields(cluster))  # "evidence": "limited" for a name with limited evidence, else nothing
+        all_clusters_catalog.append(row)
 
     session["current_features"] = features
     session["cluster_map"] = cluster_map
@@ -379,6 +381,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         "seed_adjustments": {},
         "cluster_map": cluster_map,
         "all_clusters_catalog": all_clusters_catalog,
+        # the controls whose name gets the mark on the page (limited naming evidence; none in the study catalogue)
+        "limited_name_ids": [row["id"] for row in all_clusters_catalog if has_limited_evidence(row)],
         "feature_selection_algorithm": active_model_cfg.get(
             "feature_selection_algorithm", conf.get("feature_selection_algorithm")
         ),

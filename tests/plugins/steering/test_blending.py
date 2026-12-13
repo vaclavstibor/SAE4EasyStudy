@@ -228,12 +228,14 @@ class _StubLatentRuntime:
     def __init__(self):
         self.calls = []
 
-    def rank(self, seed, neuron_adjustments, alpha_max, *, operator="latent-share", beta=None, text_vector=None):
+    def rank(self, seed, neuron_adjustments, alpha_max, *, operator="latent-share", beta=None, text_vector=None,
+             step_per_action=False):
         # the same keywords as LatentRuntime.rank: the recommender passes the text request's vector (design A, the T
-        # condition) as text_vector, None without a request
+        # condition) as text_vector, None without a request, and step_per_action (latent-feature sliders)
         self.calls.append(
             {"adjustments": dict(neuron_adjustments), "alpha_max": alpha_max, "operator": operator, "beta": beta,
-             "text_vector": None if text_vector is None else np.asarray(text_vector).tolist()}
+             "text_vector": None if text_vector is None else np.asarray(text_vector).tolist(),
+             "step_per_action": step_per_action}
         )
         return {
             "base_scores": np.array([0.9, 0.5, 0.1]),
@@ -270,7 +272,8 @@ def test_latent_additive_routes_to_the_latent_runtime_with_its_beta(monkeypatch)
         {"latent_share_alpha_max": 0.2, "latent_additive_beta": 5.5},
     )
     assert calls == [
-        {"adjustments": {0: 2.0}, "alpha_max": 0.2, "operator": "latent-additive", "beta": 5.5, "text_vector": None}
+        {"adjustments": {0: 2.0}, "alpha_max": 0.2, "operator": "latent-additive", "beta": 5.5, "text_vector": None,
+         "step_per_action": False}
     ]
     assert [r["movie_id"] for r in payload["results"]] == [103, 101, 102]
     debug = payload["debug"]
@@ -388,6 +391,7 @@ def test_both_latent_strategies_enable_grounded_text_and_suggestions():
         "latent-additive",
         "latent-centroid",
         "latent-encoder",
+        "latent-feature",
     }
     assert LATENT_STRATEGIES <= SUPPORTED_RERANKING_STRATEGIES
     for strategy in (
@@ -395,6 +399,7 @@ def test_both_latent_strategies_enable_grounded_text_and_suggestions():
         "latent-additive",
         "latent-centroid",
         "latent-encoder",
+        "latent-feature",
         " Latent-Additive ",
     ):
         assert is_latent_strategy(strategy)

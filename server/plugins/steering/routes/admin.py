@@ -64,7 +64,17 @@ def create():
         sizes["intervention_aware"] = len(load_slider_pool("intervention_aware"))
     except Exception:  # pragma: no cover
         pass
+    try:
+        sizes["intervention_aware_all"] = len(load_slider_pool("intervention_aware_all"))
+    except Exception:  # pragma: no cover
+        pass
     params["slider_pool_sizes"] = sizes
+    # the experimental pool's label (custom settings only): all named features, of which those outside the study
+    # catalogue carry limited naming evidence
+    every, selected = sizes.get("intervention_aware_all"), sizes.get("intervention_aware")
+    params["experimental_pool_label"] = (
+        "Experimental: all {:,} named features ({:,} with limited naming evidence)".format(every, every - selected)
+        if every and selected else "Experimental: all named features (some with limited naming evidence)")
     params["questionnaire_info"] = questionnaire_info()
     return render_template("sae_steering_create.html", **params)
 

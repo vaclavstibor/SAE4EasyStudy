@@ -85,6 +85,8 @@ For local setup, Docker, tests, runtime assets, environment variables and
 the production checklist, see
 [`docs/tech-docs.md` Section 9 — Runtime and Deployment](docs/tech-docs.md#9-runtime-and-deployment).
 
+The current version is the branch `main`. Earlier working branches are kept only as history.
+
 ## References
 
 - Dokoupil, P. et al. [EasyStudy](https://github.com/pdokoupil/EasyStudy) — upstream user-study framework for recommender systems.

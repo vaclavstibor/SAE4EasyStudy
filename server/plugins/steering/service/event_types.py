@@ -20,6 +20,19 @@ register(
           doc="Entry path: 'prolific' (the link carried a Prolific ID) or 'direct' (own recruitment); exploratory covariate."),
         F("ui_version", "str", required=False,
           doc="The study page the participant met (e.g. 'study-ui-2026-12-11'); absent in earlier data. Added 2026-12-11."),
+        F("sae_model_id", "str", required=False, doc="The SAE of the study's first approach. Added 2026-12-13 (feature trace)."),
+        F("slider_pool", "str", required=False,
+          doc="The study option slider_pool (intervention_aware = the study catalogue). Added 2026-12-13 (feature trace)."),
+        F("catalogue", "str", required=False,
+          doc="The names catalogue the study used: intervention_aware, intervention_aware_all or merged. Added 2026-12-13."),
+        F("catalogue_file", "str", required=False, doc="The catalogue's file name. Added 2026-12-13."),
+        F("catalogue_sha256", "str", required=False,
+          doc="SHA-256 of that file (None when the file was not found by the process that wrote the event). Added 2026-12-13."),
+        F("catalogue_controls", "int", required=False,
+          doc="Features the catalogue offers as controls (456 for the study catalogue). Added 2026-12-13."),
+        F("named_features", "int", required=False,
+          doc="Features that have a name in the file: the controls and the other named features, which carry limited "
+          "naming evidence (1,023 for TopKSAE-1024). Added 2026-12-13."),
     ],
     description="The study run was created (first server-side event of a participation).",
     group="flow",
@@ -47,6 +60,12 @@ register(
         F("base_model_id", "str"),
         F("composition_mode", "str", required=False),
         F("reranking_strategy", "str", required=False),
+        F("slider_pool", "str", required=False, doc="As in study-started. Added 2026-12-13 (feature trace)."),
+        F("catalogue", "str", required=False, doc="As in study-started. Added 2026-12-13."),
+        F("catalogue_file", "str", required=False, doc="As in study-started. Added 2026-12-13."),
+        F("catalogue_sha256", "str", required=False, doc="As in study-started. Added 2026-12-13."),
+        F("catalogue_controls", "int", required=False, doc="As in study-started. Added 2026-12-13."),
+        F("named_features", "int", required=False, doc="As in study-started. Added 2026-12-13."),
     ],
     description="The participant reached an approach (first record of its run).",
     group="flow",
@@ -193,6 +212,12 @@ register(
           doc="The state after the removal: active_before (before it), draft, acting_after, acting_text. The removal "
           "acts with the next Get Recommendations."),
         F("trigger", "str", required=False),
+        F("shown", "list", required=False,
+          doc="The read-only bars of the acting state after the removal (id, label, coef, atoms, and the feature trace: "
+          "feature, name, name_status, evidence). Added 2026-12-13."),
+        F("code", "list", required=False,
+          doc="Every feature of the acting state after the removal, as the rows of text_bridge.code of a text request "
+          "(atom_id, label, coef, coef_raw and the feature trace). Empty when no clause is left. Added 2026-12-13."),
     ],
     description="Condition T (text bridge): the participant removed a clause chip. Added 2026-12-01.",
     group="steering",
@@ -202,7 +227,9 @@ register(
     [
         F("query", "str", free_text=True, doc="Concept search typed by the participant."),
         F("result_count", "int"),
-        F("hits", "list", required=False, doc="Ranked hits (id, label, score)."),
+        F("hits", "list", required=False,
+          doc="Ranked hits (rank, id, label, score; with the intervention-aware catalogues also feature = the SAE feature "
+          "number, name = the plain name, name_status). Feature trace added 2026-12-13."),
     ],
     description="The participant searched the concept catalogue.",
     group="steering",
@@ -223,7 +250,9 @@ register(
         F("direction_norm", "num", required=False, doc="C: |d| before scaling (d = the difference of means)."),
         F("residual", "num", required=False, doc="C: the part of d the SAE code cannot express (||d - Da|| / ||d||)."),
         F("code", "list", required=False,
-          doc="C: the sparse code of d (atom_id, label, coef = weight in the applied unit step, coef_raw = OMP coefficient)."),
+          doc="C: the sparse code of d (atom_id, label = the name as shown, coef = weight in the applied unit step, coef_raw = "
+          "OMP coefficient; with the intervention-aware catalogues also feature = the SAE feature number, name = the plain "
+          "name, name_status). Feature trace added 2026-12-13."),
         F("step", "list", required=False, doc="C: this request's step in ELSA space (6 decimals): step_norm_group * unit(d)."),
         F("step_norm", "num", required=False, doc="C: norm of this request's step (0 or one full slider step)."),
         F("step_norm_group", "num", required=False, doc="C: one full slider step (the text bridge's per-clause norm)."),
@@ -235,6 +264,11 @@ register(
         F("atom_kind", "str", required=False, doc="C: the text-bridge artifact's atoms the code uses (decoder)."),
         F("beta", "num", required=False, doc="C: the operator's beta; the ranking gets the step as vector / beta."),
         F("centre", "str", required=False, doc="C: what 'the mean of all movies' is."),
+        F("step_basis", "str", required=False,
+          doc="C: direct-latent (act dense: the step is the direct latent step from the marked movies' item embeddings, "
+          "no SAE feature builds it) or feature-code (act coded). Added 2026-12-13."),
+        F("step_built_from_features", "bool", required=False,
+          doc="C: False when the step is the direct latent step: the bars (shown) and the code only explain it. Added 2026-12-13."),
     ],
     description="Steering from example movies was applied. Condition C (clicks): one event per Get Recommendations "
     "(also with no mark); the marks of a block add up like slider values.",
@@ -289,6 +323,14 @@ register(
         F("steering_changed", "bool", required=False,
           doc="False when nothing that acts changed since the previous list (slider values, the text request in "
           "force, the example marks): the page then says why the list changed little."),
+        F("features", "list", required=False,
+          doc="Feature trace (intervention-aware catalogues, added 2026-12-13): one row per SAE feature of a slider moved in "
+          "this action: feature (the decoder row), control_id, label (as shown), name (plain), name_status "
+          "(study_catalogue, limited_evidence, unnamed), coef (the value sent), before and after (when the page sent its "
+          "control state)."),
+        F("acting_features", "list", required=False,
+          doc="Feature trace: one row per SAE feature that acts after this action (the values used for ranking: sliders "
+          "accumulated, and the selected-movie examples when used): feature, label, name, name_status, coef."),
         F("text_requests", "any", required=False, free_text_keys=("phrase", "query", "acted_text"),
           doc="Text bridge, from 2026-12-01: acted = the block's active clauses ({phrase, query, sign, count}) that "
           "acted on this list (after this round's draft was committed), acted_text their readable form and "

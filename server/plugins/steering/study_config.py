@@ -18,6 +18,7 @@ from .constants import (
     DEFAULT_SELECTION_SIGNAL_WEIGHT,
     DEFAULT_SELECTION_SIGNAL_WEIGHT_WITH_FEATURE_CONTROLS,
     DEFAULT_SLIDER_POOL,
+    INTERVENTION_AWARE_ALL_POOL,
     INTERVENTION_AWARE_POOL,
     DEFAULT_STEERING_MODE,
     DEFAULT_TEXT_BRIDGE,
@@ -159,11 +160,11 @@ def concept_catalogue_of(conf) -> str:
 
 def slider_pool_of(conf, model):
     """The cluster ids this approach may offer as concept sliders (study option ``slider_pool``), or None = every
-    concept of the study's catalogue: the pools "all" (every merged concept) and "intervention_aware" (every feature
-    of that catalogue, which holds nothing else), and every approach that offers no concept by hand (text, examples,
+    concept of the study's catalogue: the pools "all" (every merged concept), "intervention_aware" and the experimental
+    "intervention_aware_all" (every feature of their catalogues, which hold nothing else), and every approach that offers no concept by hand (text, examples,
     none; their read-only bars explain a step and may name any concept)."""
     pool = normalize_slider_pool((conf or {}).get("slider_pool"))
-    if pool in (DEFAULT_SLIDER_POOL, INTERVENTION_AWARE_POOL):
+    if pool in (DEFAULT_SLIDER_POOL, INTERVENTION_AWARE_POOL, INTERVENTION_AWARE_ALL_POOL):
         return None
     if normalize_steering_mode((model or {}).get("steering_mode")) not in SLIDER_OFFERING_MODES:
         return None

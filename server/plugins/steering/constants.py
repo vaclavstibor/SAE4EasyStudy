@@ -55,11 +55,28 @@ SUPPORTED_FEATURE_SELECTION_ALGORITHMS = {
 #: mixed (224 of 668; slider_pools/not_mixed_<sae>.json; the author's decision of 2026-11-28).
 DEFAULT_SLIDER_POOL = "all"
 INTERVENTION_AWARE_POOL = "intervention_aware"
-SUPPORTED_SLIDER_POOLS = {"all", "not_mixed", INTERVENTION_AWARE_POOL}
+#: Experimental, for custom configurations only (never a preset): every named SAE feature, one slider per feature
+#: (1,023 for TopKSAE-1024: the 456 of the study catalogue plus the 567 others of the same file, which carry limited
+#: naming evidence and are shown with a mark). Features are never merged by name.
+INTERVENTION_AWARE_ALL_POOL = "intervention_aware_all"
+SUPPORTED_SLIDER_POOLS = {"all", "not_mixed", INTERVENTION_AWARE_POOL, INTERVENTION_AWARE_ALL_POOL}
 
 #: The concept catalogue a study steers with; it follows from ``slider_pool`` (recommendation/catalogue.py).
 CATALOGUE_MERGED = "merged"
 CATALOGUE_INTERVENTION_AWARE = "intervention_aware"
+CATALOGUE_INTERVENTION_AWARE_ALL = "intervention_aware_all"
+
+#: How much evidence a feature's name rests on (the ``evidence`` field of a catalogue row): "selected" = a feature of the
+#: study catalogue, "limited" = a named feature outside it (shown with a mark, ``semantic_registry.has_limited_evidence``).
+EVIDENCE_SELECTED = "selected"
+EVIDENCE_LIMITED = "limited"
+
+#: Where a feature stands in the names catalogue, the value of ``name_status`` in the logged rows (service/audit.py):
+#: a feature of the study catalogue, one of the other named features (limited naming evidence, shown with a mark) or a
+#: feature without a name.
+NAME_STATUS_CATALOGUE = "study_catalogue"
+NAME_STATUS_LIMITED = "limited_evidence"
+NAME_STATUS_UNNAMED = "unnamed"
 
 FUZZY_LABEL_JACCARD_THRESHOLD = 0.65
 PROLIFIC_BASE_URL = "https://app.prolific.com/submissions/complete"

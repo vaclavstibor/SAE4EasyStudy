@@ -57,3 +57,65 @@ def load_study_presets():
         config = json.loads(path.read_text(encoding="utf-8"))
         out.append({**preset, "design": design_words(config), "config": config})
     return out
+
+
+#: How each latent strategy is named in plain words (the create form says the same).
+STEP_WORDS = {"latent-feature": "SAE feature step", "latent-centroid": "Centroid step"}
+
+
+def slider_pool_size(pool, model_id=None):
+    """How many controls a slider pool offers, read from the data (None when the data cannot be read)."""
+    from .constants import CATALOGUE_MERGED, DEFAULT_TOPK_SAE_MODEL_ID
+    from .recommendation.semantic_registry import load_semantic_clusters, load_slider_pool
+
+    model_id = model_id or DEFAULT_TOPK_SAE_MODEL_ID
+    try:
+        if pool == "all":
+            return len(load_semantic_clusters(model_id, CATALOGUE_MERGED)["clusters"])
+        return len(load_slider_pool(pool, model_id))
+    except Exception:  # the line then names no number
+        return None
+
+
+def study_setup_lines(config):
+    """What a study was set up with, in plain words, read from its stored configuration (the researcher's pages show
+    these lines so that the catalogue, the step and the goal can be checked): the slider catalogue with its size, the
+    step, and whether a goal is asked."""
+    from .constants import DEFAULT_TOPK_SAE_MODEL_ID
+    from .study_config import (
+        SLIDER_OFFERING_MODES,
+        normalize_reranking_strategy,
+        normalize_slider_pool,
+        normalize_steering_mode,
+    )
+
+    config = config or {}
+    models = config.get("models") or [{}]
+    modes = [normalize_steering_mode(m.get("steering_mode") or config.get("steering_mode")) for m in models]
+    pool = normalize_slider_pool(config.get("slider_pool"))
+    model_id = next((m.get("sae") for m in models if m.get("sae")), None) or DEFAULT_TOPK_SAE_MODEL_ID
+    if not any(mode in SLIDER_OFFERING_MODES for mode in modes):
+        catalogue = "none (no approach offers sliders)"
+    else:
+        size = slider_pool_size(pool, model_id)
+        count = "%s " % format(size, ",") if size is not None else ""
+        study_size = slider_pool_size("intervention_aware", model_id)
+        limited = ", %s with limited naming evidence" % format(size - study_size, ",") if size and study_size else ""
+        catalogue = {
+            "intervention_aware": "%sSAE features, intervention-aware names" % count,
+            "intervention_aware_all": "experimental, all %snamed SAE features%s" % (count, limited),
+            "not_mixed": "earlier catalogue, %sgrouped concepts without a mixed feature" % count,
+            "all": "earlier catalogue, every one of %sgrouped concepts" % count,
+        }.get(pool, pool)
+    strategy = normalize_reranking_strategy(config.get("reranking_strategy"))
+    if not config.get("require_goal"):
+        goal = "not asked"
+    elif str(config.get("goal_scope") or "").strip().lower() == "block":
+        goal = "asked before each approach"
+    else:
+        goal = "asked once, before the first approach"
+    return [
+        "Slider catalogue: %s" % catalogue,
+        "Step: %s" % STEP_WORDS.get(strategy, strategy),
+        "Goal: %s" % goal,
+    ]

@@ -108,9 +108,34 @@ def block_activity(events: List[StudyEvent]) -> Dict[str, float]:
             c["c_more"] += more
             c["c_less"] += less
             c["c_without_marks"] += int(more + less == 0)
+        if t in ("feature-adjustment", "text-steering-parsed", "example-steering-applied") and p.get("changed") is not False:
+            for row in feature_rows(p, t):
+                c[_STATUS_COUNTER.get(row.get("name_status"), "feature_uses_study")] += 1
     c["selected_confirmed"] = sum(selected_per_list)
     c["confirmations"] = len(selected_per_list)
     return dict(c)
+
+
+#: ``name_status`` of a logged feature row -> the counter of ``block_activity`` (the feature trace, service/audit.py)
+_STATUS_COUNTER = {"study_catalogue": "feature_uses_study", "limited_evidence": "feature_uses_outside",
+                   "unnamed": "feature_uses_unnamed"}
+
+
+def feature_rows(p: dict, event_type: str) -> list:
+    """The feature rows an action's event names, one per (action, feature): S the sliders moved (``features``), T the
+    features of the request's own clauses (``text_bridge.clauses[].code``), C the features of the request's code
+    (``code``, an explanation of the direct latent step). Rows carry ``feature`` and ``name_status`` only with the
+    intervention-aware catalogues; none without."""
+    if event_type == "feature-adjustment":
+        rows = p.get("features")
+    elif event_type == "text-steering-parsed":
+        tb = p.get("text_bridge") if isinstance(p.get("text_bridge"), dict) else {}
+        rows = [c for clause in tb.get("clauses") or [] if isinstance(clause, dict) for c in clause.get("code") or []]
+    elif event_type == "example-steering-applied":
+        rows = p.get("code")
+    else:
+        rows = None
+    return [r for r in rows or [] if isinstance(r, dict) and r.get("feature") is not None]
 
 
 def _nonzero(v) -> bool:
@@ -165,6 +190,11 @@ def per_condition(user_study_id: int, config_models: List[dict], excluded: List[
             "minutes_per_finished_block": _ratio(sum(seconds_finished.get(approach_id, [])) / 60.0,
                                                  len(seconds_finished.get(approach_id, []))),
             "resets": a.get("resets", 0),
+            # the feature trace: features used by the actions, by where their name stands (S moved sliders, T the request's
+            # code features, C the request's code features); zero without the intervention-aware catalogues
+            "feature_uses_study": a.get("feature_uses_study", 0),
+            "feature_uses_outside": a.get("feature_uses_outside", 0),
+            "feature_uses_unnamed": a.get("feature_uses_unnamed", 0),
             # S
             "sliders_moved": a.get("sliders_moved", 0),
             "sliders_moved_per_participant": _ratio(a.get("sliders_moved", 0), started),
@@ -196,11 +226,15 @@ def concept_tables(user_study_id: int, excluded: List[int]) -> Dict[str, dict]:
     by_part = study_events(user_study_id, excluded)
     moves: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
     codes: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
+    meta: Dict[str, Dict[str, dict]] = defaultdict(dict)
     for events in by_part.values():
         for e in events:
             p, a = e.payload or {}, e.approach_id
             if a is None:
                 continue
+            for row in feature_rows(p, e.type):  # the feature number and where the name stands, per row label
+                meta[a][str(row.get("label") or row.get("atom_id"))] = {"feature": int(row["feature"]),
+                                                                       "name_status": row.get("name_status")}
             if e.type == "feature-adjustment":
                 labels = {str(d.get("cluster_id")): d.get("label") for d in p.get("cluster_details") or []}
                 for cid, v in (p.get("raw_cluster_adjustments") or {}).items():
@@ -225,13 +259,15 @@ def concept_tables(user_study_id: int, excluded: List[int]) -> Dict[str, dict]:
     out: Dict[str, dict] = {}
     for a, rows in moves.items():
         out[a] = {"kind": "slider-moves", "rows": sorted(
-            ({"label": k, "n": len(v), "mean_abs_change": round(sum(v) / len(v), 4)} for k, v in rows.items()),
+            ({"label": k, "n": len(v), "mean_abs_change": round(sum(v) / len(v), 4), **meta[a].get(k, {})}
+             for k, v in rows.items()),
             key=lambda r: (-r["n"], -r["mean_abs_change"], r["label"]))[:20]}
     for a, rows in codes.items():
         out.setdefault(a, {"kind": "codes", "rows": []})
         out[a]["kind"] = "codes"
         out[a]["rows"] = sorted(
-            ({"label": k, "n": len(v), "mean_weight": round(sum(v) / len(v), 4)} for k, v in rows.items()),
+            ({"label": k, "n": len(v), "mean_weight": round(sum(v) / len(v), 4), **meta[a].get(k, {})}
+             for k, v in rows.items()),
             key=lambda r: (-r["n"], -abs(r["mean_weight"]), r["label"]))[:20]
     return out
 

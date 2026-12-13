@@ -169,15 +169,18 @@ class _Words:
             text = "Restored a slider from the history"
             detail = "concept %s at %s" % (p.get("feature_id"), _plain_num(p.get("value")))
         elif t == "feature-search":
-            labels = [h.get("label") or h.get("id") for h in p.get("hits") or [] if isinstance(h, dict)]
+            labels = [_named(h) if h.get("label") else h.get("id") for h in p.get("hits") or [] if isinstance(h, dict)]
             text = "Searched the concepts for %s" % _q(p.get("query"))
             detail = "%s found%s" % (p.get("result_count"), (": " + " · ".join(str(x) for x in labels[:5])) if labels else "")
         elif t == "feature-adjustment":
             text = "Get Recommendations"
             labels = {str(d.get("cluster_id")): d.get("label") for d in p.get("cluster_details") or [] if isinstance(d, dict)}
             state = [x for x in p.get("control_state") or [] if isinstance(x, dict) and _nonzero(x.get("delta"))]
+            traced = {str(f.get("control_id")): f for f in p.get("features") or [] if isinstance(f, dict)}
             if state:
-                parts = ["%s %s%s" % (x.get("label") or x.get("id"), _num(x.get("after")),
+                parts = ["%s %s%s" % (_named({**x, **{k: v for k, v in (traced.get(str(x.get("id"))) or {}).items()
+                                                      if k in ("feature", "name_status")}}) if x.get("label") else x.get("id"),
+                                      _num(x.get("after")),
                                       " (found by search)" if x.get("source") == "search" else "") for x in state]
             else:
                 parts = ["%s %s" % (labels.get(str(k)) or k, _num(v))
@@ -196,9 +199,9 @@ class _Words:
                 bars = [b for b in p.get("shown") or [] if isinstance(b, dict)]
                 tb = p.get("text_bridge") if isinstance(p.get("text_bridge"), dict) else {}
                 if bars:
-                    detail = " · ".join("%s %s" % (b.get("label"), _num(b.get("coef"))) for b in bars)
+                    detail = " · ".join("%s %s" % (_named(b), _num(b.get("coef"))) for b in bars)
                 elif tb.get("code"):
-                    detail = " · ".join("%s %s" % (c.get("label"), _num(c.get("coef"))) for c in tb["code"][:6])
+                    detail = " · ".join("%s %s" % (_named(c), _num(c.get("coef"))) for c in tb["code"][:6])
         elif t == "text-clause-removed":
             text = "Removed a text clause"
             detail = "acts with the next list: %s" % ((p.get("requests") or {}).get("acting_text") or "no clause left")
@@ -227,7 +230,7 @@ class _Words:
                     bits.append("less like: " + ", ".join(self.title(m) for m in less))
                 bars = [b for b in p.get("shown") or [] if isinstance(b, dict)]
                 if bars:
-                    bits.append(" · ".join("%s %s" % (b.get("label"), _num(b.get("coef"))) for b in bars))
+                    bits.append(" · ".join("%s %s" % (_named(b), _num(b.get("coef"))) for b in bars))
                 detail = " · ".join(bits)
         elif t == "block-finished-early":
             text = "Finished the part early with the list on screen (round %s of %s)" % (p.get("round"), p.get("max_rounds"))
@@ -287,6 +290,19 @@ class _Words:
         if text is None:
             return None
         return {"text": text, "detail": detail, "movies": movies}
+
+
+def _named(row) -> str:
+    """A row's name with its trace for the researcher: ``Name ° (feature 123)``; the ° marks a name outside the study
+    catalogue (limited naming evidence), an unnamed feature already says so in its label."""
+    if not isinstance(row, dict):
+        return str(row)
+    label = str(row.get("label") if row.get("label") is not None else row.get("id"))
+    status = row.get("name_status")
+    if row.get("feature") is None:
+        return label
+    mark = " \u00b0" if status == "limited_evidence" else ""
+    return "%s%s%s" % (label, mark, "" if status == "unnamed" else " (feature %s)" % row["feature"])
 
 
 def _nonzero(v) -> bool:

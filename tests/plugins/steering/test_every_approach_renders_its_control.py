@@ -248,7 +248,7 @@ def test_the_forms_hints_are_true_against_the_configs():
     assert THREE_WAY["selection_signal_weight"] == 0 and TWO_WAY["selection_signal_weight"] == 0.25
     assert {m["selection_signal_weight"] for m in THREE_WAY["models"]} == {0}
     assert {m["selection_signal_weight"] for m in TWO_WAY["models"]} == {0.25}
-    assert THREE_WAY["slider_pool"] == "intervention_aware" and THREE_WAY["require_goal"] is True
+    assert THREE_WAY["slider_pool"] == "intervention_aware" and THREE_WAY["require_goal"] is False  # no goal step (author, 2026-12-13)
     assert (THREE_WAY["show_steering_history"], THREE_WAY["recall_steering_line"], THREE_WAY["text_examples"]) == (
         False, True, False)
     assert (THREE_WAY["min_resolution_width"], THREE_WAY["min_resolution_height"]) == (1280, 600)
@@ -257,7 +257,7 @@ def test_the_forms_hints_are_true_against_the_configs():
                  "The interface study uses the SAE features with intervention-aware names: one slider per feature",
                  "The three-way study uses 0 (only the steering moves the list); the", "two-way study uses 0.25.",
                  "Both interface studies use 3.", "Both interface studies use 20.",
-                 "The three-way study: a goal, no history panel, the line on the final", "The three-way study: 1280 &times; 600"):
+                 "The three-way study: no goal, no history panel, the line on the final", "The three-way study: 1280 &times; 600"):
         assert hint in re.sub(r"\s+", " ", FORM_SRC), hint
     assert "the thesis uses 0.25" not in FORM_SRC and "never both" not in FORM_SRC  # the two false hints of the old form
 

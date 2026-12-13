@@ -73,7 +73,7 @@
 
             <section class="sec">
                 <h2><span class="num"></span>Study options</h2>
-                <p class="sec-note">The three-way study: a goal, no history panel, the line on the final page, no example requests.</p>
+                <p class="sec-note">The three-way study: no goal, no history panel, the line on the final page, no example requests.</p>
                 <div class="panel">
                     <div class="opt">
                         <div><div class="t">Slider catalogue</div><div class="help">The sliders a participant can be shown and can search. The interface study uses the SAE features with intervention-aware names: one slider per feature, named from what its steering step promotes. The two earlier catalogues of grouped concepts are kept for stored studies and for reproducibility. Only approaches with sliders or toggles use it.</div></div>
@@ -81,11 +81,13 @@
                             <button type="button" data-value="intervention_aware">{% if slider_pool_sizes.intervention_aware %}{{ slider_pool_sizes.intervention_aware }} {% endif %}features</button>
                             <button type="button" data-value="not_mixed">Earlier:{% if slider_pool_sizes.not_mixed %} {{ slider_pool_sizes.not_mixed }}{% endif %} concepts</button>
                             <button type="button" data-value="all">Earlier:{% if slider_pool_sizes.all %} {{ slider_pool_sizes.all }}{% endif %} concepts</button>
+                            <button type="button" data-value="intervention_aware_all">{{ experimental_pool_label }}</button>
                         </div>
                         <select id="slider-pool" hidden>
                             <option value="intervention_aware">SAE features with intervention-aware names{% if slider_pool_sizes.intervention_aware %} ({{ slider_pool_sizes.intervention_aware }}){% endif %} (the interface study)</option>
                             <option value="not_mixed">Earlier catalogue: the grouped concepts without a mixed feature{% if slider_pool_sizes.not_mixed %} ({{ slider_pool_sizes.not_mixed }}){% endif %}</option>
                             <option value="all">Earlier catalogue: every grouped concept{% if slider_pool_sizes.all %} ({{ slider_pool_sizes.all }}){% endif %}</option>
+                            <option value="intervention_aware_all">{{ experimental_pool_label }}</option>
                         </select>
                     </div>
                     <div class="opt" id="approach-order-wrapper">
@@ -677,6 +679,8 @@
             const sliders = models.some(m => ['sliders', 'both', 'toggles'].includes(m.steering_mode));
             const pool = config.slider_pool === 'intervention_aware'
                 ? `${POOL_SIZES.intervention_aware || ''} SAE features with intervention-aware names, one slider per feature`.trim()
+                : config.slider_pool === 'intervention_aware_all'
+                ? `Experimental: all ${POOL_SIZES.intervention_aware_all || ''} named SAE features, one slider per feature`.replace('  ', ' ')
                 : config.slider_pool === 'not_mixed'
                 ? `Earlier catalogue: ${POOL_SIZES.not_mixed || ''} grouped concepts without a mixed feature${POOL_SIZES.all ? ` (of ${POOL_SIZES.all})` : ''}`.replace('  ', ' ')
                 : `Earlier catalogue: all ${POOL_SIZES.all || ''} grouped concepts`.replace('  ', ' ');

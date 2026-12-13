@@ -36,10 +36,12 @@ def _page(kind, steer=True, raw=False, **extra):
 
 # The functions a slider card needs, with the page's constants (the template defines them at its top level).
 CARD = ("const SLIDER_CENTER = 200, SLIDER_MAX = 400, SLIDER_SCALE = 200; const CONFIG = {steeringMode: 'sliders'};"
+        "const LIMITED_NAME_IDS = new Set(['feature_9']);"
         "function isToggleMode() { return CONFIG.steeringMode === 'toggles'; }"
         + "".join(_function_source(n) for n in (
             "escapeText", "snapAdjustmentValue", "sliderRawFromAdjustment", "adjustmentFromSliderRaw", "formatAdjustmentValue",
-            "sliderWord", "valueHtml", "toggleControlsHtml", "sliderControlHtml", "sliderTrackHtml", "sliderCardHtml")))
+            "sliderWord", "valueHtml", "toggleControlsHtml", "sliderControlHtml", "sliderTrackHtml", "evidenceMarkHtml",
+            "sliderLabelHtml", "sliderCardHtml")))
 
 
 # ---- frozen: the value range and the steps ------------------------------------------------------------------------------------
@@ -98,8 +100,9 @@ def test_the_words_of_a_slider_follow_the_thresholds_of_the_earlier_page():
 def test_a_concept_row_has_its_name_first_the_track_with_five_ticks_and_the_hidden_number():
     got = _node(CARD + """
         console.log(JSON.stringify([sliderCardHtml('cluster_7', 'Rock & <b>Roll</b>', 'Loud "music"', 0.65, false, 'prev-slider'),
-                                    sliderCardHtml('cluster_8', 'Quiet', '', 0, true, '')]));""")
-    moved, quiet = got
+                                    sliderCardHtml('cluster_8', 'Quiet', '', 0, true, ''),
+                                    sliderCardHtml('feature_9', "Heist \u00b7 e.g. Ocean's <Eleven>", '', 0, false, '')]));""")
+    moved, quiet, cued = got
     assert moved.index('class="slider-label"') < moved.index('class="slider-track"') < moved.index('class="slider-ticks"') < moved.index("slider-value")
     assert '<div class="slider-label">Rock &amp; &lt;b&gt;Roll&lt;/b&gt;</div>' in moved               # the name is text, not markup
     assert 'id="slider-card-cluster_7"' in moved and 'id="slider-cluster_7"' in moved and 'value="330"' in moved
@@ -107,6 +110,11 @@ def test_a_concept_row_has_its_name_first_the_track_with_five_ticks_and_the_hidd
     assert moved.count("<i>") + moved.count('<i class="mid">') == 5 and moved.count('<i class="mid">') == 1
     assert 'data-word=""' in quiet and 'aria-valuetext="No change"' in quiet and "disabled" in quiet and "slider-readonly" in quiet and "active-" not in quiet
     assert 'hidden>+0.65</div>' in moved
+    # a name shared by several features: the example movie goes on a line of its own, as text
+    # (feature_9 is listed with limited evidence in this extraction: its mark follows the name, before the cue)
+    assert ('<div class="slider-label">Heist<span class="name-mark" title="This name is less certain.">\u00b0</span>'
+            '<span class="slider-cue">e.g. Ocean&#39;s &lt;Eleven&gt;</span></div>') in cued
+    assert "name-mark" not in moved and "name-mark" not in quiet
 
 
 def test_the_scale_is_printed_once_per_column_and_not_under_every_slider():

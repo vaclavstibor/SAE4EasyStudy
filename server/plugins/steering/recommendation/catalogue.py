@@ -1,11 +1,14 @@
 """Which concept catalogue a study steers with.
 
-Two catalogues exist for an SAE:
+Three catalogues exist for an SAE:
   merged              the historical concepts: SAE features grouped by their baseline name (ids "cluster_<n>";
                       data/semantic_merged_<sae>.json; 668 concepts for TopKSAE-1024, of which the pool
                       "not_mixed" offers 224). Kept for stored studies and reproducibility.
   intervention_aware  one control per SAE feature, named from the effect of its steering step (ids "feature_<n>";
                       slider_pools/intervention_aware_<sae>.json; 456 features). Features are never merged by name.
+  intervention_aware_all  experimental, custom configurations only: every named SAE feature, one control each (ids
+                      "feature_<n>"; the 456 of the catalogue above plus the 567 others of the same file, which carry
+                      limited naming evidence). The study uses intervention_aware.
 
 A study's catalogue follows from its option ``slider_pool`` and from nothing else, so a stored study never changes
 catalogue. Code that holds the study configuration passes the catalogue on; code deep in a request (the registry, the
@@ -16,21 +19,24 @@ Outside a request it is the merged catalogue.
 
 from ..constants import (
     CATALOGUE_INTERVENTION_AWARE,
+    CATALOGUE_INTERVENTION_AWARE_ALL,
     CATALOGUE_MERGED,
+    INTERVENTION_AWARE_ALL_POOL,
     INTERVENTION_AWARE_POOL,
 )
 
-CATALOGUES = (CATALOGUE_MERGED, CATALOGUE_INTERVENTION_AWARE)
+CATALOGUES = (CATALOGUE_MERGED, CATALOGUE_INTERVENTION_AWARE, CATALOGUE_INTERVENTION_AWARE_ALL)
 _G_KEY = "_steering_concept_catalogue"
 
 
 def catalogue_of_pool(pool) -> str:
     """The catalogue a ``slider_pool`` value belongs to."""
-    return (
-        CATALOGUE_INTERVENTION_AWARE
-        if str(pool or "").strip().lower() == INTERVENTION_AWARE_POOL
-        else CATALOGUE_MERGED
-    )
+    pool = str(pool or "").strip().lower()
+    if pool == INTERVENTION_AWARE_POOL:
+        return CATALOGUE_INTERVENTION_AWARE
+    if pool == INTERVENTION_AWARE_ALL_POOL:
+        return CATALOGUE_INTERVENTION_AWARE_ALL
+    return CATALOGUE_MERGED
 
 
 def catalogue_of_config(conf) -> str:

@@ -4,7 +4,8 @@ import numpy as np
 
 from ..constants import DEFAULT_TOPK_SAE_MODEL_ID
 from ..study_config import concept_catalogue_of, normalize_feature_selection_algorithm, slider_pool_of
-from .semantic_registry import load_semantic_clusters
+from ..constants import CATALOGUE_INTERVENTION_AWARE_ALL
+from .semantic_registry import evidence_fields, load_semantic_clusters
 
 
 def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None, catalogue=None) -> list:
@@ -67,10 +68,15 @@ def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None, ca
                 "neuron_ids": neuron_ids,
                 "score": mean_selectivity * np.log(total_act + 1),
                 "total_act": total_act,
+                "name": cluster.get("name", label),
+                **evidence_fields(cluster),
             }
         )
 
     candidates.sort(key=lambda x: -x["score"])
+    # the word rule below reads the name; in the all-features catalogue a shared name carries a cue ("· feature 12"), whose
+    # words would otherwise count against the rule (the study catalogue keeps its rule on the shown text, unchanged)
+    words_from = "name" if semantic_clusters.get("catalogue") == CATALOGUE_INTERVENTION_AWARE_ALL else "label"
 
     selected = []
     used_words = {}
@@ -81,7 +87,7 @@ def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None, ca
             break
         words = {
             word
-            for word in _re.split(r"[\s·\-–—/,&]+", candidate["label"].lower())
+            for word in _re.split(r"[\s·\-–—/,&]+", candidate[words_from].lower())
             if len(word) > 2 and word not in stop_words
         }
         if any(used_words.get(word, 0) >= max_word_uses for word in words):
@@ -101,6 +107,7 @@ def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None, ca
                 "member_ids": item["neuron_ids"],
                 "activation": 0.5,
                 "movie_count": item["total_act"],
+                **evidence_fields(item),
             }
         )
     features.sort(key=lambda feature: -feature["movie_count"])
@@ -189,10 +196,15 @@ def personalized_features(
                 "neuron_ids": neuron_ids,
                 "score": cluster_score,
                 "total_act": int(total_act * 100),
+                "name": cluster.get("name", cluster["label"]),
+                **evidence_fields(cluster),
             }
         )
 
     candidates.sort(key=lambda x: -x["score"])
+    # the word rule below reads the name; in the all-features catalogue a shared name carries a cue ("· feature 12"), whose
+    # words would otherwise count against the rule (the study catalogue keeps its rule on the shown text, unchanged)
+    words_from = "name" if semantic_clusters.get("catalogue") == CATALOGUE_INTERVENTION_AWARE_ALL else "label"
 
     selected = []
     used_words = {}
@@ -203,7 +215,7 @@ def personalized_features(
             break
         words = {
             word
-            for word in _re.split(r"[\s·\-–—/,&]+", candidate["label"].lower())
+            for word in _re.split(r"[\s·\-–—/,&]+", candidate[words_from].lower())
             if len(word) > 2 and word not in stop_words
         }
         if any(used_words.get(word, 0) >= max_word_uses for word in words):
@@ -229,6 +241,7 @@ def personalized_features(
                 "member_ids": item["neuron_ids"],
                 "activation": 0.5,
                 "movie_count": item["total_act"],
+                **evidence_fields(item),
             }
         )
     return features
