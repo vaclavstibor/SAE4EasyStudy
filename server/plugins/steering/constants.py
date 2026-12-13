@@ -45,11 +45,21 @@ SUPPORTED_FEATURE_SELECTION_ALGORITHMS = {
     "global_label_topk",
 }
 
-#: Which concepts an approach with concept sliders may offer (study option ``slider_pool``): "all" = every concept
-#: of the registry (the default); "not_mixed" = only the concepts none of whose SAE units is marked mixed, listed in
-#: slider_pools/not_mixed_<sae>.json (224 of 668 for TopKSAE-1024; the author's decision of 2026-11-28).
+#: Which concepts an approach with concept sliders may offer (study option ``slider_pool``).
+#: "intervention_aware" = the catalogue of the naming experiment n4: one slider per SAE feature, named from the effect
+#:   of its steering step (456 features for TopKSAE-1024; slider_pools/intervention_aware_<sae>.json; the author's
+#:   decision of 2026-12-13 for the three-interface study). It is a catalogue of its own (ids "feature_<n>").
+#: The two historical options read the merged concepts (semantic_merged_<sae>.json, ids "cluster_<n>") and are kept
+#: for stored studies and reproducibility: "all" = every merged concept (668; the default of a config that names no
+#: pool, so that a stored study never changes); "not_mixed" = the merged concepts none of whose SAE units is marked
+#: mixed (224 of 668; slider_pools/not_mixed_<sae>.json; the author's decision of 2026-11-28).
 DEFAULT_SLIDER_POOL = "all"
-SUPPORTED_SLIDER_POOLS = {"all", "not_mixed"}
+INTERVENTION_AWARE_POOL = "intervention_aware"
+SUPPORTED_SLIDER_POOLS = {"all", "not_mixed", INTERVENTION_AWARE_POOL}
+
+#: The concept catalogue a study steers with; it follows from ``slider_pool`` (recommendation/catalogue.py).
+CATALOGUE_MERGED = "merged"
+CATALOGUE_INTERVENTION_AWARE = "intervention_aware"
 
 FUZZY_LABEL_JACCARD_THRESHOLD = 0.65
 PROLIFIC_BASE_URL = "https://app.prolific.com/submissions/complete"

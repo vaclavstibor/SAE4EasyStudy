@@ -41,6 +41,7 @@ from ..study_config import (
     grid_rows_of,
     normalize_study_config,
     selection_scope_of,
+    concept_catalogue_of,
     slider_pool_of,
     step_state_of,
 )
@@ -92,7 +93,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         num_sliders=num_sliders,
     )[:num_sliders]
 
-    semantic_clusters = load_semantic_clusters(active_sae_model_id)
+    semantic_clusters = load_semantic_clusters(active_sae_model_id, concept_catalogue_of(conf))
     cluster_map = semantic_clusters["cluster_map"]
     # what the concept search finds (templates/steering_interface.html, clientSideSearch): the slider pool only
     slider_pool = slider_pool_of(conf, active_model_cfg)
@@ -100,6 +101,9 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         {
             "id": cluster["cluster_id"],
             "label": cluster["label"],
+            # the text the search matches: the name itself, without the example movie that tells apart two features
+            # of the same name (intervention-aware catalogue); the earlier catalogue has no such cue
+            "name": cluster.get("name", cluster["label"]),
             "description": cluster.get("description", ""),
             "member_ids": cluster["neuron_ids"],
             "movie_count": cluster.get("support", len(cluster["neuron_ids"])),

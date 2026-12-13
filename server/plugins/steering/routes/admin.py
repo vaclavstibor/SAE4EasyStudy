@@ -21,7 +21,7 @@ from server.platform.auth.access import (
 )
 from server.platform.shared.common import get_tr
 
-from ..constants import DEFAULT_TOPK_SAE_MODEL_ID, PLUGIN_NAME, Modalities
+from ..constants import CATALOGUE_MERGED, DEFAULT_TOPK_SAE_MODEL_ID, PLUGIN_NAME, Modalities
 from ..plugin import bp, get_lang, languages
 from ..recommendation.semantic_registry import load_semantic_clusters
 from ..service.initialization import long_initialization
@@ -51,13 +51,17 @@ def create():
     # how many concepts each slider pool offers (the option's labels say it; read from the data, not typed in)
     sizes = {}
     try:
-        sizes["all"] = len(load_semantic_clusters(DEFAULT_TOPK_SAE_MODEL_ID)["clusters"])
+        sizes["all"] = len(load_semantic_clusters(DEFAULT_TOPK_SAE_MODEL_ID, CATALOGUE_MERGED)["clusters"])
     except Exception:  # pragma: no cover - the label then names no number
         pass
     try:
         from ..recommendation.semantic_registry import load_slider_pool
 
         sizes["not_mixed"] = len(load_slider_pool("not_mixed"))
+    except Exception:  # pragma: no cover
+        pass
+    try:
+        sizes["intervention_aware"] = len(load_slider_pool("intervention_aware"))
     except Exception:  # pragma: no cover
         pass
     params["slider_pool_sizes"] = sizes
@@ -235,7 +239,7 @@ def available_neurons():
     if not model_id or str(model_id).strip().lower() == "none":
         model_id = DEFAULT_TOPK_SAE_MODEL_ID
     try:
-        semantic_clusters = load_semantic_clusters(model_id)
+        semantic_clusters = load_semantic_clusters(model_id, CATALOGUE_MERGED)  # the form's helper for legacy designs
         clusters = []
         for cluster in semantic_clusters["clusters"]:
             clusters.append(

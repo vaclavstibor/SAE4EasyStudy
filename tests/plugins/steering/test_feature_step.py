@@ -287,12 +287,13 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     old = json.loads((qa / "study_s_t_c.json").read_text(encoding="utf-8"))
     new = json.loads((qa / "study_s_t_c_feature.json").read_text(encoding="utf-8"))
     comment = new.pop("_comment")
-    assert "Approved by the author on 2026-12-10" in comment and "NOT frozen" in comment
+    assert "Step approved on 2026-12-10" in comment and "NOT frozen" in comment
     assert new.pop("num_sliders") == 16  # the code's default made explicit
     assert new.pop("slider_step_norm") == ETA and new.pop("reranking_strategy") == "latent-feature"
     assert new.pop("step_per_action") is True
     old.pop("reranking_strategy")
-    assert new["slider_pool"] == "not_mixed"
+    # the slider catalogue of the intended study (author, 2026-12-13); the earlier one is study_s_t_c_feature_224.json
+    assert new.pop("slider_pool") == "intervention_aware" and old.pop("slider_pool") == "not_mixed"
     models = {m["id"]: m for m in new["models"]}
     assert models["t"]["text_bridge"].pop("step_norm") == ETA and models["c"]["example_step"].pop("step_norm") == ETA
     # the word is "accumulate" in the file, after the normaliser and in the route (test below)
@@ -301,6 +302,18 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     for m in old["models"]:
         m.pop("text_composition_mode", None)
     assert new == old
+
+
+def test_the_config_with_the_earlier_catalogue_differs_in_the_catalogue_only():
+    import json
+    from pathlib import Path
+
+    qa = Path(__file__).resolve().parents[3] / "qa/configs"
+    new = json.loads((qa / "study_s_t_c_feature.json").read_text(encoding="utf-8"))
+    earlier = json.loads((qa / "study_s_t_c_feature_224.json").read_text(encoding="utf-8"))
+    new.pop("_comment"), earlier.pop("_comment")
+    assert new.pop("slider_pool") == "intervention_aware" and earlier.pop("slider_pool") == "not_mixed"
+    assert new == earlier
 
 
 # -- strength per user action (step_per_action; 2026-12-10) -------------------------------------------------------

@@ -76,14 +76,16 @@
                 <p class="sec-note">The three-way study: a goal, no history panel, the line on the final page, no example requests.</p>
                 <div class="panel">
                     <div class="opt">
-                        <div><div class="t">Sliders offered</div><div class="help">The concepts a participant can be shown and can search. Only approaches with sliders or toggles use it.</div></div>
+                        <div><div class="t">Slider catalogue</div><div class="help">The sliders a participant can be shown and can search. The interface study uses the SAE features with intervention-aware names: one slider per feature, named from what its steering step promotes. The two earlier catalogues of grouped concepts are kept for stored studies and for reproducibility. Only approaches with sliders or toggles use it.</div></div>
                         <div class="seg" data-input="slider-pool">
-                            <button type="button" data-value="all">All{% if slider_pool_sizes.all %} {{ slider_pool_sizes.all }}{% endif %}</button>
-                            <button type="button" data-value="not_mixed">The{% if slider_pool_sizes.not_mixed %} {{ slider_pool_sizes.not_mixed }}{% endif %} clear</button>
+                            <button type="button" data-value="intervention_aware">{% if slider_pool_sizes.intervention_aware %}{{ slider_pool_sizes.intervention_aware }} {% endif %}features</button>
+                            <button type="button" data-value="not_mixed">Earlier:{% if slider_pool_sizes.not_mixed %} {{ slider_pool_sizes.not_mixed }}{% endif %} concepts</button>
+                            <button type="button" data-value="all">Earlier:{% if slider_pool_sizes.all %} {{ slider_pool_sizes.all }}{% endif %} concepts</button>
                         </div>
                         <select id="slider-pool" hidden>
-                            <option value="not_mixed">The clear concepts only{% if slider_pool_sizes.not_mixed %} ({{ slider_pool_sizes.not_mixed }}){% endif %} (the three-way study)</option>
-                            <option value="all">Every concept{% if slider_pool_sizes.all %} ({{ slider_pool_sizes.all }}){% endif %}</option>
+                            <option value="intervention_aware">SAE features with intervention-aware names{% if slider_pool_sizes.intervention_aware %} ({{ slider_pool_sizes.intervention_aware }}){% endif %} (the interface study)</option>
+                            <option value="not_mixed">Earlier catalogue: the grouped concepts without a mixed feature{% if slider_pool_sizes.not_mixed %} ({{ slider_pool_sizes.not_mixed }}){% endif %}</option>
+                            <option value="all">Earlier catalogue: every grouped concept{% if slider_pool_sizes.all %} ({{ slider_pool_sizes.all }}){% endif %}</option>
                         </select>
                     </div>
                     <div class="opt" id="approach-order-wrapper">
@@ -135,9 +137,9 @@
                     <div class="opt">
                         <div><div class="t">Steering step</div><div class="help" id="reranking-strategy-help"></div></div>
                         <select class="form-select" id="reranking-strategy">
-                            <option value="latent-centroid" selected>Centroid step (both interface studies)</option>
+                            <option value="latent-centroid" selected>Centroid step (direct latent step; the two-approach study and earlier configurations)</option>
                             <option value="latent-encoder">Encoder step</option>
-                            <option value="latent-feature">Feature step (unit directions; config key slider_step_norm)</option>
+                            <option value="latent-feature">SAE feature step (the three-approach interface study)</option>
                             <option value="latent-additive">Decoder step</option>
                             <option value="latent-share">Concept shares (Knots to Knobs)</option>
                             <option value="feature-conditioned">Score blend (the 2025 slider study)</option>
@@ -346,7 +348,7 @@
         const STRATEGY_HELP = {
             'latent-centroid': 'Moves the user vector towards the concept\'s movies: their mean minus the mean of all (β = 2.15). Thesis, Ch. 4; equations.md §13.',
             'latent-encoder': 'Moves the user vector along the direction the SAE reads the concept with. Thesis, Ch. 4; equations.md §15.',
-            'latent-feature': 'Moves the user vector along the unit decoder directions of the concept\'s units, one full slider = slider_step_norm (config).',
+            'latent-feature': 'Moves the user vector along the decoder direction of the slider\'s SAE feature (for an earlier grouped concept: of its features). Every action is one step of the common length (config key slider_step_norm). Thesis, Ch. 4.',
             'latent-additive': 'Adds to the concept\'s units in the SAE code and decodes it. Thesis, Ch. 4; equations.md §12.',
             'feature-conditioned': 'Blends an SAE score into the recommender\'s score; the mechanism of the 2025 slider study. Thesis, Ch. 5; equations.md §10.',
             'latent-share': 'Moves a share of the profile towards or away from a concept (Knots to Knobs). Equations.md §11.',
@@ -673,15 +675,17 @@
                 ? `Text (${TEXT_METHOD_NAMES[m.text_evidence || config.text_evidence] || 'text'})`
                 : CONTROL_PHRASES[m.steering_mode] || m.steering_mode);
             const sliders = models.some(m => ['sliders', 'both', 'toggles'].includes(m.steering_mode));
-            const pool = config.slider_pool === 'not_mixed'
-                ? `The ${POOL_SIZES.not_mixed || ''} concepts with a clear name${POOL_SIZES.all ? ` (of ${POOL_SIZES.all})` : ''}`.replace('The  ', 'The ')
-                : `All ${POOL_SIZES.all || ''} concepts`.replace('All  ', 'All ');
+            const pool = config.slider_pool === 'intervention_aware'
+                ? `${POOL_SIZES.intervention_aware || ''} SAE features with intervention-aware names, one slider per feature`.trim()
+                : config.slider_pool === 'not_mixed'
+                ? `Earlier catalogue: ${POOL_SIZES.not_mixed || ''} grouped concepts without a mixed feature${POOL_SIZES.all ? ` (of ${POOL_SIZES.all})` : ''}`.replace('  ', ' ')
+                : `Earlier catalogue: all ${POOL_SIZES.all || ''} grouped concepts`.replace('  ', ' ');
             const rows = [
                 ['Approaches', approaches.join(' · ')],
                 ['Each approach', `${config.require_goal ? 'A goal first, then ' : ''}${config.num_iterations || 3} rounds of steering `
                     + `and a final list, ${config.num_recommendations || 20} movies per list`],
             ];
-            if (sliders) rows.push(['Sliders offered', pool]);
+            if (sliders) rows.push(['Slider catalogue', pool]);
             rows.push(['Questionnaires', questionnaireWords(models.map(m => m.phase_questionnaire_file), config.questionnaire_file)]);
             rows.push(['Order and labels', n > 1 ? (config.randomize_approach_order !== false ? 'Randomised per participant'
                 : 'The same order for everyone') : 'One approach']);

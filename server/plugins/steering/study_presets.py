@@ -1,6 +1,6 @@
 """Study configs the create form offers as one click, in the order it shows them.
 
-Each preset is a shipped config file (the same file the walkthrough, the simulation and the tests use), so a study
+Each preset is a shipped config file (a file the tests also read), so a study
 created from the form equals the file exactly (plus the recruitment fields the form adds: the Prolific completion
 code, and an optional study name only the researcher sees). The three-way interface study (sliders, text, clicks) is
 the one planned for December 2026; the two-way study (sliders, text) is the pre-registered one.
@@ -15,7 +15,9 @@ PRESETS = (
     {
         "id": "three-way-study",
         "name": "Three-way interface study: sliders, text, clicks",
-        "source": "qa/configs/study_s_t_c.json",
+        # the approved step (SAE feature step, one step of the common length per action) with the intervention-aware
+        # slider catalogue; study_s_t_c.json is the earlier centroid-step configuration (kept for stored studies)
+        "source": "qa/configs/study_s_t_c_feature.json",
     },
     {
         "id": "interface-study",

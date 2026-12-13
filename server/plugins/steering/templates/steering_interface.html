@@ -151,7 +151,9 @@
                 <div class="sliders-grid" id="sliders-container" style="--srows: {{ slider_rows }}">
                     {% for feature in features %}
                     <div class="slider-card{% if read_only_sliders %} slider-readonly{% endif %}" id="slider-card-{{ feature.id }}" title="{{ feature.description }}">
-                        <div class="slider-label">{{ feature.label }}</div>
+                        {# a feature that shares its name with another one carries an example movie: shown on its own line, so the one-line label never cuts it off #}
+                        {% set label_parts = feature.label.split(' · e.g. ', 1) %}
+                        <div class="slider-label">{{ label_parts[0] }}{% if label_parts|length > 1 %}<span class="slider-cue">e.g. {{ label_parts[1] }}</span>{% endif %}</div>
                         {% if steering_mode == 'toggles' %}
                         <div class="toggle-control-stack">
                             <button type="button" class="btn small toggle-control"
@@ -831,7 +833,7 @@
                 : sliderTrackHtml(sliderControlHtml(fid, sliderRawFromAdjustment(snapped), readOnly, label, word)) + valueHtml(fid, formatAdjustmentValue(snapped));
             return `<div class="slider-card${dir}${extraClass ? ' ' + extraClass : ''}${readOnly ? ' slider-readonly' : ''}" id="slider-card-${fid}"
                          title="${escapeText(description || label || '')}" data-word="${snapped ? word : ''}">
-                        <div class="slider-label">${escapeText(label || 'Neuron N' + fid)}</div>
+                        <div class="slider-label">${sliderLabelHtml(label || 'Neuron N' + fid)}</div>
                         ${control}
                     </div>`;
         }
@@ -1073,6 +1075,16 @@
             const after = markAfterClick(exampleMarks[movieId] || 0, direction);
             runBusy(() => setMark(movieId, after, { rank: Number.isNaN(rank) ? null : rank,
                 list_id: card.dataset.listId || null }, 'click', true));
+        }
+
+        // A slider's label. A feature that shares its name with another feature carries one of its most promoted
+        // movies ("Name · e.g. Movie"): the example goes on a line of its own, so the one-line label never cuts it off.
+        function sliderLabelHtml(label, afterName) {
+            const text = String(label);
+            const at = text.indexOf(' · e.g. ');
+            if (at < 0) return escapeText(text) + (afterName || '');
+            return escapeText(text.slice(0, at)) + (afterName || '')
+                + `<span class="slider-cue">${escapeText(text.slice(at + 3))}</span>`;
         }
 
         function escapeText(value) {
@@ -2262,7 +2274,7 @@
                         + `<div class="slider-value" id="search-slider-value-${fid}" hidden>${formatAdjustmentValue(currentValue)}</div>`;
                 return `
                     <div class="slider-card" id="search-slider-card-${fid}" title="${escapeText(desc)}" data-word="${currentValue ? sliderWord(currentValue) : ''}">
-                        <div class="slider-label">${escapeText(f.label)}${badge}</div>
+                        <div class="slider-label">${sliderLabelHtml(f.label, badge)}</div>
                         ${controlHtml}
                     </div>`;
             }).join('');
@@ -2332,7 +2344,7 @@
 
             const results = [];
             for (const c of ALL_CLUSTERS) {
-                let rank = matchRank(c.label, 'label');
+                let rank = matchRank(c.name || c.label, 'label');   // the name without its example movie
                 if (rank < 0) {
                     rank = matchRank(c.description || '', 'desc');
                 }

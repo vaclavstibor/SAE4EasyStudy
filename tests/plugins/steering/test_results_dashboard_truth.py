@@ -188,7 +188,7 @@ def study(tmp_path, monkeypatch):
     monkeypatch.setattr(writer, "utcnow", clock)
     monkeypatch.setattr(audit, "load_ml_dataset", lambda *a, **kw: Loader())
     monkeypatch.setattr(data_loading, "load_ml_dataset", lambda *a, **kw: Loader())
-    monkeypatch.setattr(audit, "load_semantic_clusters", lambda model_id=None: REGISTRY)
+    monkeypatch.setattr(audit, "load_semantic_clusters", lambda model_id=None, catalogue=None: REGISTRY)
     with app.app_context():
         sid = UserStudy.query.filter_by(guid="g1").first().id
         now = datetime.datetime.utcnow()

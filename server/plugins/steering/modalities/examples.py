@@ -99,7 +99,9 @@ class ExampleSteering(SteeringModality):
     def apply(self, data: Dict[str, Any], *, conf: dict, active_model: dict) -> SteeringResult:
         example_movie_ids = data.get("example_movie_ids") or data.get("liked_movies") or []
         active_sae_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-        semantic_registry = load_semantic_clusters(active_sae_id)
+        from ..study_config import concept_catalogue_of
+
+        semantic_registry = load_semantic_clusters(active_sae_id, concept_catalogue_of(conf))
 
         from ..recommendation.sae_recommender import get_sae_recommender
 
@@ -165,7 +167,9 @@ def compute_example_step(rounds, *, conf: dict, active_model: dict) -> dict:
     from ..recommendation.sae_recommender import get_sae_recommender
 
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    from ..study_config import concept_catalogue_of
+
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id, concept_catalogue_of(conf))
     cfg = active_model.get("example_step") or DEFAULT_EXAMPLE_STEP
     if params.get("step_per_action"):  # one step from the state, as for sliders and text (config key step_per_action)
         cfg = {**cfg, "step_per_action": True}
@@ -178,6 +182,7 @@ def shown_bars(shown) -> list:
     """The read-only bars in the text bridge's form: id, label, coef (4 decimals), atoms."""
     return [
         {"id": c.get("atom_id"), "label": c.get("label"), "coef": round(float(c["coef"]), 4),
-         "atoms": list(c.get("atoms", []))}
+         "atoms": list(c.get("atoms", [])),
+         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {})}
         for c in shown or []
     ]

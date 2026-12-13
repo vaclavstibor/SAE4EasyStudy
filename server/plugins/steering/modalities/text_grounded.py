@@ -30,6 +30,15 @@ from ..recommendation.sae_recommender import get_sae_recommender
 from .base import SteeringResult
 
 
+def _catalogue(conf):
+    """The study's concept catalogue (None = this request's study; recommendation/catalogue.py)."""
+    if not conf:
+        return None
+    from ..study_config import concept_catalogue_of
+
+    return concept_catalogue_of(conf)
+
+
 #: The operators whose step is a vector in ELSA space, so a text vector can be added to it.
 STEP_OPERATORS = ("latent-centroid", "latent-encoder", "latent-feature")
 
@@ -52,7 +61,7 @@ def apply_text_centroid(query: str, *, active_model: dict, conf: dict) -> Steeri
     adjustments and act through the centroid step. Otherwise they are display-only
     (``metadata["display_adjustments"]``) and the vector acts (``text_centroid_acts_as_vector``)."""
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id, _catalogue(conf))
     cfg = active_model.get("text_centroid") or DEFAULT_TEXT_CENTROID
     out = runtime.text_centroid(query, cfg)
     acts = text_centroid_acts_as_vector(conf, active_model)
@@ -125,7 +134,7 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=Non
     if not text_centroid_acts_as_vector(conf, active_model):
         raise ValueError("text-bridge needs reranking_strategy latent-centroid or latent-encoder (a step in ELSA space)")
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id, _catalogue(conf))
     cfg = active_model.get("text_bridge") or DEFAULT_TEXT_BRIDGE
     strategy = str(conf.get("reranking_strategy") or "").strip().lower()
     from ..study_config import get_reranking_settings
@@ -134,7 +143,8 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=Non
         cfg = {**cfg, "step_per_action": True}
     out = runtime.text_bridge(query, cfg, default_latent_beta(strategy), clauses=clauses)
     shown = [
-        {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4), "atoms": list(c.get("atoms", []))}
+        {"id": c["atom_id"], "label": c["label"], "coef": round(c["coef"], 4), "atoms": list(c.get("atoms", [])),
+         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {})}
         for c in out["shown"]
     ]
     segments = [
@@ -166,7 +176,8 @@ def apply_text_bridge(query: str, *, active_model: dict, conf: dict, clauses=Non
                 ],
                 "code": [
                     {"atom_id": c["atom_id"], "label": c["label"], "coef": float(c["coef"]),
-                     "coef_raw": float(c.get("coef_raw", c["coef"]))} for c in out["code"]
+                     "coef_raw": float(c.get("coef_raw", c["coef"])),
+                     **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {})} for c in out["code"]
                 ],
                 "residual": round(float(out["residual"]), 6),
                 "step_norm": float(out["step_norm"]),
@@ -183,7 +194,7 @@ def apply_grounded_text(query: str, *, active_model: dict, conf: dict = None, cl
     if active_model.get("text_evidence") == TEXT_CENTROID_KIND:
         return apply_text_centroid(query, active_model=active_model, conf=conf or {})
     model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
-    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id, _catalogue(conf))
     kind = active_model.get("text_evidence")  # normalised by study_config
     phrases = runtime.ground(query, kind=kind)
 

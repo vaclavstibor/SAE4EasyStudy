@@ -524,6 +524,8 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .slider-card { position: relative; min-width: 0; margin: 0; padding: 0; background: none; border: 0; user-select: none; }
 .slider-card:focus-within .slider-label { color: var(--accent); }
 .slider-label { margin-bottom: -4px; padding-right: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; line-height: 18px; color: var(--ink); }   /* the thumb has 5 px of free room above the track: the name sits in it */
+/* the example movie of a feature that shares its name with another one: a line of its own under the name */
+.slider-cue { display: block; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--muted); }
 /* the word of a moved slider, in the corner of its row (nothing at "No change") */
 .slider-card::before { content: attr(data-word); position: absolute; right: 0; top: 0; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--muted); }
 .slider-card.active-boost::before { color: var(--more); }

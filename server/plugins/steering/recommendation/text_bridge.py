@@ -468,7 +468,9 @@ def top_shown(code: Sequence[dict], n: int) -> List[dict]:
     weights add (so "more X, less X" shows the net, and a concept appears once)."""
     merged: Dict[str, dict] = {}
     for c in code:
-        m = merged.setdefault(str(c.get("label", c.get("atom_id"))), {**c, "coef": 0.0, "atoms": []})
+        # ``merge_key`` (the intervention-aware catalogue: the atom itself) keeps features with equal labels apart
+        key = str(c.get("merge_key") or c.get("label", c.get("atom_id")))
+        m = merged.setdefault(key, {**c, "coef": 0.0, "atoms": []})
         m["coef"] += float(c["coef"])
         if c.get("atom_id") not in m["atoms"]:
             m["atoms"].append(c.get("atom_id"))

@@ -1,5 +1,5 @@
 {
-  "_comment": "Approved by the author on 2026-12-10: SAE feature step, common length 0.1322625, one step from the state (step_per_action). NOT frozen: the Mac acceptance test, the study dates, recruitment and ethics are open. Sliders use latent-feature; one full slider notch = one text clause = one click request = 0.1322625 long. study_s_t_c.json carries the same six interface keys (the step is unchanged in both). The interface keys of the study page of 2026-12-11 (selection_scope, allow_finish_early, goal_scope, final_comparison_format, grid_rows, click_history_editable) are set in both files; nothing of the step or its mathematics changed.",
+  "_comment": "The intended three-interface study (author, 2026-12-13; subject to technical acceptance and the supervisor's approval; NOT frozen). Step approved on 2026-12-10: SAE feature step, common length 0.1322625, one step from the state (step_per_action); one full slider notch = one text clause = one example-based request = 0.1322625 long. Slider catalogue: the 456 SAE features with intervention-aware names of the naming experiment n4, one slider per feature (slider_pool intervention_aware); the earlier catalogue of 224 grouped concepts is study_s_t_c_feature_224.json. The text bridge artifact and its centering are unchanged by the catalogue. Open: the Mac acceptance test, the study dates, recruitment and ethics.",
   "dataset": "ml-32m-filtered",
   "enable_comparison": true,
   "comparison_mode": "sequential",
@@ -89,7 +89,7 @@
     "reset"
   ],
   "feature_selection_algorithm": "personalized_grouped_topk",
-  "slider_pool": "not_mixed",
+  "slider_pool": "intervention_aware",
   "selection_signal_weight": 0,
   "require_goal": true,
   "selection_scope": "every_list",

@@ -65,7 +65,7 @@ def make_flow(tmp_path, monkeypatch, settings):
     monkeypatch.setattr(ic, "load_ml_dataset", lambda *a, **kw: Loader())
     monkeypatch.setattr(ic, "generate_steered_recommendations_for_model", recs)
     monkeypatch.setattr(ic, "compute_updated_sliders", lambda current_features=None, **kw: current_features)
-    monkeypatch.setattr(audit, "load_semantic_clusters", lambda model_id=None: REGISTRY)
+    monkeypatch.setattr(audit, "load_semantic_clusters", lambda model_id=None, catalogue=None: REGISTRY)
     monkeypatch.setattr(audit, "load_ml_dataset", lambda *a, **kw: Loader())
     app.register_blueprint(steering_bp)
     ctx = app.app_context()

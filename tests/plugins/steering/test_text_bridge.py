@@ -388,7 +388,7 @@ def _text_grounded(monkeypatch, runtime):
     monkeypatch.setitem(sys.modules, "server.plugins.steering.recommendation.sae_recommender", stub)
     sys.modules.pop("server.plugins.steering.modalities.text_grounded", None)
     mod = importlib.import_module("server.plugins.steering.modalities.text_grounded")
-    monkeypatch.setattr(mod, "get_latent_runtime", lambda rec, model_id: runtime)
+    monkeypatch.setattr(mod, "get_latent_runtime", lambda rec, model_id, catalogue=None: runtime)
     return mod
 
 

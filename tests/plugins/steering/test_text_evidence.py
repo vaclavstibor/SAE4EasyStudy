@@ -172,6 +172,7 @@ def _runtime(tmp_path, monkeypatch, encoder="fake-encoder", kind="prototype"):
     monkeypatch.setitem(
         sys.modules, "sentence_transformers", types.SimpleNamespace(SentenceTransformer=FakeEncoder)
     )
+    monkeypatch.setattr(lr, "_EMBED_FNS", {})  # the encoder cache is shared by the runtimes: start each test empty
     tags, movies = _write_csvs(tmp_path)
     runtime = lr.LatentRuntime.__new__(lr.LatentRuntime)
     runtime.text_encoder = encoder

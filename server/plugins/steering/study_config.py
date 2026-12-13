@@ -18,6 +18,7 @@ from .constants import (
     DEFAULT_SELECTION_SIGNAL_WEIGHT,
     DEFAULT_SELECTION_SIGNAL_WEIGHT_WITH_FEATURE_CONTROLS,
     DEFAULT_SLIDER_POOL,
+    INTERVENTION_AWARE_POOL,
     DEFAULT_STEERING_MODE,
     DEFAULT_TEXT_BRIDGE,
     DEFAULT_TEXT_CENTROID,
@@ -149,12 +150,20 @@ def normalize_slider_pool(pool) -> str:
 SLIDER_OFFERING_MODES = (Modalities.SLIDERS, Modalities.TOGGLES, Modalities.HYBRID)
 
 
+def concept_catalogue_of(conf) -> str:
+    """The concept catalogue of a study (recommendation/catalogue.py); it follows from ``slider_pool`` alone."""
+    from .recommendation.catalogue import catalogue_of_pool
+
+    return catalogue_of_pool(normalize_slider_pool((conf or {}).get("slider_pool")))
+
+
 def slider_pool_of(conf, model):
     """The cluster ids this approach may offer as concept sliders (study option ``slider_pool``), or None = every
-    concept: the default "all", and every approach that offers no concept by hand (text, examples, none; their
-    read-only bars explain a step and may name any concept)."""
+    concept of the study's catalogue: the pools "all" (every merged concept) and "intervention_aware" (every feature
+    of that catalogue, which holds nothing else), and every approach that offers no concept by hand (text, examples,
+    none; their read-only bars explain a step and may name any concept)."""
     pool = normalize_slider_pool((conf or {}).get("slider_pool"))
-    if pool == DEFAULT_SLIDER_POOL:
+    if pool in (DEFAULT_SLIDER_POOL, INTERVENTION_AWARE_POOL):
         return None
     if normalize_steering_mode((model or {}).get("steering_mode")) not in SLIDER_OFFERING_MODES:
         return None
@@ -494,6 +503,11 @@ def config_errors(conf) -> list:
 
 
 def normalize_study_config(conf):
+    if isinstance(conf, dict) and "slider_pool" in conf:
+        # the registry and the latent runtime of this request read the study's catalogue from here
+        from .recommendation.catalogue import remember_catalogue
+
+        remember_catalogue(conf)
     conf = dict(conf or {})
     conf["skip_participation_details"] = conf.get("skip_participation_details", True)
     conf["disable_demographics"] = conf.get("disable_demographics", True)

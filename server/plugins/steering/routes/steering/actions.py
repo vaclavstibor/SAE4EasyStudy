@@ -35,6 +35,7 @@ from ...study_config import (
     selection_signal_weight_of,
     selection_scope_of,
     selections_feed_recommendations,
+    concept_catalogue_of,
     slider_pool_of,
     step_state_of,
 )
@@ -387,7 +388,7 @@ def steering_suggestions():
         active_model = get_active_model_config(conf)
         model_id = active_model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
         strategy, params = get_reranking_settings(conf, active_model)
-        runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+        runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id, concept_catalogue_of(conf))
         exclude = [int(m) for m in session.get("elicitation_selected_movies", [])]
         exclude += [int(m) for m in data.get("liked_movies", []) if m is not None]
         # latent-share keeps its original call; the other operators preview with their own edit.
@@ -597,7 +598,7 @@ def search_features():
     conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
     active_sae_id = get_active_sae_model_id(conf)
     try:
-        semantic_clusters = load_semantic_clusters(active_sae_id)
+        semantic_clusters = load_semantic_clusters(active_sae_id, concept_catalogue_of(conf))
     except Exception as exc:
         print(f"[search-features] Error: {exc}")
         return jsonify([])
@@ -609,8 +610,9 @@ def search_features():
         if slider_pool is not None and cluster["cluster_id"] not in slider_pool:
             continue
         label = cluster["label"]
-        if query in label.lower():
-            label_lower = label.lower()
+        searched = cluster.get("name", label)  # the name without the example movie of a shared name
+        if query in searched.lower():
+            label_lower = searched.lower()
             if label_lower == query:
                 match_rank = 0
             elif label_lower.startswith(query):

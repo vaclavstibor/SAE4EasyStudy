@@ -283,7 +283,7 @@ def test_with_text_vector_hands_the_acting_code_to_the_ranker(monkeypatch):
     stub.get_sae_recommender = lambda model_id=None: object()
     monkeypatch.setitem(sys.modules, "server.plugins.steering.recommendation.sae_recommender", stub)
     sys.modules.pop("server.plugins.steering.modalities.text_grounded", None)
-    monkeypatch.setattr(lr, "get_latent_runtime", lambda rec, model_id: runtime)
+    monkeypatch.setattr(lr, "get_latent_runtime", lambda rec, model_id, catalogue=None: runtime)
     from server.plugins.steering.service import iteration_controller as ic
 
     conf = {"reranking_strategy": "latent-centroid"}
@@ -550,7 +550,7 @@ def test_a_failing_text_acting_does_not_break_the_text_request(monkeypatch):
     stub.get_sae_recommender = lambda model_id=None: object()
     monkeypatch.setitem(sys.modules, "server.plugins.steering.recommendation.sae_recommender", stub)
     sys.modules.pop("server.plugins.steering.modalities.text_grounded", None)
-    monkeypatch.setattr(lr, "get_latent_runtime", lambda rec, model_id: runtime)
+    monkeypatch.setattr(lr, "get_latent_runtime", lambda rec, model_id, catalogue=None: runtime)
     from server.plugins.steering.service import iteration_controller as ic
 
     def boom(out):

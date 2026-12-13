@@ -37,6 +37,7 @@ from typing import Dict, Iterable, List, Optional
 import numpy as np
 
 from ..constants import (
+    CATALOGUE_MERGED,
     DEFAULT_DATASET_VARIANT,
     default_latent_beta,
     DEFAULT_TOPK_SAE_MODEL_ID,
@@ -90,7 +91,8 @@ from .text_centroid import (
     request_vector as text_centroid_request_vector,
 )
 
-_RUNTIMES: Dict[str, "LatentRuntime"] = {}
+_RUNTIMES: Dict[tuple, "LatentRuntime"] = {}  # (SAE model id, concept catalogue)
+_EMBED_FNS: Dict[tuple, object] = {}  # (encoder, revision): one sentence encoder in memory, whatever the catalogue
 _LOCK = threading.Lock()
 EVIDENCE_BUILDER = "bench-taste/build_evidence_map.py"
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
@@ -184,11 +186,20 @@ def text_evidence_info(
 
 
 class LatentRuntime:
-    def __init__(self, recommender, model_id: str, dataset_variant: str = DEFAULT_DATASET_VARIANT):
+    catalogue = CATALOGUE_MERGED  # the concept catalogue of this runtime (recommendation/catalogue.py)
+    feature_names = None  # intervention-aware catalogue only: {SAE feature: {"label", "description", "in_catalogue"}}
+
+    def __init__(self, recommender, model_id: str, dataset_variant: str = DEFAULT_DATASET_VARIANT,
+                 catalogue: str = CATALOGUE_MERGED):
         self.slider_scale = float(SLIDER_AMPLIFICATION)
         sae = recommender.sae_model
         weights = {name: p.detach().cpu().numpy() for name, p in sae.named_parameters()}
-        registry = load_semantic_clusters(model_id)
+        # The concept catalogue (recommendation/catalogue.py) only decides which controls exist and how a dictionary
+        # direction is named. The SAE, the item embeddings, the step and the frozen text bridge are the same.
+        self.catalogue = catalogue
+        registry = load_semantic_clusters(model_id, catalogue)
+        #: {SAE feature: {"label", "description", "in_catalogue"}} of the intervention-aware catalogue, else None
+        self.feature_names = registry.get("feature_names")
         self.cluster_map = registry["cluster_map"]
         self.labels = {c["cluster_id"]: c["label"] for c in registry["clusters"]}
         self.descriptions = {
@@ -220,8 +231,9 @@ class LatentRuntime:
             recommender.data_dir, model_id, dataset_variant, self.text_encoder
         )
         self.index_cache = os.path.join(recommender.data_dir, f"text_index_{dataset_variant}.npz")
+        gram_tag = "" if catalogue == CATALOGUE_MERGED else f"_{catalogue}"
         self.gram_cache = os.path.join(
-            recommender.data_dir, f"concept_gram_{model_id}_{dataset_variant}.npz"
+            recommender.data_dir, f"concept_gram_{model_id}_{dataset_variant}{gram_tag}.npz"
         )
         self._index_grounder: Optional[TextGrounder] = None  # TF-IDF only, shared by every kind
         self._grounders: Dict[str, TextGrounder] = {}
@@ -253,6 +265,7 @@ class LatentRuntime:
         """The grounder of a text map kind (default STEERING_TEXT_MAP), built
         once. Kinds share the TF-IDF index: each is a shallow copy with its
         own map. Without an encoder every non-evidence kind is the TF-IDF one."""
+        self._merged_concepts_only("this text method")
         kind = self.text_kind(kind)
         with self._lock:
             if kind not in self._grounders:
@@ -308,22 +321,65 @@ class LatentRuntime:
     def _embedder(self):
         """The sentence encoder as ``embed(texts, prefix)`` (built once; one encoder serves every kind)."""
         if self._embed_fn is None:
-            from sentence_transformers import SentenceTransformer
-
+            # STEERING_TEXT_ENCODER_REVISION pins the encoder's Hugging Face revision (a commit hash); empty = by name only
+            revision = os.environ.get("STEERING_TEXT_ENCODER_REVISION", "").strip() or None
+            key = (self.text_encoder, revision)
             with _ENCODER_LOCK:  # two first requests must not load the model twice
-                # STEERING_TEXT_ENCODER_REVISION pins the encoder's Hugging Face revision (a commit hash); empty = by name only
-                revision = os.environ.get("STEERING_TEXT_ENCODER_REVISION", "").strip() or None
-                kwargs = {"revision": revision} if revision else {}
-                model = SentenceTransformer(self.text_encoder, device="cpu", **kwargs)
+                if key not in _EMBED_FNS:  # shared by the runtimes of both catalogues: one encoder in memory
+                    from sentence_transformers import SentenceTransformer
 
-            def _embed(texts, prefix):
-                with _ENCODER_LOCK:  # one tokenizer/model shared by gthread request threads
-                    return model.encode(
-                        [prefix + t for t in texts], batch_size=64, normalize_embeddings=True
-                    )
+                    kwargs = {"revision": revision} if revision else {}
+                    model = SentenceTransformer(self.text_encoder, device="cpu", **kwargs)
 
-            self._embed_fn = _embed
+                    def _embed(texts, prefix, _model=model):
+                        with _ENCODER_LOCK:  # one tokenizer/model shared by gthread request threads
+                            return _model.encode(
+                                [prefix + t for t in texts], batch_size=64, normalize_embeddings=True
+                            )
+
+                    _EMBED_FNS[key] = _embed
+            self._embed_fn = _EMBED_FNS[key]
         return self._embed_fn
+
+    def _merged_concepts_only(self, what: str) -> None:
+        """The older text methods map a request onto the merged concepts with artifacts built for them; they are
+        not defined for the intervention-aware catalogue, whose text method is the text bridge."""
+        if self.catalogue != CATALOGUE_MERGED:
+            raise ValueError(
+                f"{what} is defined for the merged concepts only; a study with the intervention-aware catalogue "
+                "uses the text bridge (text_evidence = text-bridge)"
+            )
+
+    def _name_atoms(self, out: dict) -> dict:
+        """Name the dictionary directions of a text-bridge or example step with this study's catalogue.
+
+        The frozen text-bridge artifact carries the baseline concept label of every SAE decoder atom; it is not
+        rebuilt when the catalogue changes. With the intervention-aware catalogue each atom "unit_<n>" is named by
+        that catalogue's name of SAE feature n, also when the feature is not offered as a slider (``in_catalogue``
+        False), and an unnamed feature is shown as such: the explanation lists the directions that were actually
+        used. Atoms are then merged per feature, never per label (equal labels are different features). Display
+        and log only: the step is untouched."""
+        names = self.feature_names
+        if not names:
+            return out
+
+        def named(entry):
+            atom = str(entry.get("atom_id", ""))
+            if not atom.startswith("unit_") or not atom[5:].isdigit():
+                return entry
+            info = names.get(int(atom[5:]))
+            return {
+                **entry,
+                "label": info["label"] if info else f"Feature {int(atom[5:])} (no name)",
+                "in_catalogue": bool(info and info["in_catalogue"]),
+                "merge_key": atom,
+            }
+
+        out["code"] = [named(c) for c in out.get("code", [])]
+        for part in list(out.get("clauses", [])) + list(out.get("rounds", [])):
+            if isinstance(part, dict) and isinstance(part.get("code"), list):
+                part["code"] = [named(c) if isinstance(c, dict) else c for c in part["code"]]
+        return out
 
     def _text_map(self, grounder: Optional[TextGrounder] = None, kind: Optional[str] = None):
         """The sentence encoder and the kind's map onto the concepts (built once,
@@ -562,6 +618,7 @@ class LatentRuntime:
             text, lambda q: embed([q], query_prefix)[0], art, self.steering.items, item_rows, cfg, step_norm,
             clauses=clauses,
         )
+        out = self._name_atoms(out)
         out["shown"] = text_bridge_top_shown(out["code"], int(cfg.get("top_n", 5)))
         out["atom_kind"] = art.atom_kind
         return out
@@ -577,6 +634,7 @@ class LatentRuntime:
         if getattr(self, "_catalogue_mean", None) is None:
             self._catalogue_mean = self.steering.items.mean(axis=0)  # the centroid step's "mean of all movies"
         out = example_block_step(rounds, self.steering.items, self.index_of, self._catalogue_mean, art, cfg, step_norm)
+        out = self._name_atoms(out)
         out["shown"] = text_bridge_top_shown(out["code"], int(cfg.get("top_n", 5)))
         out["atom_kind"] = art.atom_kind
         return out
@@ -588,6 +646,7 @@ class LatentRuntime:
     def text_centroid(self, text: str, cfg: dict) -> dict:
         """Design A (docs/equations.md §16): the request's vector in ELSA space, its evidence movies
         and its read-back onto the concepts, with the knobs ``cfg`` (``text_centroid`` config)."""
+        self._merged_concepts_only("the text-centroid method")
         art, item_rows = self._text_centroid_artifact()
         if cfg.get("source") and cfg["source"] != art.source:
             raise ValueError(
@@ -642,9 +701,14 @@ class LatentRuntime:
         return rows
 
 
-def get_latent_runtime(recommender, model_id: str) -> LatentRuntime:
+def get_latent_runtime(recommender, model_id: str, catalogue: Optional[str] = None) -> LatentRuntime:
+    """The runtime of an SAE and a concept catalogue. ``catalogue`` None = the catalogue of the study of this
+    request (recommendation/catalogue.py; the merged concepts outside a request)."""
+    from .catalogue import normalize_catalogue
+
+    key = (model_id, normalize_catalogue(catalogue))
     with _LOCK:
-        if model_id not in _RUNTIMES:
+        if key not in _RUNTIMES:
             recommender.load()
-            _RUNTIMES[model_id] = LatentRuntime(recommender, model_id)
-        return _RUNTIMES[model_id]
+            _RUNTIMES[key] = LatentRuntime(recommender, model_id, catalogue=key[1])
+        return _RUNTIMES[key]

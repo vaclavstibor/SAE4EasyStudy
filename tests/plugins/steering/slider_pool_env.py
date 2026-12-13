@@ -133,7 +133,7 @@ def install(monkeypatch, *, codes, item_ids, registry=None, labels=None):
 
     if registry is not None:
         for mod in (features, actions, session_controller):
-            monkeypatch.setattr(mod, "load_semantic_clusters", lambda model_id=None: registry)
+            monkeypatch.setattr(mod, "load_semantic_clusters", lambda model_id=None, catalogue=None: registry)
     if labels is not None:
         monkeypatch.setattr(llm_labels, "get_llm_labels", lambda model_id=None, **kw: labels)
     return recommender

@@ -41,6 +41,7 @@ from ..study_config import (
     selection_scope_of,
     selection_signal_weight_of,
     selections_feed_recommendations,
+    concept_catalogue_of,
     slider_pool_of,
 )
 from . import audit, block_finish, example_marks, steering_state, text_requests
@@ -113,7 +114,7 @@ def _with_text_vector(params: dict, conf: dict, model_cfg: dict, query: str, cla
     from ..recommendation.sae_recommender import get_sae_recommender
 
     model_id = model_cfg.get("sae", default_sae)
-    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id)
+    runtime = get_latent_runtime(get_sae_recommender(model_id=model_id), model_id, concept_catalogue_of(conf))
     if model_cfg.get("text_evidence") == TEXT_BRIDGE_KIND:
         # §17: the step has a norm of its own; rank() adds beta * text_vector, so hand it step / beta.
         beta = latent_beta(conf.get("reranking_strategy"), params)

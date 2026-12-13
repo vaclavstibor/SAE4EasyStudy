@@ -46,7 +46,7 @@ def env(tmp_path, monkeypatch):
     stub = types.ModuleType("server.plugins.steering.recommendation.sae_recommender")
     stub.get_sae_recommender = lambda model_id=None: object()
     monkeypatch.setitem(sys.modules, stub.__name__, stub)
-    monkeypatch.setattr(lr, "get_latent_runtime", lambda rec, model_id: runtime)
+    monkeypatch.setattr(lr, "get_latent_runtime", lambda rec, model_id, catalogue=None: runtime)
     app, pid, calls, ctx = make_flow(tmp_path, monkeypatch, _settings())
     client = client_for(app, pid, phase=2, order=[0, 1, 2])  # block 3 is C
     yield app, pid, calls, client, ss, art

@@ -782,7 +782,9 @@ EXAMPLE_STEP_CENTRE = "mean of all catalogue movies (unit item embeddings, as in
 def _bars(shown) -> list:
     return [
         {"id": c.get("atom_id", c.get("id")), "label": c.get("label"), "coef": round(float(c["coef"]), 4),
-         "atoms": list(c.get("atoms", []))}
+         "atoms": list(c.get("atoms", [])),
+         # intervention-aware catalogue: whether the named SAE feature is one of the catalogue's sliders
+         **({"in_catalogue": bool(c["in_catalogue"])} if "in_catalogue" in c else {})}
         for c in shown or []
     ]
 

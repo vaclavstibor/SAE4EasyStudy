@@ -82,10 +82,11 @@ def test_the_study_configs_controls_are_sliders_then_text():
 
 
 def test_the_form_presets_are_the_shipped_configs_in_order_and_render_their_controls():
-    """The three-way study first (the December study), then the two-way one (id kept); each is its file exactly."""
+    """The three-way study first (the December study: the SAE feature step with the intervention-aware slider
+    catalogue), then the two-way one (id kept); each is its file exactly."""
     presets = load_study_presets()
     assert [p["id"] for p in presets] == ["three-way-study", "interface-study"]
-    assert [p["source"] for p in presets] == ["qa/configs/study_s_t_c.json", "qa/configs/study_s_vs_t.json"]
+    assert [p["source"] for p in presets] == ["qa/configs/study_s_t_c_feature.json", "qa/configs/study_s_vs_t.json"]
     assert [p["design"] for p in presets] == ["3 approaches: sliders, text, clicks", "2 approaches: sliders, text"]
     for preset in presets:
         shipped = json.loads((ROOT / preset["source"]).read_text(encoding="utf-8"))
@@ -146,7 +147,7 @@ FORM_PURE = (
         )
     ]
 )
-THREE_WAY = json.loads((ROOT / "qa/configs/study_s_t_c.json").read_text(encoding="utf-8"))
+THREE_WAY = json.loads((ROOT / "qa/configs/study_s_t_c_feature.json").read_text(encoding="utf-8"))
 TWO_WAY = json.loads((ROOT / "qa/configs/study_s_vs_t.json").read_text(encoding="utf-8"))
 
 
@@ -238,18 +239,22 @@ def test_the_study_name_is_read_by_no_server_code():
 
 def test_the_forms_hints_are_true_against_the_configs():
     """Every hint that names what the three-way or the two-way study uses (sae_steering_create.html) holds."""
+    assert THREE_WAY["reranking_strategy"] == "latent-feature"  # "SAE feature step (the three-approach interface study)"
+    assert THREE_WAY["step_per_action"] is True and THREE_WAY["slider_step_norm"] == 0.1322625
+    assert TWO_WAY["reranking_strategy"] == "latent-centroid"  # "Centroid step (... the two-approach study ...)"
     for conf in (THREE_WAY, TWO_WAY):
-        assert conf["reranking_strategy"] == "latent-centroid"  # "Centroid step (both interface studies)"
         assert {m["text_evidence"] for m in conf["models"] if m["steering_mode"] == "text"} == {"text-bridge"}
         assert conf["num_iterations"] == 3 and conf["num_recommendations"] == 20
     assert THREE_WAY["selection_signal_weight"] == 0 and TWO_WAY["selection_signal_weight"] == 0.25
     assert {m["selection_signal_weight"] for m in THREE_WAY["models"]} == {0}
     assert {m["selection_signal_weight"] for m in TWO_WAY["models"]} == {0.25}
-    assert THREE_WAY["slider_pool"] == "not_mixed" and THREE_WAY["require_goal"] is True
+    assert THREE_WAY["slider_pool"] == "intervention_aware" and THREE_WAY["require_goal"] is True
     assert (THREE_WAY["show_steering_history"], THREE_WAY["recall_steering_line"], THREE_WAY["text_examples"]) == (
         False, True, False)
     assert (THREE_WAY["min_resolution_width"], THREE_WAY["min_resolution_height"]) == (1280, 600)
-    for hint in ("Centroid step (both interface studies)", "Text bridge (both interface studies)",
+    for hint in ("Centroid step (direct latent step; the two-approach study and earlier configurations)",
+                 "SAE feature step (the three-approach interface study)", "Text bridge (both interface studies)",
+                 "The interface study uses the SAE features with intervention-aware names: one slider per feature",
                  "The three-way study uses 0 (only the steering moves the list); the", "two-way study uses 0.25.",
                  "Both interface studies use 3.", "Both interface studies use 20.",
                  "The three-way study: a goal, no history panel, the line on the final", "The three-way study: 1280 &times; 600"):
