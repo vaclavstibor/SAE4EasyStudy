@@ -49,3 +49,15 @@ def test_titles_wrap_between_words_and_the_year_is_small_grey_text_without_paren
     # the recommendation card's text keeps "(1994)" for the click log; only the digits are drawn
     assert re.search(r"\.rec-title \.sk-y \{ display: block;[^}]*font-size: 0;[^}]*color: var\(--muted\)", CSS)
     assert ".rec-title .sk-y i { font-style: normal; font-size: 11px; }" in CSS
+
+
+def test_the_years_of_a_row_stand_on_one_line():
+    """Author, 2026-12-13: "release years aligned consistently". The title cell fills the row's shared title track and
+    the year stands on its bottom line; the elicitation card puts the year on the bottom line of the card."""
+    assert ".rec-card > .rec-title { grid-row: 2; align-self: stretch; }" in CSS
+    title = CSS[CSS.index("\n.rec-title {"):].split("}", 1)[0]
+    assert "position: relative" in title and "padding-bottom: 16px" in title
+    assert re.search(r"\.rec-title \.sk-y \{ display: block; position: absolute;[^}]*bottom: 0;", CSS)
+    assert re.search(r"\.movie-card \{\s*position: relative; display: flex; flex-direction: column;", CSS)
+    assert re.search(r"\.movie-hover-info \{[^}]*flex: 1 0 auto; display: flex; flex-direction: column;", CSS)
+    assert re.search(r"\.movie-year \{[^}]*margin-top: auto;", CSS)
