@@ -179,11 +179,11 @@ def _slider_trace(names: dict, raw_adjustments: dict, recommendation_adjustments
         if abs(float(value or 0)) <= 1e-9:
             continue
         for unit in _control_units(str(cid), cluster_map):
-            row = {**feature_trace(names, unit), "control_id": str(cid), "coef": float(value)}
+            row = {**feature_trace(names, unit, on_slider=True), "control_id": str(cid), "coef": float(value)}
             if str(cid) in state:
                 row["before"], row["after"] = float(state[str(cid)].get("before", 0) or 0), float(state[str(cid)].get("after", 0) or 0)
             moved.append(row)
-    acting = [{**feature_trace(names, int(u)), "coef": float(v)}
+    acting = [{**feature_trace(names, int(u), on_slider=True), "coef": float(v)}
               for u, v in sorted((recommendation_adjustments or {}).items(), key=lambda kv: str(kv[0]))
               if str(u).isdigit() and abs(float(v)) > 1e-9]
     return moved, acting

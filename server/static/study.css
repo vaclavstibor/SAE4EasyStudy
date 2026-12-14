@@ -581,8 +581,9 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 /* the mark after a name with limited evidence, and the note under the control that explains it */
 .name-mark { margin-left: 2px; font-weight: 400; color: var(--muted); cursor: help; }
 .evidence-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
-/* the example movie of a feature that shares its name with another one: a line of its own under the name */
-.slider-cue { display: block; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--muted); }
+/* the example movie of a feature: a line of its own under the name, in italics and the lighter grey of small text, so that
+   the name of the control and the name of the movie are told apart at a glance (the author, 2026-12-14) */
+.slider-cue { display: block; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; font-style: italic; color: var(--faint); }
 /* the word of a moved slider, in the corner of its row (nothing at "No change") */
 .slider-card::before { content: attr(data-word); position: absolute; right: 0; top: 0; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--muted); }
 .slider-card.active-boost::before { color: var(--more); }
@@ -650,6 +651,7 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .text-bridge-dir.is-less { color: var(--less); }
 /* the whole name of a feature always shows (with its example movie, if it has one): it wraps, nothing is cut */
 .text-bridge-label { min-width: 0; overflow-wrap: break-word; color: var(--ink); }
+.label-cue { font-style: italic; color: var(--faint); }   /* the example movie after a name in a bar: as on a slider */
 .text-bridge-track { position: relative; height: 8px; border-radius: 4px; background: var(--line); }
 .text-bridge-track::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line-strong); }
 .text-bridge-bar { position: absolute; top: 0; height: 8px; border-radius: 4px; }

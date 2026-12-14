@@ -158,12 +158,13 @@ def test_the_export_alone_traces_every_action_to_its_features(walked):
     assert trace.check_feature_trace(events) == []
     kinds = _by_kind(events)
     assert set(kinds) >= {"slider-step", "text-request", "text-clause-removed", "example-mark", "example-step", "feature-search"}
-    # S: the features of the sliders, their signed values, the name as shown and the plain name
+    # S: the features of the sliders, their signed values, the name as shown on the slider (with its example movie:
+    # "slider_label"; a bar's text is "label") and the plain name
     (slider,) = kinds["slider-step"]
     names = reg.load_semantic_clusters(MODEL, "intervention_aware")["feature_names"]
     assert [(r["feature"], r["coef"], r["control_id"], r["shown_name"], r["name"], r["name_status"]) for r in slider["features"]] == [
-        (SLIDER_UNITS[0], 0.5, "feature_%d" % SLIDER_UNITS[0], names[SLIDER_UNITS[0]]["label"], names[SLIDER_UNITS[0]]["name"], "study_catalogue"),
-        (SLIDER_UNITS[1], -0.25, "feature_%d" % SLIDER_UNITS[1], names[SLIDER_UNITS[1]]["label"], names[SLIDER_UNITS[1]]["name"], "study_catalogue")]
+        (SLIDER_UNITS[0], 0.5, "feature_%d" % SLIDER_UNITS[0], names[SLIDER_UNITS[0]]["slider_label"], names[SLIDER_UNITS[0]]["name"], "study_catalogue"),
+        (SLIDER_UNITS[1], -0.25, "feature_%d" % SLIDER_UNITS[1], names[SLIDER_UNITS[1]]["slider_label"], names[SLIDER_UNITS[1]]["name"], "study_catalogue")]
     assert slider["approach_id"] == "s" and slider["round"] == 1 and {r["feature"] for r in slider["acting"]} == set(SLIDER_UNITS[:2])
     # T: every feature of the request's clauses, signed per clause, with the status of its name
     (text,) = kinds["text-request"]

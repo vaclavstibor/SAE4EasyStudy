@@ -74,7 +74,11 @@ def test_a_label_with_an_example_cue_is_drawn_without_a_separator_dot():
     cue after a comma. The slider row keeps the cue on a line of its own."""
     page = (ROOT / "server" / "plugins" / "steering" / "templates" / "steering_interface.html").read_text()
     assert "function labelText(label)" in page
-    assert "${escapeText(labelText(a.label))}${evidenceMarkHtml(null, a.evidence)}" in page  # bars of text and examples
+    assert "${labelLineHtml(a.label)}" in page  # bars of text and examples
+    # the example movie is set apart from the name, in italics and a lighter grey, on a slider and in a bar (author, 2026-12-14)
+    assert "const text = labelText(label);" in page and '<span class="label-cue">${escapeText(text.slice(at))}</span>' in page
+    for rule in ("\n.slider-cue {", "\n.label-cue {"):
+        assert "font-style: italic" in _body(rule) and "color: var(--faint)" in _body(rule), rule
     assert "escapeText(a.label)" not in page and 'aria-label="${escapeText(f.label)}"' not in page
     results = (ROOT / "server" / "plugins" / "steering" / "templates" / "sae_steering_results.html").read_text()
     assert "return esc(r.label) + mark + trace;" not in results

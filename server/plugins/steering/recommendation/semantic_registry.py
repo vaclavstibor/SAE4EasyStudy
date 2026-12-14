@@ -46,17 +46,20 @@ def name_status(entry) -> str:
     return NAME_STATUS_LIMITED if has_limited_evidence(entry) else NAME_STATUS_CATALOGUE
 
 
-def feature_trace(feature_names, unit) -> dict:
+def feature_trace(feature_names, unit, on_slider=False) -> dict:
     """What a log row says about one SAE feature (the decoder row ``unit``), from the catalogue's ``feature_names``:
     ``feature`` (the integer), ``label`` (the exact string the page shows; "Feature n (no name)" for an unnamed
     feature), ``name`` (the plain intervention-aware name, None when unnamed) and ``name_status``. Empty when the
-    catalogue has no feature names (the earlier catalogues group features into concepts)."""
+    catalogue has no feature names (the earlier catalogues group features into concepts). ``on_slider``: the row is
+    about a slider, whose text carries the example movie of every feature; a read-only bar shows it only beside a
+    shared name."""
     if not feature_names:
         return {}
     info = feature_names.get(int(unit))
+    shown = (info.get("slider_label") if on_slider else None) or info["label"] if info else None
     return {
         "feature": int(unit),
-        "label": info["label"] if info else f"Feature {int(unit)} (no name)",
+        "label": shown if info else f"Feature {int(unit)} (no name)",
         "name": (info.get("name") or info["label"]) if info else None,
         "name_status": name_status(info),
     }
@@ -190,12 +193,14 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
     if resolved in INTERVENTION_AWARE_CACHE:
         return INTERVENTION_AWARE_CACHE[resolved]
     path, raw, rows = _read_intervention_aware_file(resolved)
-    # Features that share a label are never merged. A feature shows its label with one of its most promoted movies
-    # ("Label · e.g. Movie"; the file's "example") whenever the file gives one: since 2026-12-14 it does for every
-    # feature (the supervisor's feedback: the example on every slider), and a feature that shares its label must have
-    # one, so that two controls never look the same on the page. The name written by the naming model stays in "name".
-    # "rule_text" is the text as it was shown before that date (the movie only where the label is shared): the word rule
-    # that picks the sliders of a screen (features.py) reads it, so the same sliders are offered as before.
+    # Features that share a label are never merged. A slider shows its label with one of the feature's most promoted
+    # movies ("Label · e.g. Movie"; the file's "example") whenever the file gives one: since 2026-12-14 it does for
+    # every feature (the supervisor's feedback: the example on every slider), and a feature that shares its label must
+    # have one, so that two controls never look the same on the page. The name written by the naming model stays in
+    # "name". "rule_text" is the text as it was shown before that date (the movie only where the label is shared). The
+    # word rule that picks the sliders of a screen (features.py) reads it, so the same sliders are offered as before,
+    # and the read-only bars of a text or example step show it (the author, 2026-12-14: the example on sliders only):
+    # ``feature_names`` keeps it as "label" and the slider's own text as "slider_label" (the log of a slider step).
     label_count = {}
     for r in rows:
         label_count[r["label"].lower()] = label_count.get(r["label"].lower(), 0) + 1
@@ -227,8 +232,8 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
         )
         cluster_map[cid] = [unit]
         neuron_to_cluster[unit] = cid
-        feature_names[unit] = {"label": shown, "name": r["label"], "description": r.get("description", ""),
-                               "in_catalogue": True, "evidence": EVIDENCE_SELECTED}
+        feature_names[unit] = {"label": rule_text, "slider_label": shown, "name": r["label"],
+                               "description": r.get("description", ""), "in_catalogue": True, "evidence": EVIDENCE_SELECTED}
     for unit, r in (raw.get("other_names") or {}).items():
         unit = int(unit)
         if unit in feature_names:

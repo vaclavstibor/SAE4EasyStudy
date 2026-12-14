@@ -93,7 +93,7 @@ def test_mark_rules_payload_and_count():
 
 @needs_node
 def test_the_bars_are_signed_and_escaped():
-    script = "const LIMITED_NAME_IDS = new Set([]);" + _function_source("escapeText") + _function_source("labelText") + _function_source("evidenceMarkHtml") + \
+    script = "const LIMITED_NAME_IDS = new Set([]);" + _function_source("escapeText") + _function_source("labelText") + _function_source("labelLineHtml") + _function_source("evidenceMarkHtml") + \
         _function_source("conceptBarsHtml") + """
         console.log(JSON.stringify([conceptBarsHtml([{label: '<b>Noir</b>', coef: -0.5}, {label: 'Space', coef: 1}], 'x'),
                                     conceptBarsHtml([], 'x')]));"""
@@ -105,18 +105,19 @@ def test_the_bars_are_signed_and_escaped():
 
 
 @needs_node
-def test_a_bar_with_a_limited_name_carries_the_mark_and_one_note_line():
-    """A bar the server marks (evidence "limited": a feature outside the study catalogue) is followed by the sign, and
-    one note line stands under the bars; an unnamed feature and a study-catalogue feature get no mark."""
-    script = "const LIMITED_NAME_IDS = new Set([]);" + _function_source("escapeText") + _function_source("labelText") + _function_source("evidenceMarkHtml") + \
+def test_a_bar_with_a_limited_name_carries_no_mark_and_no_note_line():
+    """A bar shows the name only (the author, 2026-12-14: the sign and "This name is less certain." read oddly to a
+    participant). A feature outside the study catalogue (evidence "limited") is drawn like any other; its status stays in
+    the log (name_status) and on the admin's results page."""
+    script = "const LIMITED_NAME_IDS = new Set([]);" + _function_source("escapeText") + _function_source("labelText") + _function_source("labelLineHtml") + _function_source("evidenceMarkHtml") + \
         _function_source("conceptBarsHtml") + """
         const bars = [{label: 'Noir', coef: 1, evidence: 'limited'}, {label: 'Heist', coef: -0.5},
                       {label: 'Feature 77 (no name)', coef: 0.2}, {label: 'Space', coef: 0.1, evidence: 'limited'}];
         console.log(JSON.stringify([conceptBarsHtml(bars, 'x'), conceptBarsHtml(bars.slice(1, 3), 'x')]));"""
     marked, plain = _node(script)
-    assert marked.count("name-mark") == 2 and marked.count("evidence-note") == 1 and marked.count("This name is less certain.") == 3
-    assert "Noir<span class=\"name-mark\"" in marked and "Heist</span>" in marked and "no name)</span>" in marked
-    assert "name-mark" not in plain and "evidence-note" not in plain
+    for html in (marked, plain):
+        assert "name-mark" not in html and "evidence-note" not in html and "less certain" not in html and "\u00b0" not in html
+    assert "Noir</span>" in marked and "Heist</span>" in marked and "no name)</span>" in marked and "Space</span>" in marked
 
 
 @needs_node

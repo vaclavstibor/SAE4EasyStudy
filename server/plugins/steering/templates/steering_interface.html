@@ -987,22 +987,22 @@
         }
 
         // Read-only signed bars of the concepts a step moved: the text bridge (T) and the marks (C) draw the same.
+        // A bar shows the name only. A name outside the study catalogue carried a sign and a note line until 2026-12-14
+        // (the author: it reads oddly to a participant); the log still records the status of every name (name_status).
         function conceptBarsHtml(shownAtoms, ariaLabel) {
             const atoms = Array.isArray(shownAtoms) ? shownAtoms : [];
             if (!atoms.length) return '';
             const maxCoef = Math.max(1e-9, ...atoms.map(a => Math.abs(Number(a.coef))));
-            const marked = atoms.some(a => evidenceMarkHtml(null, a.evidence));
             return `
                         <div class="text-bridge-bars" aria-label="${escapeText(ariaLabel)}">
                             ${atoms.map(a => {
                                 const pct = Math.round(50 * Math.abs(Number(a.coef)) / maxCoef);
                                 const neg = Number(a.coef) < 0;
-                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}"><i class="tri ${neg ? 'down' : 'up'}"></i><span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${escapeText(labelText(a.label))}${evidenceMarkHtml(null, a.evidence)}</span>
+                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}"><i class="tri ${neg ? 'down' : 'up'}"></i><span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${labelLineHtml(a.label)}</span>
                                     <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
                                         style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
                             }).join('')}
                             <div class="text-bridge-legend"><span><i class="tri up"></i>more of it</span><span><i class="tri down"></i>less of it</span></div>
-                            ${marked ? '<p class="evidence-note">\u00b0 This name is less certain.</p>' : ''}
                         </div>`;
         }
 
@@ -1102,14 +1102,13 @@
                 list_id: card.dataset.listId || null }, 'click', true));
         }
 
-        // The ONE decision on the page "does this name get the mark": the server lists the controls whose name has limited
-        // evidence (has_limited_evidence, recommendation/semantic_registry.py; none in the study catalogue). Every place that
-        // draws a name (a slider, a search result, a read-only bar) asks this function and puts what it returns after the name.
+        // The ONE decision on the page "does this slider's name get the mark": the server lists the controls whose name has
+        // limited evidence (has_limited_evidence, recommendation/semantic_registry.py; none in the study catalogue, so the
+        // study shows no mark). A slider and a search result ask this function and put what it returns after the name.
+        // The read-only bars show no mark (2026-12-14).
         const LIMITED_NAME_IDS = new Set({{ (limited_name_ids|default([])) | tojson }});
-        // A read-only bar names a feature of the study catalogue or not: the server says so in the bar (evidence "limited",
-        // from has_limited_evidence), so a bar asks with ``evidenceMarkHtml(null, bar.evidence)``; a slider asks by its id.
-        function evidenceMarkHtml(fid, evidence) {
-            return LIMITED_NAME_IDS.has(String(fid)) || evidence === 'limited'
+        function evidenceMarkHtml(fid) {
+            return LIMITED_NAME_IDS.has(String(fid))
                 ? '<span class="name-mark" title="This name is less certain.">\u00b0</span>' : '';
         }
         // The note under the control: shown while at least one marked name is on screen.
@@ -1147,6 +1146,15 @@
         // A label on one line (bars, spoken names): the stored cue separator reads as a comma, "Name, e.g. Movie".
         function labelText(label) {
             return String(label == null ? '' : label).replace(/ \u00b7 (?=e\.g\. |feature \d+$)/, ', ');
+        }
+
+        // The same line as markup (the read-only bars): the cue is set apart as on a slider (italics, lighter), so that
+        // the name and the example movie are told apart.
+        function labelLineHtml(label) {
+            const text = labelText(label);
+            const at = text.search(/, (?:e\.g\. |feature \d+$)/);
+            if (at < 0) return escapeText(text);
+            return escapeText(text.slice(0, at)) + `<span class="label-cue">${escapeText(text.slice(at))}</span>`;
         }
 
         function escapeText(value) {

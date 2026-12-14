@@ -94,8 +94,8 @@ def test_the_registry_is_one_sae_feature_per_control():
 
 def test_features_that_share_a_name_stay_separate_and_show_different_text():
     """Nothing is merged by name: 30 names are shared by 77 features. Every feature shows its name with one of its most
-    promoted movies (2026-12-14, the supervisor's feedback: on every slider; before that only beside a shared name), and
-    no two of the 456 controls show the same text. "rule_text" keeps the text of before for the rule that picks the
+    promoted movies on its slider (2026-12-14, the supervisor's feedback; before that only beside a shared name; the
+    read-only bars keep the earlier text), and no two of the 456 controls show the same text. "rule_text" keeps the text of before for the rule that picks the
     sliders of a screen, so the sliders offered did not change (test_intervention_aware_all_pool.py pins them)."""
     registry = _registry()
     by_name = Counter(c["name"].lower() for c in registry["clusters"])
@@ -106,7 +106,10 @@ def test_features_that_share_a_name_stay_separate_and_show_different_text():
     for c in registry["clusters"]:
         assert c["label"].startswith(c["name"] + " · e.g. ") and len(c["label"]) <= 84
         assert c["rule_text"] == (c["label"] if by_name[c["name"].lower()] > 1 else c["name"])
-        assert registry["feature_names"][c["neuron_ids"][0]]["label"] == c["label"]  # one text for a feature on every page
+        names = registry["feature_names"][c["neuron_ids"][0]]   # a bar keeps the earlier text, the log of a slider step its own
+        assert names["label"] == c["rule_text"] and names["slider_label"] == c["label"]
+        assert reg.feature_trace(registry["feature_names"], c["neuron_ids"][0])["label"] == c["rule_text"]
+        assert reg.feature_trace(registry["feature_names"], c["neuron_ids"][0], on_slider=True)["label"] == c["label"]
     shown = [c["label"].lower() for c in registry["clusters"]]
     assert len(set(shown)) == 456
 
