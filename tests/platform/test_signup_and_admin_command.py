@@ -168,7 +168,7 @@ def test_the_secret_key_is_never_one_written_in_the_repository(tmp_path, monkeyp
     monkeypatch.setenv("APP_SECRET_KEY", "an explicit key")
     assert resolve_secret_key(tmp_path) == "an explicit key"
     assert not (tmp_path / "secret_key").exists()
-    for unset in ("", "change-me"):  # the env examples' placeholder counts as unset
+    for unset in ("", "change-me", "PASTE_A_RANDOM_STRING_HERE"):  # a placeholder printed in the repository counts as unset
         monkeypatch.setenv("APP_SECRET_KEY", unset)
         first = resolve_secret_key(tmp_path)
         assert len(first) == 64 and resolve_secret_key(tmp_path) == first  # made once, kept across restarts

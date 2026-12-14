@@ -110,9 +110,17 @@ at least 4 GB (torch + Qwen3 0.6B on CPU).
 The variables below belong to the **app service** (the one built from GitHub), never to the Postgres service. If Railway
 warns "Postgres will lose Railway support. You are changing the variables of Postgres by hand", the block was pasted into
 the wrong service: discard that change (or, for this new empty database, delete the Postgres service and add a fresh one).
+A database service that has lost its own variables (its Variables tab no longer lists `DATABASE_URL`, `PGUSER`,
+`PGPASSWORD`; seen on 2026-12-14) cannot be referenced any more and its password is gone with them: do not type the
+variables back by hand, delete that service and add a new PostgreSQL database (`+ New`, Database), then leave its
+variables alone.
 
-Paste this into the app service: Variables, Raw Editor. Replace the last value with a random string, for example the
-output of `python3 -c "import secrets; print(secrets.token_hex(32))"` run on the Mac:
+Paste this into the app service: Variables, Raw Editor. The block has no `APP_SECRET_KEY` on purpose: without it the
+app makes a random key at the first start and keeps it on the volume (`/data/instance/secret_key`). To set your own,
+add `APP_SECRET_KEY` with the
+output of `python3 -c "import secrets; print(secrets.token_hex(32))"` run on the Mac (never a text copied from a
+document: the app treats `change-me` and `PASTE_A_RANDOM_STRING_HERE` as unset). The name before the dot in the first
+line is the database service's exact name; pick the reference from the list that opens after typing `${{`.
 
 ```
 DATABASE_URL=${{Postgres.DATABASE_URL}}
@@ -128,8 +136,34 @@ SAE_MODEL_RELEASE_TAG=v2.0
 STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B
 TEXT_BRIDGE_URL=https://github.com/vaclavstibor/SAE4EasyStudy/releases/download/v2.0/text_bridge_Qwen3-Embedding-0.6B.npz
 GUNICORN_WORKERS=1
-APP_SECRET_KEY=PASTE_A_RANDOM_STRING_HERE
+RAILWAY_HEALTHCHECK_TIMEOUT_SEC=900
 ```
+
+The same block for the JSON tab of the Raw Editor (Railway documents that the editor takes JSON, not its exact
+shape; if it refuses this object, use the ENV form above):
+
+```json
+{
+  "DATABASE_URL": "${{Postgres.DATABASE_URL}}",
+  "DATA_ROOT": "/data",
+  "HF_HOME": "/data/hf",
+  "HF_HUB_DISABLE_XET": "1",
+  "DATASET_BOOTSTRAP": "1",
+  "DATASET_GITHUB_REPO": "vaclavstibor/SAE4EasyStudy",
+  "DATASET_RELEASE_TAG": "v2.0",
+  "SAE_BOOTSTRAP_MODEL": "1",
+  "SAE_MODEL_GITHUB_REPO": "vaclavstibor/SAE4EasyStudy",
+  "SAE_MODEL_RELEASE_TAG": "v2.0",
+  "STEERING_TEXT_ENCODER": "Qwen/Qwen3-Embedding-0.6B",
+  "TEXT_BRIDGE_URL": "https://github.com/vaclavstibor/SAE4EasyStudy/releases/download/v2.0/text_bridge_Qwen3-Embedding-0.6B.npz",
+  "GUNICORN_WORKERS": "1",
+  "RAILWAY_HEALTHCHECK_TIMEOUT_SEC": "900"
+}
+```
+
+Railway does not document whether a paste into the Raw Editor replaces the variables already there: read the staged
+changes before pressing Deploy. Without the `DATABASE_URL` line the app runs on SQLite in `/data/instance/db.sqlite`
+(on the volume), which is how every test and the Mac instance run; PostgreSQL has not been run with this app yet.
 
 The same variables as a table (`STEERING_TEXT_ENCODER_REVISION` pins the encoder version: optional for the preview, set
 it for the study):
@@ -149,8 +183,9 @@ it for the study):
 | STEERING_TEXT_ENCODER | `Qwen/Qwen3-Embedding-0.6B` |
 | STEERING_TEXT_ENCODER_REVISION | the hash from step 2.2 |
 | TEXT_BRIDGE_URL | `https://github.com/vaclavstibor/SAE4EasyStudy/releases/download/v2.0/text_bridge_Qwen3-Embedding-0.6B.npz` |
-| APP_SECRET_KEY | a random string (`python3 -c "import secrets; print(secrets.token_hex(32))"`) |
+| APP_SECRET_KEY | optional: a random string (`python3 -c "import secrets; print(secrets.token_hex(32))"`); unset = the app makes one on the volume |
 | GUNICORN_WORKERS | `1` |
+| RAILWAY_HEALTHCHECK_TIMEOUT_SEC | `900` (the first start downloads about 220 MB before the port opens; Railway's default is 300) |
 
 Do not set `EASYSTUDY_ALLOW_SIGNUP`. Sign-up is open only while the database has no account, so **create the
 administrator account immediately after the first deploy** (`/auth/signup` or the sign-in page), before sharing any link.

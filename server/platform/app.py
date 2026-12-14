@@ -55,8 +55,9 @@ def release_connections_before_fork(app: flask.Flask) -> None:
             engine.dispose()
 
 
-#: what the env examples (deployment/app.env.example, docker/compose.env.example) put in APP_SECRET_KEY
-SECRET_KEY_PLACEHOLDERS = {"", "change-me"}
+#: what the env examples (deployment/app.env.example, docker/compose.env.example) put in APP_SECRET_KEY, and the
+#: placeholder that qa/RAILWAY_PREVIEW.md showed until 2026-12-14: a text printed in the repository is never a key
+SECRET_KEY_PLACEHOLDERS = {"", "change-me", "PASTE_A_RANDOM_STRING_HERE"}
 
 
 def resolve_secret_key(instance_path: Path = DEFAULT_INSTANCE_PATH) -> str:
