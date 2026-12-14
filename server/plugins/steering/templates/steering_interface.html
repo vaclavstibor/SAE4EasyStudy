@@ -1015,11 +1015,11 @@
         function markBarHtml(movieId, movieTitle) {
             const mark = exampleMarks[movieId] || 0;
             const locked = steeringIsLocked() || isStudyLocked;
-            // the visible text is "More" / "Less" (the rest is hidden by the layout): the name says it all, with the movie
+            // the visible text is the whole phrase, "More like this" / "Less like this"; the accessible name adds the movie
             const button = (dir, cls, text) => `<button type="button" class="mark-btn ${cls}${mark === dir ? ' active' : ''}"
                 aria-pressed="${mark === dir}" aria-label="${escapeText(text + (movieTitle ? ': ' + movieTitle : ''))}" ${locked ? 'disabled' : ''}
                 onclick="event.stopPropagation(); markFromButton(this, ${dir})"
-                onkeydown="event.stopPropagation()"><span class="mk-w">${text.replace(' like this', '<span class="mk-rest"> like this</span>')}</span></button>`;
+                onkeydown="event.stopPropagation()"><span class="mk-w">${text}</span></button>`;
             return `<div class="rec-mark-bar" role="group" aria-label="Steer with this movie">
                 ${button(1, 'mark-more', 'More like this')}${button(-1, 'mark-less', 'Less like this')}</div>`;
         }
@@ -1745,7 +1745,8 @@
         }
 
         // The card's title row (display only). The title is split into spans that the stylesheet shows differently: the name
-        // and the part after a colon (both shown in full and wrapped, never cut) and the year (shown under the title). The spans' text and the spaces between them add up to the title, byte for byte, so the card's text,
+        // and the part after a colon (wrapped; the card shows at most two lines of them, the tooltip has the whole title) and the year (kept in the
+        // card's text, not drawn). The spans' text and the spaces between them add up to the title, byte for byte, so the card's text,
         // which the click log records, does not change. Pure; unit-tested in tests/plugins/steering.
         function splitCardTitle(title) {
             const full = String(title || '');
@@ -1767,7 +1768,7 @@
                 return;
             }
 
-            // A card: the poster, a one-line title with its year, and (in C) the two marks. Its role follows the step
+            // A card: the poster, the title (at most two lines) and (in C) the two marks. Its role follows the step
             // (updateCardRoles); the plot is the popover (hover and keyboard focus) and, without a hover, a clamp under the title.
             container.innerHTML = recommendations.map((rec, idx) => {
                 const movieId = rec.movie_idx || rec.movie_id;

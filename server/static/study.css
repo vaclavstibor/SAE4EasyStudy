@@ -258,13 +258,15 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 img.movie-poster.is-broken { visibility: hidden; }
 .movie-hover-info { position: static; padding: 0; background: none; opacity: 1; transform: none; color: var(--ink);
     flex: 1 0 auto; display: flex; flex-direction: column; }
-/* the title of a movie card, the same on every page (the recommendation card repeats these values in section 11b): whole,
-   wrapped between words (no hyphenation, nothing cut; only a single word wider than the card is broken). The card shows
-   no year (author, 2026-12-14): the year is part of the description, i.e. the plot over the poster here (below) and the
-   title line of the plot popover on the steering page */
+/* the title of a movie card, the same on every page (the recommendation card repeats these values in section 11b): wrapped
+   between words (no hyphenation; only a single word wider than the card is broken) and at most two lines high. A longer
+   title ends in an ellipsis and is whole in the tooltip (author, 2026-12-14: "limit the titles to two lines, some movies
+   take many"). The card shows no year (author, 2026-12-14): the year is part of the description, i.e. the plot over the
+   poster here (below) and the title line of the plot popover on the steering page */
 .movie-title {
-    display: block; min-width: 0; margin-top: 7px; font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink);
-    white-space: normal; overflow: visible; overflow-wrap: break-word; hyphens: manual;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; margin-top: 7px;
+    font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink);
+    white-space: normal; overflow: hidden; overflow-wrap: break-word; hyphens: manual;
 }
 /* the tick of a selected movie (the element keeps its word "Selected", which the event log reads; only the tick shows) */
 .selected-badge {
@@ -382,10 +384,10 @@ body.steer-page { background: var(--bg); color: var(--ink); }
 #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel:hover, #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel:focus-within { opacity: 0.9; }
 body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 
-/* 11b the list and its card: two complete rows. One card for all three interfaces: the poster at 2:3, the text (the whole
-   title, wrapped, with its year below) and the controls (only the example-based interface has any). The cards of a row share
-   these three tracks (subgrid), so the text area of a row is as high as its longest title, every card of the row has the same
-   size, and the More / Less buttons stand on one line. A longer title makes the row higher; nothing is cut. */
+/* 11b the list and its card: two complete rows. One card for all three interfaces: the poster at 2:3, the text (the title,
+   wrapped, at most two lines) and the controls (only the example-based interface has any). The cards of a row share these
+   three tracks (subgrid), so the text area of a row is as high as its longest title (one or two lines), every card of the
+   row has the same size, and the buttons of a row stand on the same lines. */
 .recs-panel { padding: 12px; }
 .recommendations-scroll {
     --gap-x: 8px;
@@ -418,11 +420,12 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 }
 .rec-poster > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; }
 .rec-poster:empty, .rec-poster.sk-nopic { background-image: repeating-linear-gradient(135deg, rgba(93, 102, 115, 0.12) 0 2px, transparent 2px 9px); }
-/* the title: the values of the elicitation card (section 8) */
+/* the title: the values of the elicitation card (section 8). At most two lines; a longer title ends in an ellipsis and is
+   whole in the tooltip and in the title line of the plot popover */
 .rec-title {
-    position: relative; display: block; min-width: 0; margin-top: 6px;
+    position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; margin-top: 6px;
     font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink);
-    white-space: normal; overflow: visible; overflow-wrap: break-word; hyphens: manual;
+    white-space: normal; overflow: hidden; overflow-wrap: break-word; hyphens: manual;
 }
 .rec-title .sk-t, .rec-title .sk-tl { display: inline; }
 /* the year: the card's text keeps "(1994)" (the click log and a screen reader read it) but the card draws no year
@@ -438,21 +441,23 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 /* the select step is over: no selection marks on the list while the participant steers */
 #steer-app[data-step="steer"] .rec-card .selected-badge { display: none; }
 #steer-app[data-step="steer"] .rec-card.selected .rec-poster { box-shadow: 0 0 0 1px var(--line); }
-/* C: the two marks are on the cards in the steer step only (the card's own click selects nothing then) */
-.rec-mark-bar { display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; margin-top: 7px; }
+/* C: the two marks are on the cards in the steer step only (the card's own click selects nothing then). They stand one
+   under the other, each as wide as the card, so each shows its whole phrase, "More like this" and "Less like this"
+   (author, 2026-12-14: the button keeps describing its effect, small, and nothing of it is cut). The phrase takes one
+   line at the study's window sizes; in a narrower card it wraps and the button grows, it is never cut */
+.rec-mark-bar { display: none; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 7px; }
 #steer-app[data-step="select"] .rec-mark-bar { display: grid; visibility: hidden; }   /* the room is kept: the list does not grow when the steer step opens */
 #steer-app[data-step="steer"] .rec-mark-bar { display: grid; }
 .mark-btn {
-    display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 0; height: 26px; min-width: 0; padding: 0; width: auto;
+    display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 24px; height: auto; min-width: 0; padding: 1px 0; width: auto;
     border: 1px solid var(--line-strong); border-radius: var(--r-s); background: var(--surface); color: var(--muted);
-    font: 650 12px/1 var(--font); cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+    font: 650 11px/1.15 var(--font); white-space: normal; text-align: center; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 .mark-btn::before {
     content: ""; flex: none; width: 10px; height: 10px;
     background: linear-gradient(currentColor, currentColor) center / 10px 1.7px no-repeat, linear-gradient(currentColor, currentColor) center / 1.7px 10px no-repeat;
 }
 .mark-btn.mark-less::before { background: linear-gradient(currentColor, currentColor) center / 10px 1.7px no-repeat; }
-.mark-btn .mk-rest { display: none; }
 .mark-btn.mark-more:hover:not(:disabled) { background: var(--more-tint); border-color: var(--more); color: var(--more); }
 .mark-btn.mark-less:hover:not(:disabled) { background: var(--less-tint); border-color: var(--less); color: var(--less); }
 .mark-btn.mark-more.active { background: var(--more); border-color: var(--more); color: #fff; }
