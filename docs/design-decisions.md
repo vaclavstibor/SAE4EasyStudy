@@ -270,7 +270,7 @@ Each section follows the same shape: **Decision, Context, Alternatives considere
 
 - `PluginMetadata` carries only three fields (`name`, `version`, `description`).
 - `server/platform/app.py` registers a single `inject_study_author_info` context processor, so every Jinja template (platform or plugin) sees `study_author_contact` and `study_author_name` without per-route plumbing.
-- Defaults are baked in (`Václav Stibor` / `vaclav.stibor@student.cuni.cz`) and can be overridden via env: `STUDY_AUTHOR_NAME`, `STUDY_AUTHOR_CONTACT`. Both `deployment/app.env.example` and `docker/compose.env.example` advertise the new variables.
+- Defaults are baked in (`Václav Stibor` / `vaclav.stibor647@student.cuni.cz`) and can be overridden via env: `STUDY_AUTHOR_NAME`, `STUDY_AUTHOR_CONTACT`. Both `deployment/app.env.example` and `docker/compose.env.example` advertise the new variables.
 - Four participant- and researcher-facing surfaces read from the same source: `study_intro.html` (meta-pill), `participant_flow/finish.html` (`.contact-chip`), `participant_flow/footer.html` and `layoutshuffling/footer.html` (mailto chip), and `administration.html` (hero subcopy). The platform footer is canonical for everything routed through the `utils` (participant-flow) blueprint, while `layoutshuffling` keeps its own footer because its routes resolve templates against its own blueprint folder first.
 - `formative-examples.md` does not show `PLUGIN_AUTHOR*` in the copy-paste plugin skeleton — that channel is platform-level, not plugin-level.
 

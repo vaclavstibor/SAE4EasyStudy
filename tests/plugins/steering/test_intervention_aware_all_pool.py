@@ -139,19 +139,29 @@ GOLDEN = {
 }
 
 
+def _with_the_earlier_text(rows):
+    """Every slider shows an example movie since 2026-12-14 (the supervisor's feedback). With the text of before put back
+    (the movie only beside a shared name: the registry's "rule_text") the rows are those the digests were taken from: the
+    same sliders in the same order with the same values, and nothing but the shown text differs."""
+    text = {c["cluster_id"]: c["rule_text"] for c in reg.load_semantic_clusters(MODEL, CATALOGUE_INTERVENTION_AWARE)["clusters"]}
+    assert rows and all(" · e.g. " in r["label"] and r["label"].startswith(text[str(r["id"])]) for r in rows)
+    return [dict(r, label=text[str(r["id"])]) for r in rows]
+
+
 def test_the_first_screen_and_the_search_of_the_study_catalogue_are_unchanged(monkeypatch, tmp_path):
     pages = _page_and_search("real", monkeypatch, tmp_path / "study", dict(SETTINGS, slider_pool="intervention_aware"))
     for phase, (features, catalog, found) in pages.items():
-        assert env.digest(features) == GOLDEN["features"] and env.digest(catalog) == GOLDEN["catalog"], phase
+        assert env.digest(_with_the_earlier_text(features)) == GOLDEN["features"], phase
+        assert env.digest(_with_the_earlier_text(catalog)) == GOLDEN["catalog"], phase
         assert not any("evidence" in row for row in features + catalog)  # no mark data anywhere in the study's rows
         for q, rows in found.items():
-            assert env.digest(rows) == GOLDEN["search_" + q], (phase, q)
+            assert env.digest(_with_the_earlier_text(rows)) == GOLDEN["search_" + q], (phase, q)
     env.install(monkeypatch, codes=env.real_codes(), item_ids=env.REAL_ITEMS)
     conf = {"slider_pool": "intervention_aware", "num_sliders": 16}
     for name, picks in (("first1", env.REAL_ITEMS[10:15]), ("first2", env.REAL_ITEMS[200:207])):
         got = F.personalized_features(selected_movies=picks, model_id=MODEL, num_sliders=16,
                                       pool=slider_pool_of(conf, S_MODEL), catalogue=concept_catalogue_of(conf))
-        assert env.digest(got) == GOLDEN[name]
+        assert env.digest(_with_the_earlier_text(got)) == GOLDEN[name]
 
 
 # -- the first screen, the search and the page -------------------------------------------------------------------------

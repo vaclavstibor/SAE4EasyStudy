@@ -17,37 +17,43 @@
   "labels": 30,
   "features": 77
  },
+ "example": "every feature: the first of its five most promoted movies that no other feature of the same label uses",
  "other_names_note": "L2 names of the named features outside the catalogue; never offered as sliders; used only to name a dictionary direction in a read-only explanation, flagged in_catalogue = false",
  "features": [
   {
    "cluster_id": "feature_0",
    "unit": 0,
    "label": "Distinctive, Reflective Dramas",
-   "description": "Movies moving this up favors distinctive dramas and romances, alongside a few striking war, sci-fi, and action stories."
+   "description": "Movies moving this up favors distinctive dramas and romances, alongside a few striking war, sci-fi, and action stories.",
+   "example": "Rurouni Kenshin: Kyoto Inferno (2014)"
   },
   {
    "cluster_id": "feature_2",
    "unit": 2,
    "label": "Classic Screwball Romances",
-   "description": "Movies bring more classic Hollywood romantic comedies, especially witty romances from the 1930s through the 1950s."
+   "description": "Movies bring more classic Hollywood romantic comedies, especially witty romances from the 1930s through the 1950s.",
+   "example": "The Philadelphia Story (1940)"
   },
   {
    "cluster_id": "feature_4",
    "unit": 4,
    "label": "Horror and Suspense",
-   "description": "Movies with eerie threats, supernatural mysteries, and disturbing suspense rise in your recommendations."
+   "description": "Movies with eerie threats, supernatural mysteries, and disturbing suspense rise in your recommendations.",
+   "example": "Jaws (1975)"
   },
   {
    "cluster_id": "feature_9",
    "unit": 9,
    "label": "Cerebral Sci-Fi Action",
-   "description": "Movies moving this up favors acclaimed science-fiction and intense action, especially dystopian worlds and ambitious space stories."
+   "description": "Movies moving this up favors acclaimed science-fiction and intense action, especially dystopian worlds and ambitious space stories.",
+   "example": "Blade Runner 2049 (2017)"
   },
   {
    "cluster_id": "feature_11",
    "unit": 11,
    "label": "Quirky Genre-Bending Stories",
-   "description": "Movies lean toward quirky, unconventional stories blending suspense, horror, science fiction, or comedy with distinctive characters."
+   "description": "Movies lean toward quirky, unconventional stories blending suspense, horror, science fiction, or comedy with distinctive characters.",
+   "example": "The Vast of Night (2019)"
   },
   {
    "cluster_id": "feature_14",
@@ -60,19 +66,22 @@
    "cluster_id": "feature_16",
    "unit": 16,
    "label": "Romantic Life Journeys",
-   "description": "Movies with romance, personal growth, and life-changing journeys rise, often with time-bending or other imaginative elements."
+   "description": "Movies with romance, personal growth, and life-changing journeys rise, often with time-bending or other imaginative elements.",
+   "example": "Taken (2002)"
   },
   {
    "cluster_id": "feature_17",
    "unit": 17,
    "label": "LGBTQ+ Love Stories",
-   "description": "Movies with LGBTQ+ love stories and relationships rise, especially intimate romances and coming-of-age dramas."
+   "description": "Movies with LGBTQ+ love stories and relationships rise, especially intimate romances and coming-of-age dramas.",
+   "example": "Call Me by Your Name (2017)"
   },
   {
    "cluster_id": "feature_18",
    "unit": 18,
    "label": "Surreal Psychological Films",
-   "description": "Movies with surreal, psychologically disorienting stories rise, often blending dark drama with fantasy, mystery, or horror."
+   "description": "Movies with surreal, psychologically disorienting stories rise, often blending dark drama with fantasy, mystery, or horror.",
+   "example": "Eraserhead (1977)"
   },
   {
    "cluster_id": "feature_27",
@@ -85,19 +94,22 @@
    "cluster_id": "feature_29",
    "unit": 29,
    "label": "Drama and Comedy Mix",
-   "description": "Movies moving up this control brings a mix of dramas and comedies, often with romance, crime, or thriller elements."
+   "description": "Movies moving up this control brings a mix of dramas and comedies, often with romance, crime, or thriller elements.",
+   "example": "Z (1969)"
   },
   {
    "cluster_id": "feature_32",
    "unit": 32,
    "label": "Offbeat, Wandering Dramas",
-   "description": "Movies with a dry, offbeat tone and wandering, reflective stories rise in your lists."
+   "description": "Movies with a dry, offbeat tone and wandering, reflective stories rise in your lists.",
+   "example": "Down by Law (1986)"
   },
   {
    "cluster_id": "feature_36",
    "unit": 36,
    "label": "Surreal, Unsettling Dramas",
-   "description": "Movies that are surreal, psychologically intense, or unsettling rise, often blending drama with speculative or disturbing elements."
+   "description": "Movies that are surreal, psychologically intense, or unsettling rise, often blending drama with speculative or disturbing elements.",
+   "example": "Melancholia (2011)"
   },
   {
    "cluster_id": "feature_37",
@@ -117,7 +129,8 @@
    "cluster_id": "feature_43",
    "unit": 43,
    "label": "Classic Noir Mysteries",
-   "description": "Movies become more likely to appear, especially classic noir mysteries involving crime, investigation, and deception."
+   "description": "Movies become more likely to appear, especially classic noir mysteries involving crime, investigation, and deception.",
+   "example": "The Big Sleep (1946)"
   },
   {
    "cluster_id": "feature_47",
@@ -130,31 +143,36 @@
    "cluster_id": "feature_48",
    "unit": 48,
    "label": "Classic Crime and Thrillers",
-   "description": "Movies moving this control up favors include acclaimed crime stories and tense dramas, many from earlier decades."
+   "description": "Movies moving this control up favors include acclaimed crime stories and tense dramas, many from earlier decades.",
+   "example": "Cat Soup (2001)"
   },
   {
    "cluster_id": "feature_49",
    "unit": 49,
    "label": "Spy and Fugitive Thrillers",
-   "description": "Movies moving this control up favors tense spy missions, pursuit, and fugitives, especially the Bourne films."
+   "description": "Movies moving this control up favors tense spy missions, pursuit, and fugitives, especially the Bourne films.",
+   "example": "The Bourne Supremacy (2004)"
   },
   {
    "cluster_id": "feature_50",
    "unit": 50,
    "label": "Reflective Art-House Dramas",
-   "description": "Movies become more likely to include reflective art-house dramas, often exploring memory, identity, or life's meaning."
+   "description": "Movies become more likely to include reflective art-house dramas, often exploring memory, identity, or life's meaning.",
+   "example": "Through the Olive Trees (1994)"
   },
   {
    "cluster_id": "feature_51",
    "unit": 51,
    "label": "Fantasy and Suspense",
-   "description": "Movies with eerie or imaginative worlds and suspenseful stakes rise, often alongside human drama."
+   "description": "Movies with eerie or imaginative worlds and suspenseful stakes rise, often alongside human drama.",
+   "example": "Pan's Labyrinth (2006)"
   },
   {
    "cluster_id": "feature_52",
    "unit": 52,
    "label": "Funny Action Adventures",
-   "description": "Movies that are funny action adventures, often mixing superheroes or science fiction with irreverent comedy, rise in your list."
+   "description": "Movies that are funny action adventures, often mixing superheroes or science fiction with irreverent comedy, rise in your list.",
+   "example": "Deadpool (2016)"
   },
   {
    "cluster_id": "feature_57",
@@ -167,7 +185,8 @@
    "cluster_id": "feature_59",
    "unit": 59,
    "label": "Quirky Dramatic Comedies",
-   "description": "Movies moving up bring more offbeat dramas and comedies, often blending imagination, history, or personal struggle."
+   "description": "Movies moving up bring more offbeat dramas and comedies, often blending imagination, history, or personal struggle.",
+   "example": "Persepolis (2007)"
   },
   {
    "cluster_id": "feature_60",
@@ -180,7 +199,8 @@
    "cluster_id": "feature_62",
    "unit": 62,
    "label": "Life-Changing Love Stories",
-   "description": "Movies moving up brings more heartfelt romances and dramas about life-changing experiences, sometimes with a speculative twist."
+   "description": "Movies moving up brings more heartfelt romances and dramas about life-changing experiences, sometimes with a speculative twist.",
+   "example": "Limitless (2011)"
   },
   {
    "cluster_id": "feature_65",
@@ -193,37 +213,43 @@
    "cluster_id": "feature_66",
    "unit": 66,
    "label": "Marvel Superhero Adventures",
-   "description": "Movies moving this control up favors include Marvel superhero adventures, especially Captain America, Avengers, Iron Man, and Thor films."
+   "description": "Movies moving this control up favors include Marvel superhero adventures, especially Captain America, Avengers, Iron Man, and Thor films.",
+   "example": "Captain America: The First Avenger (2011)"
   },
   {
    "cluster_id": "feature_67",
    "unit": 67,
    "label": "High-Stakes Drama",
-   "description": "Movies with this setting or story bring high-stakes financial, political, criminal, and personal crises to your list."
+   "description": "Movies with this setting or story bring high-stakes financial, political, criminal, and personal crises to your list.",
+   "example": "The Founder (2016)"
   },
   {
    "cluster_id": "feature_68",
    "unit": 68,
    "label": "Playful Comedy And Animation",
-   "description": "Movies that move up bring playful comedies and animated adventures, often with fantasy, musical, or family-friendly touches."
+   "description": "Movies that move up bring playful comedies and animated adventures, often with fantasy, musical, or family-friendly touches.",
+   "example": "Bo Burnham: Inside (2021)"
   },
   {
    "cluster_id": "feature_71",
    "unit": 71,
    "label": "Dark, Unsettling Dramas",
-   "description": "Movies moving this up favors often explore disturbing crimes, troubled relationships, social conflict, or unsettling realities."
+   "description": "Movies moving this up favors often explore disturbing crimes, troubled relationships, social conflict, or unsettling realities.",
+   "example": "The Crying Game (1992)"
   },
   {
    "cluster_id": "feature_72",
    "unit": 72,
    "label": "Big Screen Adventures",
-   "description": "Movies moving this up favors recent, high-profile adventures, from superhero and sci-fi spectacles to action thrillers."
+   "description": "Movies moving this up favors recent, high-profile adventures, from superhero and sci-fi spectacles to action thrillers.",
+   "example": "Everything Everywhere All at Once (2022)"
   },
   {
    "cluster_id": "feature_73",
    "unit": 73,
    "label": "Plot-Driven Thrillers",
-   "description": "Movies that move this up lean toward gripping crime, action, and speculative thrillers with strong central conflicts."
+   "description": "Movies that move this up lean toward gripping crime, action, and speculative thrillers with strong central conflicts.",
+   "example": "Den of Thieves (2018)"
   },
   {
    "cluster_id": "feature_76",
@@ -243,67 +269,78 @@
    "cluster_id": "feature_82",
    "unit": 82,
    "label": "Soldier War Stories",
-   "description": "Movies with soldiers facing combat, military missions, and the human costs of war rise in your list."
+   "description": "Movies with soldiers facing combat, military missions, and the human costs of war rise in your list.",
+   "example": "Saving Private Ryan (1998)"
   },
   {
    "cluster_id": "feature_84",
    "unit": 84,
    "label": "Offbeat Social Dramas",
-   "description": "Movies with moving this control up lean toward offbeat stories about outsiders, identity, and challenges to social conventions."
+   "description": "Movies with moving this control up lean toward offbeat stories about outsiders, identity, and challenges to social conventions.",
+   "example": "Heathers (1989)"
   },
   {
    "cluster_id": "feature_85",
    "unit": 85,
    "label": "Soviet Comedy Classics",
-   "description": "Movies become more likely to appear when they are Soviet comedies and animated classics, especially from the 1960s–1980s."
+   "description": "Movies become more likely to appear when they are Soviet comedies and animated classics, especially from the 1960s–1980s.",
+   "example": "Ivan Vasilievich: Back to the Future (1973)"
   },
   {
    "cluster_id": "feature_87",
    "unit": 87,
    "label": "Offbeat Contemporary Dramas",
-   "description": "Movies up brings acclaimed contemporary dramas and comedies, often with offbeat Western, crime, or historical stories."
+   "description": "Movies up brings acclaimed contemporary dramas and comedies, often with offbeat Western, crime, or historical stories.",
+   "example": "The Ballad of Buster Scruggs (2018)"
   },
   {
    "cluster_id": "feature_90",
    "unit": 90,
    "label": "Offbeat Comedies and Adventures",
-   "description": "Movies moving up favor quirky comedies and adventures, alongside a varied mix of dramas and genre stories."
+   "description": "Movies moving up favor quirky comedies and adventures, alongside a varied mix of dramas and genre stories.",
+   "example": "Exit Through the Gift Shop (2010)"
   },
   {
    "cluster_id": "feature_99",
    "unit": 99,
    "label": "Feel-Good Mainstream Stories",
-   "description": "Movies moving this up favors accessible comedies and dramas about relationships, family, and overcoming adversity."
+   "description": "Movies moving this up favors accessible comedies and dramas about relationships, family, and overcoming adversity.",
+   "example": "The Intern (2015)"
   },
   {
    "cluster_id": "feature_102",
    "unit": 102,
    "label": "Emotional Drama Classics",
-   "description": "Movies that move up include acclaimed emotional dramas, often mixing family relationships or romance with suspense and horror."
+   "description": "Movies that move up include acclaimed emotional dramas, often mixing family relationships or romance with suspense and horror.",
+   "example": "Misery (1990)"
   },
   {
    "cluster_id": "feature_104",
    "unit": 104,
    "label": "Genre-Blending Dramas and Comedies",
-   "description": "Movies moving this control up favors often blend drama or comedy with romance, thrills, or adventure."
+   "description": "Movies moving this control up favors often blend drama or comedy with romance, thrills, or adventure.",
+   "example": "The Strangers (2008)"
   },
   {
    "cluster_id": "feature_111",
    "unit": 111,
    "label": "High-Stakes Recent Dramas",
-   "description": "Movies up brings recent dramas about high-stakes conflicts, investigations, public events, and personal struggles."
+   "description": "Movies up brings recent dramas about high-stakes conflicts, investigations, public events, and personal struggles.",
+   "example": "Dark Waters (2019)"
   },
   {
    "cluster_id": "feature_112",
    "unit": 112,
    "label": "Dark Crime Thrillers",
-   "description": "Movies with moving this control up include gritty crime stories and dark, suspenseful thrillers."
+   "description": "Movies with moving this control up include gritty crime stories and dark, suspenseful thrillers.",
+   "example": "Bad Times at the El Royale (2018)"
   },
   {
    "cluster_id": "feature_114",
    "unit": 114,
    "label": "Broad 90s Comedies",
-   "description": "Movies moving this control up favors are mostly broad, playful 1990s comedies, with some family adventures and blockbusters."
+   "description": "Movies moving this control up favors are mostly broad, playful 1990s comedies, with some family adventures and blockbusters.",
+   "example": "The Mask (1994)"
   },
   {
    "cluster_id": "feature_120",
@@ -316,55 +353,64 @@
    "cluster_id": "feature_123",
    "unit": 123,
    "label": "Offbeat Relationship Comedies",
-   "description": "Movies moving this up favors quirky comedies and dramas about romance, relationships, and people finding their way."
+   "description": "Movies moving this up favors quirky comedies and dramas about romance, relationships, and people finding their way.",
+   "example": "The Goat (1981)"
   },
   {
    "cluster_id": "feature_125",
    "unit": 125,
    "label": "Fantasy Adventure Franchises",
-   "description": "Movies that move up bring more sweeping fantasy adventures and familiar fantasy-franchise stories into your list."
+   "description": "Movies that move up bring more sweeping fantasy adventures and familiar fantasy-franchise stories into your list.",
+   "example": "The Hobbit: The Desolation of Smaug (2013)"
   },
   {
    "cluster_id": "feature_127",
    "unit": 127,
    "label": "Crime and Thriller Stories",
-   "description": "Movies with crime and thriller plots rise, including tense investigations, criminal schemes, and action-driven stories."
+   "description": "Movies with crime and thriller plots rise, including tense investigations, criminal schemes, and action-driven stories.",
+   "example": "The Mule (2018)"
   },
   {
    "cluster_id": "feature_128",
    "unit": 128,
    "label": "Offbeat, Unconventional Films",
-   "description": "Movies with unusual stories and unconventional styles rise, including dramas, documentaries, romances, and genre films."
+   "description": "Movies with unusual stories and unconventional styles rise, including dramas, documentaries, romances, and genre films.",
+   "example": "Aniara (2018)"
   },
   {
    "cluster_id": "feature_130",
    "unit": 130,
    "label": "Slasher Horror",
-   "description": "Movies with slasher killers and suspenseful horror plots rise, especially films from the Scream and Halloween series."
+   "description": "Movies with slasher killers and suspenseful horror plots rise, especially films from the Scream and Halloween series.",
+   "example": "Scream (1996)"
   },
   {
    "cluster_id": "feature_131",
    "unit": 131,
    "label": "Romantic Comedy Romance Stories",
-   "description": "Movies moving this control up favors light romantic comedies and romance dramas about finding love, dating, and marriage."
+   "description": "Movies moving this control up favors light romantic comedies and romance dramas about finding love, dating, and marriage.",
+   "example": "Letters to Juliet (2010)"
   },
   {
    "cluster_id": "feature_136",
    "unit": 136,
    "label": "Unconventional Contemporary Stories",
-   "description": "Movies that move up include contemporary, often unconventional stories blending social drama with comedy, crime, or speculative elements."
+   "description": "Movies that move up include contemporary, often unconventional stories blending social drama with comedy, crime, or speculative elements.",
+   "example": "Aquarius (2016)"
   },
   {
    "cluster_id": "feature_137",
    "unit": 137,
    "label": "Saw-Style Horror Thrillers",
-   "description": "Movies raises the Saw films and other horror thrillers centered on deadly games, traps, and recurring death."
+   "description": "Movies raises the Saw films and other horror thrillers centered on deadly games, traps, and recurring death.",
+   "example": "Saw (2004)"
   },
   {
    "cluster_id": "feature_138",
    "unit": 138,
    "label": "Thoughtful Dramatic Comedies",
-   "description": "Movies with thoughtful drama and comedy, often about relationships, personal change, or people navigating social worlds, rise in your lists."
+   "description": "Movies with thoughtful drama and comedy, often about relationships, personal change, or people navigating social worlds, rise in your lists.",
+   "example": "Broadcast News (1987)"
   },
   {
    "cluster_id": "feature_139",
@@ -377,37 +423,43 @@
    "cluster_id": "feature_144",
    "unit": 144,
    "label": "Romantic and Family Comedies",
-   "description": "Movies moving this up favors light romantic comedies and family-friendly comedies, alongside a few franchise films and documentaries."
+   "description": "Movies moving this up favors light romantic comedies and family-friendly comedies, alongside a few franchise films and documentaries.",
+   "example": "Jurassic World: Fallen Kingdom (2018)"
   },
   {
    "cluster_id": "feature_145",
    "unit": 145,
    "label": "Witty Relationship Comedies",
-   "description": "Movies moving this up favors witty comedies about romance, marriage, and tangled relationships, especially from earlier decades."
+   "description": "Movies moving this up favors witty comedies about romance, marriage, and tangled relationships, especially from earlier decades.",
+   "example": "Hannah and Her Sisters (1986)"
   },
   {
    "cluster_id": "feature_149",
    "unit": 149,
    "label": "Thoughtful Dramatic Stories",
-   "description": "Movies moving up feature reflective dramas, true-life struggles, and character-focused stories alongside some mysteries and comedies."
+   "description": "Movies moving up feature reflective dramas, true-life struggles, and character-focused stories alongside some mysteries and comedies.",
+   "example": "Nostalghia (1983)"
   },
   {
    "cluster_id": "feature_150",
    "unit": 150,
    "label": "Distinctive Recent Dramas",
-   "description": "Movies moving this up favors distinctive recent dramas, including tense stories, unusual families, and intimate relationships."
+   "description": "Movies moving this up favors distinctive recent dramas, including tense stories, unusual families, and intimate relationships.",
+   "example": "Force Majeure (2014)"
   },
   {
    "cluster_id": "feature_152",
    "unit": 152,
    "label": "Tense Survival Stories",
-   "description": "Movies with dangerous escapes, survival ordeals, and high-stakes crises rise, often through thrillers and true-story dramas."
+   "description": "Movies with dangerous escapes, survival ordeals, and high-stakes crises rise, often through thrillers and true-story dramas.",
+   "example": "Eden Lake (2008)"
   },
   {
    "cluster_id": "feature_161",
    "unit": 161,
    "label": "90s Action Thrillers",
-   "description": "Movies that raise this include tense 1990s action and thriller stories about crime, national security, and high-stakes crises."
+   "description": "Movies that raise this include tense 1990s action and thriller stories about crime, national security, and high-stakes crises.",
+   "example": "The Fugitive (1993)"
   },
   {
    "cluster_id": "feature_165",
@@ -420,31 +472,36 @@
    "cluster_id": "feature_169",
    "unit": 169,
    "label": "Relationship Dramas",
-   "description": "Movies moving up bring more intimate relationship stories, romantic dramas, and comedies about personal struggles."
+   "description": "Movies moving up bring more intimate relationship stories, romantic dramas, and comedies about personal struggles.",
+   "example": "Gone Girl (2014)"
   },
   {
    "cluster_id": "feature_172",
    "unit": 172,
    "label": "Twisty Mystery Thrillers",
-   "description": "Movies with unsettling mysteries, psychological twists, or supernatural and sci-fi suspense rise in your list."
+   "description": "Movies with unsettling mysteries, psychological twists, or supernatural and sci-fi suspense rise in your list.",
+   "example": "Split (2017)"
   },
   {
    "cluster_id": "feature_173",
    "unit": 173,
    "label": "Blockbuster Sci-Fi Adventures",
-   "description": "Movies move toward high-profile science-fiction adventures and action blockbusters, including stories of space travel and survival."
+   "description": "Movies move toward high-profile science-fiction adventures and action blockbusters, including stories of space travel and survival.",
+   "example": "The Martian (2015)"
   },
   {
    "cluster_id": "feature_174",
    "unit": 174,
    "label": "Classic Comedy-Drama",
-   "description": "Movies that move this up favor classic comedies and dramas, especially acclaimed films from the 1920s through 1950s."
+   "description": "Movies that move this up favor classic comedies and dramas, especially acclaimed films from the 1920s through 1950s.",
+   "example": "Modern Times (1936)"
   },
   {
    "cluster_id": "feature_176",
    "unit": 176,
    "label": "Offbeat Character Comedies",
-   "description": "Movies with quirky characters and unconventional stories rise, especially darkly comic, cerebral comedy-dramas."
+   "description": "Movies with quirky characters and unconventional stories rise, especially darkly comic, cerebral comedy-dramas.",
+   "example": "Being John Malkovich (1999)"
   },
   {
    "cluster_id": "feature_178",
@@ -464,19 +521,22 @@
    "cluster_id": "feature_180",
    "unit": 180,
    "label": "Heartfelt Romantic Comedies",
-   "description": "Movies that move up include heartfelt romantic comedies and warm relationship stories, especially from the 1980s and 1990s."
+   "description": "Movies that move up include heartfelt romantic comedies and warm relationship stories, especially from the 1980s and 1990s.",
+   "example": "Big (1988)"
   },
   {
    "cluster_id": "feature_181",
    "unit": 181,
    "label": "Action Fantasy Adventures",
-   "description": "Movies with action or fantasy-adventure stories rise, often alongside crime, comedy, and drama films."
+   "description": "Movies with action or fantasy-adventure stories rise, often alongside crime, comedy, and drama films.",
+   "example": "The Wraith (1986)"
   },
   {
    "cluster_id": "feature_182",
    "unit": 182,
    "label": "Relationship Dramas and Sci-Fi",
-   "description": "Movies moving this up favors include relationship-centered dramas and science-fiction adventures, with comedy and crime also represented."
+   "description": "Movies moving this up favors include relationship-centered dramas and science-fiction adventures, with comedy and crime also represented.",
+   "example": "Blue Jasmine (2013)"
   },
   {
    "cluster_id": "feature_184",
@@ -489,13 +549,15 @@
    "cluster_id": "feature_186",
    "unit": 186,
    "label": "Offbeat Modern Dramas",
-   "description": "Movies moving this control up favors include offbeat modern dramas and thrillers about outsiders, relationships, and unsettling events."
+   "description": "Movies moving this control up favors include offbeat modern dramas and thrillers about outsiders, relationships, and unsettling events.",
+   "example": "Thoroughbreds (2018)"
   },
   {
    "cluster_id": "feature_187",
    "unit": 187,
    "label": "Contemporary Romantic Comedies",
-   "description": "Movies moving this control up favors mostly 2000s romantic comedies about dating, relationships, and workplace romance."
+   "description": "Movies moving this control up favors mostly 2000s romantic comedies about dating, relationships, and workplace romance.",
+   "example": "The Proposal (2009)"
   },
   {
    "cluster_id": "feature_188",
@@ -508,13 +570,15 @@
    "cluster_id": "feature_190",
    "unit": 190,
    "label": "Family and Teen Comedies",
-   "description": "Movies that move this up include more family and teen comedies, alongside a varied mix of other films."
+   "description": "Movies that move this up include more family and teen comedies, alongside a varied mix of other films.",
+   "example": "Diary of a Wimpy Kid (2010)"
   },
   {
    "cluster_id": "feature_192",
    "unit": 192,
    "label": "True-Life Dramatic Stories",
-   "description": "Movies moving up favor popular dramas about real events, historical figures, and people facing intense personal struggles."
+   "description": "Movies moving up favor popular dramas about real events, historical figures, and people facing intense personal struggles.",
+   "example": "Slumdog Millionaire (2008)"
   },
   {
    "cluster_id": "feature_194",
@@ -527,43 +591,50 @@
    "cluster_id": "feature_196",
    "unit": 196,
    "label": "High-Stakes True Stories",
-   "description": "Movies with this setting bring more intense, often true-story dramas about survival, war, and difficult missions to the top."
+   "description": "Movies with this setting bring more intense, often true-story dramas about survival, war, and difficult missions to the top.",
+   "example": "Thirteen Lives (2022)"
   },
   {
    "cluster_id": "feature_197",
    "unit": 197,
    "label": "Unsettling Modern Horror",
-   "description": "Movies that move up bring unsettling modern horror, often involving isolated places, sinister presences, or supernatural threats."
+   "description": "Movies that move up bring unsettling modern horror, often involving isolated places, sinister presences, or supernatural threats.",
+   "example": "The Ritual (2017)"
   },
   {
    "cluster_id": "feature_198",
    "unit": 198,
    "label": "Fantasy Action Adventures",
-   "description": "Movies with fantastical action-adventures and large-scale perils rise, often mixing magic, mythology, or family-friendly spectacle."
+   "description": "Movies with fantastical action-adventures and large-scale perils rise, often mixing magic, mythology, or family-friendly spectacle.",
+   "example": "Ghost Rider (2007)"
   },
   {
    "cluster_id": "feature_200",
    "unit": 200,
    "label": "Speculative Sci-Fi Thrillers",
-   "description": "Movies that move up are mostly sci-fi thrillers about alien worlds, advanced technology, or dystopian futures."
+   "description": "Movies that move up are mostly sci-fi thrillers about alien worlds, advanced technology, or dystopian futures.",
+   "example": "Elysium (2013)"
   },
   {
    "cluster_id": "feature_201",
    "unit": 201,
    "label": "Offbeat Sci-Fi and Drama",
-   "description": "Movies that move this up include imaginative science fiction, quirky fantasy, and thoughtful human dramas."
+   "description": "Movies that move this up include imaginative science fiction, quirky fantasy, and thoughtful human dramas.",
+   "example": "Brazil (1985)"
   },
   {
    "cluster_id": "feature_202",
    "unit": 202,
    "label": "Intense Personal Dramas",
-   "description": "Movies with intense personal struggles, complicated relationships, or high-stakes conflicts rise when you move this up."
+   "description": "Movies with intense personal struggles, complicated relationships, or high-stakes conflicts rise when you move this up.",
+   "example": "Brainstorm (1983)"
   },
   {
    "cluster_id": "feature_203",
    "unit": 203,
    "label": "Classic Animated Children's Films",
-   "description": "Movies that move up are mostly classic animated children's stories, often Disney fairy tales, adventures, and musicals."
+   "description": "Movies that move up are mostly classic animated children's stories, often Disney fairy tales, adventures, and musicals.",
+   "example": "Peter Pan (1953)"
   },
   {
    "cluster_id": "feature_204",
@@ -583,13 +654,15 @@
    "cluster_id": "feature_209",
    "unit": 209,
    "label": "Surreal Dark Dramas",
-   "description": "Movies that move up bring dark, surreal dramas and thrillers, often with horror or fantasy elements."
+   "description": "Movies that move up bring dark, surreal dramas and thrillers, often with horror or fantasy elements.",
+   "example": "Climax (2018)"
   },
   {
    "cluster_id": "feature_210",
    "unit": 210,
    "label": "Classic Hollywood Mix",
-   "description": "Movies that move up include classic Hollywood comedies, romances, dramas, and occasional horror films."
+   "description": "Movies that move up include classic Hollywood comedies, romances, dramas, and occasional horror films.",
+   "example": "The Black Cat (1934)"
   },
   {
    "cluster_id": "feature_211",
@@ -602,7 +675,8 @@
    "cluster_id": "feature_213",
    "unit": 213,
    "label": "Provocative Classic Films",
-   "description": "Movies moving up this control favors acclaimed, thought-provoking classics, often with unsettling stories or speculative worlds."
+   "description": "Movies moving up this control favors acclaimed, thought-provoking classics, often with unsettling stories or speculative worlds.",
+   "example": "2001: A Space Odyssey (1968)"
   },
   {
    "cluster_id": "feature_214",
@@ -615,13 +689,15 @@
    "cluster_id": "feature_217",
    "unit": 217,
    "label": "Acclaimed Modern Dramas",
-   "description": "Movies moving this up favors acclaimed modern dramas, including darkly comic stories and emotionally intense character tales."
+   "description": "Movies moving this up favors acclaimed modern dramas, including darkly comic stories and emotionally intense character tales.",
+   "example": "Three Billboards Outside Ebbing, Missouri (2017)"
   },
   {
    "cluster_id": "feature_218",
    "unit": 218,
    "label": "Emotionally Rich Drama",
-   "description": "Movies moving up here brings emotionally layered dramas, often mixing romance, comedy, suspense, or fantasy."
+   "description": "Movies moving up here brings emotionally layered dramas, often mixing romance, comedy, suspense, or fantasy.",
+   "example": "The Fisher King (1991)"
   },
   {
    "cluster_id": "feature_220",
@@ -634,97 +710,113 @@
    "cluster_id": "feature_222",
    "unit": 222,
    "label": "Space Adventure Blockbusters",
-   "description": "Movies that move up feature space adventures, especially Star Trek, alongside other action-packed science-fiction films."
+   "description": "Movies that move up feature space adventures, especially Star Trek, alongside other action-packed science-fiction films.",
+   "example": "Star Trek (2009)"
   },
   {
    "cluster_id": "feature_223",
    "unit": 223,
    "label": "Quirky Genre Mix",
-   "description": "Movies with offbeat comedy, animation, musical touches, or unusual genre stories rise in your recommendations."
+   "description": "Movies with offbeat comedy, animation, musical touches, or unusual genre stories rise in your recommendations.",
+   "example": "Bergman Island (2021)"
   },
   {
    "cluster_id": "feature_232",
    "unit": 232,
    "label": "Warm Human Stories",
-   "description": "Movies moving this up favor warmly told human stories, often blending comedy or romance with personal or historical challenges."
+   "description": "Movies moving this up favor warmly told human stories, often blending comedy or romance with personal or historical challenges.",
+   "example": "Intouchables (2011)"
   },
   {
    "cluster_id": "feature_239",
    "unit": 239,
    "label": "Offbeat Sci-Fi and Horror",
-   "description": "Movies with unusual sci-fi premises and unsettling horror stories rise, alongside a few quirky dramas and comedies."
+   "description": "Movies with unusual sci-fi premises and unsettling horror stories rise, alongside a few quirky dramas and comedies.",
+   "example": "The Loved Ones (2009)"
   },
   {
    "cluster_id": "feature_240",
    "unit": 240,
    "label": "Dark, High-Stakes Stories",
-   "description": "Movies moving this up favors are often dark, high-stakes dramas and thrillers, including horror, dystopian, and wartime stories."
+   "description": "Movies moving this up favors are often dark, high-stakes dramas and thrillers, including horror, dystopian, and wartime stories.",
+   "example": "28 Days Later (2002)"
   },
   {
    "cluster_id": "feature_242",
    "unit": 242,
    "label": "Offbeat Personal Dramas",
-   "description": "Movies moving this up favor offbeat personal dramas and comedies, often about relationships, family tensions, or desperate predicaments."
+   "description": "Movies moving this up favor offbeat personal dramas and comedies, often about relationships, family tensions, or desperate predicaments.",
+   "example": "Grandma (2015)"
   },
   {
    "cluster_id": "feature_244",
    "unit": 244,
    "label": "Recent True-Life Dramas",
-   "description": "Movies moving this control up favors recent dramas based on real lives, events, and personal stories."
+   "description": "Movies moving this control up favors recent dramas based on real lives, events, and personal stories.",
+   "example": "Elvis (2022)"
   },
   {
    "cluster_id": "feature_245",
    "unit": 245,
    "label": "Offbeat Classic Cinema",
-   "description": "Movies moving this up favor offbeat classics, especially atmospheric dramas, noirish crime stories, and strange horror."
+   "description": "Movies moving this up favor offbeat classics, especially atmospheric dramas, noirish crime stories, and strange horror.",
+   "example": "House (1977)"
   },
   {
    "cluster_id": "feature_249",
    "unit": 249,
    "label": "Playful Fantasy Adventures",
-   "description": "Movies with playful fantasy adventures, often mixing comedy, horror, or family-friendly stories, rise in your list."
+   "description": "Movies with playful fantasy adventures, often mixing comedy, horror, or family-friendly stories, rise in your list.",
+   "example": "Me and You and Everyone We Know (2005)"
   },
   {
    "cluster_id": "feature_250",
    "unit": 250,
    "label": "Coming-of-Age Adventures",
-   "description": "Movies about young people facing personal challenges or heading into vivid adventures become more prominent."
+   "description": "Movies about young people facing personal challenges or heading into vivid adventures become more prominent.",
+   "example": "A Monster Calls (2016)"
   },
   {
    "cluster_id": "feature_252",
    "unit": 252,
    "label": "Reflective Character Dramas",
-   "description": "Movies moving up bring more reflective character dramas and comedy-dramas about personal struggles, relationships, and life journeys."
+   "description": "Movies moving up bring more reflective character dramas and comedy-dramas about personal struggles, relationships, and life journeys.",
+   "example": "The Station Agent (2003)"
   },
   {
    "cluster_id": "feature_255",
    "unit": 255,
    "label": "High-Stakes Drama and Action",
-   "description": "Movies moving up feature dramatic personal struggles, tense crime stories, and action or fantasy adventures."
+   "description": "Movies moving up feature dramatic personal struggles, tense crime stories, and action or fantasy adventures.",
+   "example": "Absence of Malice (1981)"
   },
   {
    "cluster_id": "feature_261",
    "unit": 261,
    "label": "Clever, Uplifting Dramas",
-   "description": "Movies moving up bring clever, often uplifting dramas and comedies, sometimes with adventure, science fiction, or real-life stories."
+   "description": "Movies moving up bring clever, often uplifting dramas and comedies, sometimes with adventure, science fiction, or real-life stories.",
+   "example": "The Big Sick (2017)"
   },
   {
    "cluster_id": "feature_263",
    "unit": 263,
    "label": "Classic 80s Comedies",
-   "description": "Movies adds popular 1980s comedies, from broad family misadventures to irreverent high-school and workplace humor."
+   "description": "Movies adds popular 1980s comedies, from broad family misadventures to irreverent high-school and workplace humor.",
+   "example": "National Lampoon's Vacation (1983)"
   },
   {
    "cluster_id": "feature_264",
    "unit": 264,
    "label": "Character Dramas And Comedies",
-   "description": "Movies up brings a mix of character-focused dramas and comedies, from personal stories to broad comic adventures."
+   "description": "Movies up brings a mix of character-focused dramas and comedies, from personal stories to broad comic adventures.",
+   "example": "Roma (2018)"
   },
   {
    "cluster_id": "feature_265",
    "unit": 265,
    "label": "Ensemble Heist Capers",
-   "description": "Movies moving this up favors ensemble heists and slick crime capers, especially the Ocean's films."
+   "description": "Movies moving this up favors ensemble heists and slick crime capers, especially the Ocean's films.",
+   "example": "Ocean's Eleven (2001)"
   },
   {
    "cluster_id": "feature_267",
@@ -744,55 +836,64 @@
    "cluster_id": "feature_270",
    "unit": 270,
    "label": "Funny Crime Capers",
-   "description": "Movies moving this control up favors are mostly recent crime capers that mix comedy with action, schemes, or heists."
+   "description": "Movies moving this control up favors are mostly recent crime capers that mix comedy with action, schemes, or heists.",
+   "example": "Now You See Me 2 (2016)"
   },
   {
    "cluster_id": "feature_272",
    "unit": 272,
    "label": "Quirky Outsider Stories",
-   "description": "Movies with quirky outsiders, unconventional friendships, and personal journeys rise when you move this up."
+   "description": "Movies with quirky outsiders, unconventional friendships, and personal journeys rise when you move this up.",
+   "example": "Hunt for the Wilderpeople (2016)"
   },
   {
    "cluster_id": "feature_273",
    "unit": 273,
    "label": "Classic Family Musicals",
-   "description": "Movies become more likely to appear when they are classic musicals, often with family-friendly stories."
+   "description": "Movies become more likely to appear when they are classic musicals, often with family-friendly stories.",
+   "example": "The Sound of Music (1965)"
   },
   {
    "cluster_id": "feature_276",
    "unit": 276,
    "label": "Classic Japanese Cinema",
-   "description": "Movies from classic Japanese cinema, especially samurai epics and dramas, rise higher in your list."
+   "description": "Movies from classic Japanese cinema, especially samurai epics and dramas, rise higher in your list.",
+   "example": "Yojimbo (1961)"
   },
   {
    "cluster_id": "feature_277",
    "unit": 277,
    "label": "Twisty Sci-Fi Thrillers",
-   "description": "Movies moving this control up favors are recent sci-fi thrillers, often mixing action, horror, mystery, or dark comedy."
+   "description": "Movies moving this control up favors are recent sci-fi thrillers, often mixing action, horror, mystery, or dark comedy.",
+   "example": "Upgrade (2018)"
   },
   {
    "cluster_id": "feature_278",
    "unit": 278,
    "label": "Teen Coming-of-Age Stories",
-   "description": "Movies about teenagers, school, and formative growing-up experiences rise, often blending drama with comedy or horror."
+   "description": "Movies about teenagers, school, and formative growing-up experiences rise, often blending drama with comedy or horror.",
+   "example": "The Breakfast Club (1985)"
   },
   {
    "cluster_id": "feature_279",
    "unit": 279,
    "label": "Recent Human Stories",
-   "description": "Movies moving this up favors are mostly recent, character-focused dramas and documentaries about intimate human experiences."
+   "description": "Movies moving this up favors are mostly recent, character-focused dramas and documentaries about intimate human experiences.",
+   "example": "Shoplifters (2018)"
   },
   {
    "cluster_id": "feature_281",
    "unit": 281,
    "label": "Offbeat Dramatic Thrillers",
-   "description": "Movies with unusual premises, tense situations, and unconventional dramas rise in your recommendations."
+   "description": "Movies with unusual premises, tense situations, and unconventional dramas rise in your recommendations.",
+   "example": "In Time (2011)"
   },
   {
    "cluster_id": "feature_285",
    "unit": 285,
    "label": "Feel-Good Coming-of-Age Stories",
-   "description": "Movies that move up include warm coming-of-age comedies and dramas, alongside other popular, accessible stories."
+   "description": "Movies that move up include warm coming-of-age comedies and dramas, alongside other popular, accessible stories.",
+   "example": "The Gendarme of St. Tropez (1964)"
   },
   {
    "cluster_id": "feature_286",
@@ -819,31 +920,36 @@
    "cluster_id": "feature_292",
    "unit": 292,
    "label": "Unsettling Offbeat Dramas",
-   "description": "Movies moving up lean toward unsettling, unconventional dramas, with dark comedies and horror also appearing."
+   "description": "Movies moving up lean toward unsettling, unconventional dramas, with dark comedies and horror also appearing.",
+   "example": "Dogtooth (2009)"
   },
   {
    "cluster_id": "feature_293",
    "unit": 293,
    "label": "Popular Genre Mix",
-   "description": "Movies moving up favor a popular mix of dramas, romances, science fiction, and adventure stories."
+   "description": "Movies moving up favor a popular mix of dramas, romances, science fiction, and adventure stories.",
+   "example": "Bad Moms (2016)"
   },
   {
    "cluster_id": "feature_294",
    "unit": 294,
    "label": "Dark Modern Thrillers",
-   "description": "Movies moving this control up favors are often recent, dark thrillers blending crime, science fiction, horror, or drama."
+   "description": "Movies moving this control up favors are often recent, dark thrillers blending crime, science fiction, horror, or drama.",
+   "example": "The Platform (2019)"
   },
   {
    "cluster_id": "feature_295",
    "unit": 295,
    "label": "Quirky Coming-of-Age Dramas",
-   "description": "Movies with quirky characters, personal growth, and heartfelt comedy or romance rise in your recommendations."
+   "description": "Movies with quirky characters, personal growth, and heartfelt comedy or romance rise in your recommendations.",
+   "example": "Juno (2007)"
   },
   {
    "cluster_id": "feature_296",
    "unit": 296,
    "label": "Sci-Fi Action Spectacles",
-   "description": "Movies moving this control up favors big sci-fi action adventures, especially the Transformers films and creature clashes."
+   "description": "Movies moving this control up favors big sci-fi action adventures, especially the Transformers films and creature clashes.",
+   "example": "Transformers: Dark of the Moon (2011)"
   },
   {
    "cluster_id": "feature_297",
@@ -856,37 +962,43 @@
    "cluster_id": "feature_298",
    "unit": 298,
    "label": "Unconventional Art-House Drama",
-   "description": "Movies that move this up include unconventional art-house dramas, often featuring alienation, obsession, or unsettling journeys."
+   "description": "Movies that move this up include unconventional art-house dramas, often featuring alienation, obsession, or unsettling journeys.",
+   "example": "Aguirre: The Wrath of God (1972)"
   },
   {
    "cluster_id": "feature_300",
    "unit": 300,
    "label": "Crime and Gritty Dramas",
-   "description": "Movies moving up favor crime stories and gritty dramas about people facing conflict, danger, or difficult choices."
+   "description": "Movies moving up favor crime stories and gritty dramas about people facing conflict, danger, or difficult choices.",
+   "example": "Good Time (2017)"
   },
   {
    "cluster_id": "feature_301",
    "unit": 301,
    "label": "Biographical and Human Dramas",
-   "description": "Movies with personal struggles, family stories, and biographical journeys rise, including several dramas and crime stories."
+   "description": "Movies with personal struggles, family stories, and biographical journeys rise, including several dramas and crime stories.",
+   "example": "Dangal (2016)"
   },
   {
    "cluster_id": "feature_303",
    "unit": 303,
    "label": "Intense Human Dramas",
-   "description": "Movies with this setting bring emotionally intense dramas about hardship, conflict, and personal crisis higher in your list."
+   "description": "Movies with this setting bring emotionally intense dramas about hardship, conflict, and personal crisis higher in your list.",
+   "example": "Requiem for a Dream (2000)"
   },
   {
    "cluster_id": "feature_307",
    "unit": 307,
    "label": "Surreal, Unsettling Cinema",
-   "description": "Movies that move up favor surreal, psychologically unsettling dramas, mysteries, and horror films."
+   "description": "Movies that move up favor surreal, psychologically unsettling dramas, mysteries, and horror films.",
+   "example": "Twin Peaks (1989)"
   },
   {
    "cluster_id": "feature_309",
    "unit": 309,
    "label": "X-Men and Superheroes",
-   "description": "Movies become more focused on the X-Men and other comic-book superheroes, with action and science-fiction adventures also rising."
+   "description": "Movies become more focused on the X-Men and other comic-book superheroes, with action and science-fiction adventures also rising.",
+   "example": "X-Men: First Class (2011)"
   },
   {
    "cluster_id": "feature_310",
@@ -906,31 +1018,36 @@
    "cluster_id": "feature_313",
    "unit": 313,
    "label": "Hard-Hitting Action Thrillers",
-   "description": "Movies with relentless fighters, assassins, and agents rise, especially in crime-driven action thrillers."
+   "description": "Movies with relentless fighters, assassins, and agents rise, especially in crime-driven action thrillers.",
+   "example": "John Wick: Chapter Two (2017)"
   },
   {
    "cluster_id": "feature_315",
    "unit": 315,
    "label": "International Moral Dramas",
-   "description": "Movies that move up include acclaimed international stories of moral conflict, social upheaval, and tense personal dilemmas."
+   "description": "Movies that move up include acclaimed international stories of moral conflict, social upheaval, and tense personal dilemmas.",
+   "example": "The Lives of Others (2006)"
   },
   {
    "cluster_id": "feature_318",
    "unit": 318,
    "label": "Troubled Youth Dramas",
-   "description": "Movies about troubled young people, intense coming-of-age, and unconventional relationships rise in your recommendations."
+   "description": "Movies about troubled young people, intense coming-of-age, and unconventional relationships rise in your recommendations.",
+   "example": "We Need to Talk About Kevin (2011)"
   },
   {
    "cluster_id": "feature_320",
    "unit": 320,
    "label": "Modern Horror Survival",
-   "description": "Movies moving up bring more modern horror and thriller stories about surviving monsters, outbreaks, and supernatural threats."
+   "description": "Movies moving up bring more modern horror and thriller stories about surviving monsters, outbreaks, and supernatural threats.",
+   "example": "The Cabin in the Woods (2012)"
   },
   {
    "cluster_id": "feature_321",
    "unit": 321,
    "label": "Thoughtful Genre Stories",
-   "description": "Movies moving this up favors include thoughtful crime thrillers, imaginative science fiction, serious dramas, and adventure stories."
+   "description": "Movies moving this up favors include thoughtful crime thrillers, imaginative science fiction, serious dramas, and adventure stories.",
+   "example": "Mr. Nobody (2009)"
   },
   {
    "cluster_id": "feature_329",
@@ -943,67 +1060,78 @@
    "cluster_id": "feature_336",
    "unit": 336,
    "label": "Real-Story Documentaries",
-   "description": "Movies that move up bring compelling documentaries about real people, scandals, investigations, and extraordinary achievements."
+   "description": "Movies that move up bring compelling documentaries about real people, scandals, investigations, and extraordinary achievements.",
+   "example": "FYRE: The Greatest Party That Never Happened (2019)"
   },
   {
    "cluster_id": "feature_337",
    "unit": 337,
    "label": "Serious Historical Dramas",
-   "description": "Movies moving up favor serious dramas, often rooted in historical events, politics, or public figures, alongside a few genre films."
+   "description": "Movies moving up favor serious dramas, often rooted in historical events, politics, or public figures, alongside a few genre films.",
+   "example": "The Two Popes (2019)"
   },
   {
    "cluster_id": "feature_340",
    "unit": 340,
    "label": "Intimate Human Dramas",
-   "description": "Movies with moving, grounded stories about difficult relationships, personal hardship, and people trying to start over rise."
+   "description": "Movies with moving, grounded stories about difficult relationships, personal hardship, and people trying to start over rise.",
+   "example": "Close-Up (1990)"
   },
   {
    "cluster_id": "feature_342",
    "unit": 342,
    "label": "Big Adventure Franchises",
-   "description": "Movies from big adventure franchises, especially Pirates of the Caribbean, rise in your lists."
+   "description": "Movies from big adventure franchises, especially Pirates of the Caribbean, rise in your lists.",
+   "example": "Pirates of the Caribbean: Dead Man's Chest (2006)"
   },
   {
    "cluster_id": "feature_343",
    "unit": 343,
    "label": "Offbeat 90s Genre Mix",
-   "description": "Movies get a boost, especially offbeat 1990s comedies and genre stories with fantasy, sci-fi, or thriller elements."
+   "description": "Movies get a boost, especially offbeat 1990s comedies and genre stories with fantasy, sci-fi, or thriller elements.",
+   "example": "Addams Family Values (1993)"
   },
   {
    "cluster_id": "feature_344",
    "unit": 344,
    "label": "Classic Westerns and Samurai",
-   "description": "Movies that move up include classic Westerns and samurai adventures, especially acclaimed films from the 1950s through 1970s."
+   "description": "Movies that move up include classic Westerns and samurai adventures, especially acclaimed films from the 1950s through 1970s.",
+   "example": "The Good, the Bad and the Ugly (1966)"
   },
   {
    "cluster_id": "feature_345",
    "unit": 345,
    "label": "Classic Sci-Fi Action",
-   "description": "Movies moving this up favors classic science-fiction action and horror, especially 1980s films about alien threats."
+   "description": "Movies moving this up favors classic science-fiction action and horror, especially 1980s films about alien threats.",
+   "example": "Aliens (1986)"
   },
   {
    "cluster_id": "feature_347",
    "unit": 347,
    "label": "Twisty Horror Thrillers",
-   "description": "Movies with eerie premises, tense mysteries, and horror often mixed with dark comedy or science fiction rise in your list."
+   "description": "Movies with eerie premises, tense mysteries, and horror often mixed with dark comedy or science fiction rise in your list.",
+   "example": "The Invisible Man (2020)"
   },
   {
    "cluster_id": "feature_348",
    "unit": 348,
    "label": "Horror Thrillers",
-   "description": "Movies become more likely to include tense horror and thriller stories, often involving danger, mystery, or a threat."
+   "description": "Movies become more likely to include tense horror and thriller stories, often involving danger, mystery, or a threat.",
+   "example": "[REC] (2007)"
   },
   {
    "cluster_id": "feature_349",
    "unit": 349,
    "label": "Teen and Women’s Comedies",
-   "description": "Movies with teen and women-centered comedy stories, often mixed with romance, drama, or music, move higher in your list."
+   "description": "Movies with teen and women-centered comedy stories, often mixed with romance, drama, or music, move higher in your list.",
+   "example": "Saved! (2004)"
   },
   {
    "cluster_id": "feature_350",
    "unit": 350,
    "label": "Intense Auteur Dramas",
-   "description": "Movies becomes more likely to appear when they are intense, character-focused dramas with distinctive storytelling."
+   "description": "Movies becomes more likely to appear when they are intense, character-focused dramas with distinctive storytelling.",
+   "example": "The Master (2012)"
   },
   {
    "cluster_id": "feature_351",
@@ -1016,7 +1144,8 @@
    "cluster_id": "feature_352",
    "unit": 352,
    "label": "Crime and Courtroom Thrillers",
-   "description": "Movies adds crime and courtroom thrillers, often built around investigations, trials, and dangerous secrets."
+   "description": "Movies adds crime and courtroom thrillers, often built around investigations, trials, and dangerous secrets.",
+   "example": "Primal Fear (1996)"
   },
   {
    "cluster_id": "feature_353",
@@ -1036,25 +1165,29 @@
    "cluster_id": "feature_359",
    "unit": 359,
    "label": "European Art-House Dramas",
-   "description": "Movies moving this control up favors European art-house dramas, especially relationship stories from the 1950s and 1960s."
+   "description": "Movies moving this control up favors European art-house dramas, especially relationship stories from the 1950s and 1960s.",
+   "example": "Pickpocket (1959)"
   },
   {
    "cluster_id": "feature_361",
    "unit": 361,
    "label": "Animated Shorts and Comedy",
-   "description": "Movies moving this control up favor animated shorts and family comedies, with some emotional dramas."
+   "description": "Movies moving this control up favor animated shorts and family comedies, with some emotional dramas.",
+   "example": "For the Birds (2000)"
   },
   {
    "cluster_id": "feature_362",
    "unit": 362,
    "label": "Extreme Feats: True Stories",
-   "description": "Movies about extraordinary real-life feats and challenges rise, especially documentaries about daring climbers and endurance."
+   "description": "Movies about extraordinary real-life feats and challenges rise, especially documentaries about daring climbers and endurance.",
+   "example": "The Dawn Wall (2018)"
   },
   {
    "cluster_id": "feature_364",
    "unit": 364,
    "label": "Fantasy Adventure Quests",
-   "description": "Movies moving up feature magical worlds, fantasy adventures, and young heroes on imaginative quests."
+   "description": "Movies moving up feature magical worlds, fantasy adventures, and young heroes on imaginative quests.",
+   "example": "Fantastic Beasts and Where to Find Them (2016)"
   },
   {
    "cluster_id": "feature_366",
@@ -1067,61 +1200,71 @@
    "cluster_id": "feature_368",
    "unit": 368,
    "label": "Uplifting True-Story Dramas",
-   "description": "Movies that bring perseverance, inspiring true stories, and uplifting dramas to the top of your list."
+   "description": "Movies that bring perseverance, inspiring true stories, and uplifting dramas to the top of your list.",
+   "example": "The Blind Side (2009)"
   },
   {
    "cluster_id": "feature_375",
    "unit": 375,
    "label": "Emotional Drama Stories",
-   "description": "Movies moving up brings more emotionally weighty dramas, often about hardship, relationships, or personal change."
+   "description": "Movies moving up brings more emotionally weighty dramas, often about hardship, relationships, or personal change.",
+   "example": "Everything Is Illuminated (2005)"
   },
   {
    "cluster_id": "feature_378",
    "unit": 378,
    "label": "Socially Critical Stories",
-   "description": "Movies with social criticism, political themes, or offbeat human stories become more prominent in your list."
+   "description": "Movies with social criticism, political themes, or offbeat human stories become more prominent in your list.",
+   "example": "Ingrid Goes West (2017)"
   },
   {
    "cluster_id": "feature_379",
    "unit": 379,
    "label": "Gritty Offbeat Dramas",
-   "description": "Movies moving this control up favors include offbeat dramas, crime stories, and thrillers, often with dark or difficult situations."
+   "description": "Movies moving this control up favors include offbeat dramas, crime stories, and thrillers, often with dark or difficult situations.",
+   "example": "The Last Blockbuster (2020)"
   },
   {
    "cluster_id": "feature_380",
    "unit": 380,
    "label": "Surreal Psychological Mysteries",
-   "description": "Movies moving up this control favors are surreal psychological mysteries, especially David Lynch films."
+   "description": "Movies moving up this control favors are surreal psychological mysteries, especially David Lynch films.",
+   "example": "Mulholland Drive (2001)"
   },
   {
    "cluster_id": "feature_382",
    "unit": 382,
    "label": "Classic Offbeat Comedies",
-   "description": "Movies moving this control up favors are mostly popular, offbeat comedies, especially comic classics from the 1970s and 1980s."
+   "description": "Movies moving this control up favors are mostly popular, offbeat comedies, especially comic classics from the 1970s and 1980s.",
+   "example": "Airplane! (1980)"
   },
   {
    "cluster_id": "feature_383",
    "unit": 383,
    "label": "Action-Comedy Crime Capers",
-   "description": "Movies moving this up brings more action-comedies and crime capers, often featuring hitmen, heists, or unlikely partners."
+   "description": "Movies moving this up brings more action-comedies and crime capers, often featuring hitmen, heists, or unlikely partners.",
+   "example": "Red (2010)"
   },
   {
    "cluster_id": "feature_384",
    "unit": 384,
    "label": "Relationship and Social Dramas",
-   "description": "Movies moving up favor relationship-centered dramas and stories about family tensions or social and political struggles."
+   "description": "Movies moving up favor relationship-centered dramas and stories about family tensions or social and political struggles.",
+   "example": "Jiro Dreams of Sushi (2011)"
   },
   {
    "cluster_id": "feature_385",
    "unit": 385,
    "label": "Japanese Animated Coming-of-Age",
-   "description": "Movies moving up feature Japanese animation, often pairing young characters’ emotional relationships with fantasy or drama."
+   "description": "Movies moving up feature Japanese animation, often pairing young characters’ emotional relationships with fantasy or drama.",
+   "example": "Your Name. (2016)"
   },
   {
    "cluster_id": "feature_386",
    "unit": 386,
    "label": "Offbeat Comedies",
-   "description": "Movies that are witty and offbeat, often mixing comedy with crime, mystery, horror, or drama rise in your list."
+   "description": "Movies that are witty and offbeat, often mixing comedy with crime, mystery, horror, or drama rise in your list.",
+   "example": "What We Do in the Shadows (2014)"
   },
   {
    "cluster_id": "feature_390",
@@ -1134,25 +1277,29 @@
    "cluster_id": "feature_392",
    "unit": 392,
    "label": "Romantic Comedy Mix-Ups",
-   "description": "Movies moving up favor romantic comedies built around mistaken identities, wedding complications, and couples finding their way together."
+   "description": "Movies moving up favor romantic comedies built around mistaken identities, wedding complications, and couples finding their way together.",
+   "example": "Two Weeks Notice (2002)"
   },
   {
    "cluster_id": "feature_396",
    "unit": 396,
    "label": "Crime and Drama Stories",
-   "description": "Movies with crime-driven plots and dramatic struggles rise, from tense thrillers to character-focused true stories."
+   "description": "Movies with crime-driven plots and dramatic struggles rise, from tense thrillers to character-focused true stories.",
+   "example": "The Getaway (1972)"
   },
   {
    "cluster_id": "feature_397",
    "unit": 397,
    "label": "Action Thrillers and Rescues",
-   "description": "Movies with high-stakes action, pursuits, and rescue missions get a stronger place in your list."
+   "description": "Movies with high-stakes action, pursuits, and rescue missions get a stronger place in your list.",
+   "example": "Black and Blue (2019)"
   },
   {
    "cluster_id": "feature_401",
    "unit": 401,
    "label": "High-Stakes Dramas and Thrillers",
-   "description": "Movies moving this up favors tense dramas and thrillers, often built around major events, dangerous mysteries, or personal crises."
+   "description": "Movies moving this up favors tense dramas and thrillers, often built around major events, dangerous mysteries, or personal crises.",
+   "example": "Captain Phillips (2013)"
   },
   {
    "cluster_id": "feature_409",
@@ -1165,61 +1312,71 @@
    "cluster_id": "feature_412",
    "unit": 412,
    "label": "Witty, Unconventional Dramas",
-   "description": "Movies moving this up favors often mix sharp humor with dramatic, unusual stories and offbeat characters."
+   "description": "Movies moving this up favors often mix sharp humor with dramatic, unusual stories and offbeat characters.",
+   "example": "School of Rock (2003)"
   },
   {
    "cluster_id": "feature_413",
    "unit": 413,
    "label": "Big-Screen Thrillers and Action",
-   "description": "Movies moving this up favors include suspenseful thrillers, high-stakes action and science fiction, plus some broad comedies."
+   "description": "Movies moving this up favors include suspenseful thrillers, high-stakes action and science fiction, plus some broad comedies.",
+   "example": "Mad Max Beyond Thunderdome (1985)"
   },
   {
    "cluster_id": "feature_414",
    "unit": 414,
    "label": "Offbeat Human Dramas",
-   "description": "Movies moving this up favors often explore personal struggles and relationships with an offbeat, sometimes comic touch."
+   "description": "Movies moving this up favors often explore personal struggles and relationships with an offbeat, sometimes comic touch.",
+   "example": "Oslo, August 31st (2011)"
   },
   {
    "cluster_id": "feature_421",
    "unit": 421,
    "label": "Retro Sci-Fi Action",
-   "description": "Movies moving up bring more retro science-fiction action, including dystopian adventures and offbeat genre comedies."
+   "description": "Movies moving up bring more retro science-fiction action, including dystopian adventures and offbeat genre comedies.",
+   "example": "They Live (1988)"
   },
   {
    "cluster_id": "feature_423",
    "unit": 423,
    "label": "Serious Human Dramas",
-   "description": "Movies moving up brings forward serious dramas about human struggle, including wartime stories and personal turning points."
+   "description": "Movies moving up brings forward serious dramas about human struggle, including wartime stories and personal turning points.",
+   "example": "The Thin Red Line (1998)"
   },
   {
    "cluster_id": "feature_428",
    "unit": 428,
    "label": "Queer Stories and Outsiders",
-   "description": "Movies feature queer lives, identity, and outsiders in dramas and comedies, including stories of love, activism, and self-discovery."
+   "description": "Movies feature queer lives, identity, and outsiders in dramas and comedies, including stories of love, activism, and self-discovery.",
+   "example": "But I'm a Cheerleader (1999)"
   },
   {
    "cluster_id": "feature_429",
    "unit": 429,
    "label": "Mainstream Human Stories",
-   "description": "Movies moving this up favors popular human stories, including romances, personal struggles, and dramas alongside some genre adventures."
+   "description": "Movies moving this up favors popular human stories, including romances, personal struggles, and dramas alongside some genre adventures.",
+   "example": "Phenomenon (1996)"
   },
   {
    "cluster_id": "feature_431",
    "unit": 431,
    "label": "Matrix-Style Sci-Fi Action",
-   "description": "Movies that move this up lean toward Matrix films and other action-packed science fiction adventures."
+   "description": "Movies that move this up lean toward Matrix films and other action-packed science fiction adventures.",
+   "example": "The Matrix Reloaded (2003)"
   },
   {
    "cluster_id": "feature_432",
    "unit": 432,
    "label": "Intimate Life Stories",
-   "description": "Movies with this setting bring forward intimate dramas about personal struggles, relationships, and the lives of real people."
+   "description": "Movies with this setting bring forward intimate dramas about personal struggles, relationships, and the lives of real people.",
+   "example": "Joker (2019)"
   },
   {
    "cluster_id": "feature_434",
    "unit": 434,
    "label": "Big-Screen Drama",
-   "description": "Movies moving this control up brings in sweeping dramas, romances, and thrillers, often with ambitious stories or settings."
+   "description": "Movies moving this control up brings in sweeping dramas, romances, and thrillers, often with ambitious stories or settings.",
+   "example": "La La Land (2016)"
   },
   {
    "cluster_id": "feature_438",
@@ -1232,109 +1389,127 @@
    "cluster_id": "feature_439",
    "unit": 439,
    "label": "Epic Space Adventures",
-   "description": "Movies with sweeping space adventures rise, especially Star Wars, alongside classic action-adventure favorites."
+   "description": "Movies with sweeping space adventures rise, especially Star Wars, alongside classic action-adventure favorites.",
+   "example": "Star Wars: Episode IV - A New Hope (1977)"
   },
   {
    "cluster_id": "feature_440",
    "unit": 440,
    "label": "Classic Comedies and Dramas",
-   "description": "Movies moving this up favors classic comedies and dramas, alongside thoughtful character-driven stories."
+   "description": "Movies moving this up favors classic comedies and dramas, alongside thoughtful character-driven stories.",
+   "example": "Steamboat Bill, Jr. (1928)"
   },
   {
    "cluster_id": "feature_444",
    "unit": 444,
    "label": "Action Thrillers and Adventures",
-   "description": "Movies moving this up favors action thrillers and adventures filled with danger, crime, rescues, or fantastical threats."
+   "description": "Movies moving this up favors action thrillers and adventures filled with danger, crime, rescues, or fantastical threats.",
+   "example": "Rampage (2018)"
   },
   {
    "cluster_id": "feature_446",
    "unit": 446,
    "label": "Dark Crime and Thrillers",
-   "description": "Movies moving this control up brings in are often dark crime stories, psychological thrillers, and unsettling dramas."
+   "description": "Movies moving this control up brings in are often dark crime stories, psychological thrillers, and unsettling dramas.",
+   "example": "The Shining (1980)"
   },
   {
    "cluster_id": "feature_447",
    "unit": 447,
    "label": "Romantic Musicals and Dramas",
-   "description": "Movies moving up favor romantic dramas and musicals, including theatrical love stories and intimate romances."
+   "description": "Movies moving up favor romantic dramas and musicals, including theatrical love stories and intimate romances.",
+   "example": "Moulin Rouge (2001)"
   },
   {
    "cluster_id": "feature_449",
    "unit": 449,
    "label": "Story-Driven Westerns and Dramas",
-   "description": "Movies that move up include story-driven Westerns and dramas, along with action adventures and warm, character-focused stories."
+   "description": "Movies that move up include story-driven Westerns and dramas, along with action adventures and warm, character-focused stories.",
+   "example": "Tombstone (1993)"
   },
   {
    "cluster_id": "feature_452",
    "unit": 452,
    "label": "Recent Character Dramas",
-   "description": "Movies increasingly favor recent character dramas about personal turmoil, social pressures, and difficult relationships."
+   "description": "Movies increasingly favor recent character dramas about personal turmoil, social pressures, and difficult relationships.",
+   "example": "The Power of the Dog (2021)"
   },
   {
    "cluster_id": "feature_457",
    "unit": 457,
    "label": "Twisty Genre-Bending Stories",
-   "description": "Movies with unusual mysteries, suspense, romance, or horror rise, often mixed with drama and unexpected high-concept plots."
+   "description": "Movies with unusual mysteries, suspense, romance, or horror rise, often mixed with drama and unexpected high-concept plots.",
+   "example": "The Da Vinci Code (2006)"
   },
   {
    "cluster_id": "feature_464",
    "unit": 464,
    "label": "Dark Outcast Comedies",
-   "description": "Movies up brings dark, provocative comedies about outsiders, dysfunctional families, and people who defy social norms."
+   "description": "Movies up brings dark, provocative comedies about outsiders, dysfunctional families, and people who defy social norms.",
+   "example": "Female Trouble (1975)"
   },
   {
    "cluster_id": "feature_468",
    "unit": 468,
    "label": "Offbeat Genre Films",
-   "description": "Movies moving this up favors unusual horror, fantasy, and crime films alongside eccentric dramas and comedies."
+   "description": "Movies moving this up favors unusual horror, fantasy, and crime films alongside eccentric dramas and comedies.",
+   "example": "Ichi the Killer (2001)"
   },
   {
    "cluster_id": "feature_469",
    "unit": 469,
    "label": "Spy Action Thrillers",
-   "description": "Movies moving this control up adds are mostly spy adventures and fast-paced action thrillers."
+   "description": "Movies moving this control up adds are mostly spy adventures and fast-paced action thrillers.",
+   "example": "Mission: Impossible - Rogue Nation (2015)"
   },
   {
    "cluster_id": "feature_471",
    "unit": 471,
    "label": "Acclaimed Story Films",
-   "description": "Movies with distinctive stories, including acclaimed dramas, comedies, romances, and crime films, move higher in your list."
+   "description": "Movies with distinctive stories, including acclaimed dramas, comedies, romances, and crime films, move higher in your list.",
+   "example": "The Sting (1973)"
   },
   {
    "cluster_id": "feature_473",
    "unit": 473,
    "label": "Uncanny Sci-Fi and Horror",
-   "description": "Movies with strange, reality-bending science fiction and unsettling horror rise, including some offbeat dramas and comedies."
+   "description": "Movies with strange, reality-bending science fiction and unsettling horror rise, including some offbeat dramas and comedies.",
+   "example": "Barbarella (1968)"
   },
   {
    "cluster_id": "feature_475",
    "unit": 475,
    "label": "Sci-Fi Action Blockbusters",
-   "description": "Movies moving this control up favors are mostly action-packed science-fiction adventures and superhero blockbusters."
+   "description": "Movies moving this control up favors are mostly action-packed science-fiction adventures and superhero blockbusters.",
+   "example": "Iron Man (2008)"
   },
   {
    "cluster_id": "feature_481",
    "unit": 481,
    "label": "Sci-Fi Spectacle",
-   "description": "Movies that move up bring more science-fiction action and adventure, often featuring apes, aliens, or other extraordinary threats."
+   "description": "Movies that move up bring more science-fiction action and adventure, often featuring apes, aliens, or other extraordinary threats.",
+   "example": "Dawn of the Planet of the Apes (2014)"
   },
   {
    "cluster_id": "feature_482",
    "unit": 482,
    "label": "Animated Musical Classics",
-   "description": "Movies that are mostly animated family musicals, especially beloved 1990s Disney stories, rise in your recommendations."
+   "description": "Movies that are mostly animated family musicals, especially beloved 1990s Disney stories, rise in your recommendations.",
+   "example": "The Lion King (1994)"
   },
   {
    "cluster_id": "feature_485",
    "unit": 485,
    "label": "Offbeat Character Stories",
-   "description": "Movies moving this up favors character-focused dramas, offbeat comedies, and unusual stories with fantastical or unsettling turns."
+   "description": "Movies moving this up favors character-focused dramas, offbeat comedies, and unusual stories with fantastical or unsettling turns.",
+   "example": "The Straight Story (1999)"
   },
   {
    "cluster_id": "feature_486",
    "unit": 486,
    "label": "Popular Romance and Comedy",
-   "description": "Movies moving this up favors popular comedies and romances, often mixed with drama, music, or fantasy."
+   "description": "Movies moving this up favors popular comedies and romances, often mixed with drama, music, or fantasy.",
+   "example": "The Theory of Everything (2014)"
   },
   {
    "cluster_id": "feature_488",
@@ -1347,37 +1522,43 @@
    "cluster_id": "feature_490",
    "unit": 490,
    "label": "High-Concept Horror Thrillers",
-   "description": "Movies with high-concept horror and thriller plots, often involving survival, supernatural threats, or dangerous games, rise in your list."
+   "description": "Movies with high-concept horror and thriller plots, often involving survival, supernatural threats, or dangerous games, rise in your list.",
+   "example": "Happy Death Day (2017)"
   },
   {
    "cluster_id": "feature_492",
    "unit": 492,
    "label": "Human Struggles and Relationships",
-   "description": "Movies about complicated relationships and personal or professional struggles get a stronger place in your list."
+   "description": "Movies about complicated relationships and personal or professional struggles get a stronger place in your list.",
+   "example": "The Big Kahuna (2000)"
   },
   {
    "cluster_id": "feature_493",
    "unit": 493,
    "label": "Gritty Action and Westerns",
-   "description": "Movies that are gritty action thrillers and Westerns, often featuring hard-edged lawmen, loners, or revenge."
+   "description": "Movies that are gritty action thrillers and Westerns, often featuring hard-edged lawmen, loners, or revenge.",
+   "example": "Dirty Harry (1971)"
   },
   {
    "cluster_id": "feature_495",
    "unit": 495,
    "label": "Thoughtful Global Dramas",
-   "description": "Movies that move up include thoughtful dramas and romances, international stories, and classic Japanese samurai adventures."
+   "description": "Movies that move up include thoughtful dramas and romances, international stories, and classic Japanese samurai adventures.",
+   "example": "Yojimbo (1961)"
   },
   {
    "cluster_id": "feature_496",
    "unit": 496,
    "label": "Acclaimed Character Dramas",
-   "description": "Movies moving up favor acclaimed character dramas, often about complicated relationships, families, or personal choices."
+   "description": "Movies moving up favor acclaimed character dramas, often about complicated relationships, families, or personal choices.",
+   "example": "The Talented Mr. Ripley (1999)"
   },
   {
    "cluster_id": "feature_500",
    "unit": 500,
    "label": "Crime Mystery Thrillers",
-   "description": "Movies moving up bring suspenseful crime and mystery stories, often centered on murder, investigations, or accusations."
+   "description": "Movies moving up bring suspenseful crime and mystery stories, often centered on murder, investigations, or accusations.",
+   "example": "The Invisible Guest (2016)"
   },
   {
    "cluster_id": "feature_501",
@@ -1390,13 +1571,15 @@
    "cluster_id": "feature_502",
    "unit": 502,
    "label": "Offbeat Story Films",
-   "description": "Movies with distinctive stories, dark twists, and touches of mystery, crime, science fiction, or comedy rise in your lists."
+   "description": "Movies with distinctive stories, dark twists, and touches of mystery, crime, science fiction, or comedy rise in your lists.",
+   "example": "Chinatown (1974)"
   },
   {
    "cluster_id": "feature_505",
    "unit": 505,
    "label": "Surreal Sci-Fi and Horror",
-   "description": "Movies that blend strange science-fiction worlds with unsettling horror and surreal fantasy rise in your recommendations."
+   "description": "Movies that blend strange science-fiction worlds with unsettling horror and surreal fantasy rise in your recommendations.",
+   "example": "The Wicker Man (1973)"
   },
   {
    "cluster_id": "feature_506",
@@ -1409,13 +1592,15 @@
    "cluster_id": "feature_508",
    "unit": 508,
    "label": "Brutal Survival Horror",
-   "description": "Movies with brutal horror and trapped or hunted victims rise, especially graphic survival stories from the 2000s."
+   "description": "Movies with brutal horror and trapped or hunted victims rise, especially graphic survival stories from the 2000s.",
+   "example": "Wolf Creek (2005)"
   },
   {
    "cluster_id": "feature_509",
    "unit": 509,
    "label": "Crowd-Pleasing Comedies",
-   "description": "Movies moving up favors include accessible comedies, romantic stories, musicals, and broad physical humor."
+   "description": "Movies moving up favors include accessible comedies, romantic stories, musicals, and broad physical humor.",
+   "example": "A League of Their Own (1992)"
   },
   {
    "cluster_id": "feature_511",
@@ -1435,37 +1620,43 @@
    "cluster_id": "feature_515",
    "unit": 515,
    "label": "Reflective Art-House Drama",
-   "description": "Movies moving up bring more reflective art-house dramas about relationships, family tensions, and moral conflict."
+   "description": "Movies moving up bring more reflective art-house dramas about relationships, family tensions, and moral conflict.",
+   "example": "Amour (2012)"
   },
   {
    "cluster_id": "feature_516",
    "unit": 516,
    "label": "Dark Offbeat Dramas",
-   "description": "Movies with dark, unconventional dramas and genre-bending stories rise, often exploring alienation, extreme behavior, or surreal events."
+   "description": "Movies with dark, unconventional dramas and genre-bending stories rise, often exploring alienation, extreme behavior, or surreal events.",
+   "example": "First Reformed (2017)"
   },
   {
    "cluster_id": "feature_517",
    "unit": 517,
    "label": "Reflective International Dramas",
-   "description": "Movies that move up favor reflective international dramas about relationships, identity, and existential questions."
+   "description": "Movies that move up favor reflective international dramas about relationships, identity, and existential questions.",
+   "example": "Three Colors: Red (1994)"
   },
   {
    "cluster_id": "feature_520",
    "unit": 520,
    "label": "Ensemble Character Dramas",
-   "description": "Movies moving up favor human dramas about tangled relationships, personal struggles, and richly drawn groups of characters."
+   "description": "Movies moving up favor human dramas about tangled relationships, personal struggles, and richly drawn groups of characters.",
+   "example": "Days of Heaven (1978)"
   },
   {
    "cluster_id": "feature_521",
    "unit": 521,
    "label": "Crime Classics and Thrillers",
-   "description": "Movies move toward acclaimed crime classics and tense dramas, including noir, heist, and character-driven stories."
+   "description": "Movies move toward acclaimed crime classics and tense dramas, including noir, heist, and character-driven stories.",
+   "example": "Citizen Kane (1941)"
   },
   {
    "cluster_id": "feature_522",
    "unit": 522,
    "label": "Romance and Relationship Dramas",
-   "description": "Movies moving this control up favors include romances and relationship dramas, along with several Divergent films."
+   "description": "Movies moving this control up favors include romances and relationship dramas, along with several Divergent films.",
+   "example": "Insurgent (2015)"
   },
   {
    "cluster_id": "feature_523",
@@ -1478,79 +1669,92 @@
    "cluster_id": "feature_525",
    "unit": 525,
    "label": "Socially Sharp Dramas",
-   "description": "Movies with social tensions, sharp comedy, and turbulent personal or political stories rise in your recommendations."
+   "description": "Movies with social tensions, sharp comedy, and turbulent personal or political stories rise in your recommendations.",
+   "example": "Triangle of Sadness (2022)"
   },
   {
    "cluster_id": "feature_528",
    "unit": 528,
    "label": "Witty Genre Comedies",
-   "description": "Movies moving this up favors witty comedies, often mixed with action, fantasy, horror, or science fiction."
+   "description": "Movies moving this up favors witty comedies, often mixed with action, fantasy, horror, or science fiction.",
+   "example": "Scott Pilgrim vs. the World (2010)"
   },
   {
    "cluster_id": "feature_529",
    "unit": 529,
    "label": "Action Thrillers and Dramas",
-   "description": "Movies with action, crime, and suspense rise alongside survival stories and relationship-focused dramas."
+   "description": "Movies with action, crime, and suspense rise alongside survival stories and relationship-focused dramas.",
+   "example": "Nobody (2021)"
   },
   {
    "cluster_id": "feature_538",
    "unit": 538,
    "label": "Cult Horror",
-   "description": "Movies become more focused on cult horror, including disturbing science-fiction, body-horror, and supernatural stories."
+   "description": "Movies become more focused on cult horror, including disturbing science-fiction, body-horror, and supernatural stories.",
+   "example": "Re-Animator (1985)"
   },
   {
    "cluster_id": "feature_542",
    "unit": 542,
    "label": "Tense True-Story Dramas",
-   "description": "Movies with moving this control up lean toward tense dramas and thrillers about real events, investigations, and political conflict."
+   "description": "Movies with moving this control up lean toward tense dramas and thrillers about real events, investigations, and political conflict.",
+   "example": "The Man from U.N.C.L.E. (2015)"
   },
   {
    "cluster_id": "feature_544",
    "unit": 544,
    "label": "Sexually Frank Dramas",
-   "description": "Movies featuring explicit sexuality, unconventional desire, and complicated relationships rise in your lists."
+   "description": "Movies featuring explicit sexuality, unconventional desire, and complicated relationships rise in your lists.",
+   "example": "Secretary (2002)"
   },
   {
    "cluster_id": "feature_545",
    "unit": 545,
    "label": "Thoughtful Historical Dramas",
-   "description": "Movies with weighty personal or historical stories rise, often set against a dramatic past or rugged landscape."
+   "description": "Movies with weighty personal or historical stories rise, often set against a dramatic past or rugged landscape.",
+   "example": "The Piano (1993)"
   },
   {
    "cluster_id": "feature_547",
    "unit": 547,
    "label": "Indian Crowd-Pleasing Dramas",
-   "description": "Movies moving up favor Indian dramas and comedies about personal growth, relationships, and achievement."
+   "description": "Movies moving up favor Indian dramas and comedies about personal growth, relationships, and achievement.",
+   "example": "3 Idiots (2009)"
   },
   {
    "cluster_id": "feature_548",
    "unit": 548,
    "label": "Bleak Modern Thrillers",
-   "description": "Movies moving this up favors recent, unsettling thrillers and horror alongside bleak, character-driven dramas."
+   "description": "Movies moving this up favors recent, unsettling thrillers and horror alongside bleak, character-driven dramas.",
+   "example": "Apostle (2018)"
   },
   {
    "cluster_id": "feature_549",
    "unit": 549,
    "label": "High-Stakes Human Stories",
-   "description": "Movies with moving this control up feature people facing dangerous crises, personal ordeals, or chances for redemption."
+   "description": "Movies with moving this control up feature people facing dangerous crises, personal ordeals, or chances for redemption.",
+   "example": "The Terminal (2004)"
   },
   {
    "cluster_id": "feature_553",
    "unit": 553,
    "label": "Dark Crime and Drama",
-   "description": "Movies with dark crime plots, tense conflicts, and troubled characters rise in your recommendations."
+   "description": "Movies with dark crime plots, tense conflicts, and troubled characters rise in your recommendations.",
+   "example": "The Piano Teacher (2001)"
   },
   {
    "cluster_id": "feature_556",
    "unit": 556,
    "label": "Ghibli Animated Adventures",
-   "description": "Movies with imaginative animated adventures, especially Studio Ghibli fantasy stories, rise in your recommendations."
+   "description": "Movies with imaginative animated adventures, especially Studio Ghibli fantasy stories, rise in your recommendations.",
+   "example": "Howl's Moving Castle (2004)"
   },
   {
    "cluster_id": "feature_557",
    "unit": 557,
    "label": "Whimsical Dark Fantasy",
-   "description": "Movies with whimsical dark fantasy, macabre comedy, and eerie animated worlds rise in your list."
+   "description": "Movies with whimsical dark fantasy, macabre comedy, and eerie animated worlds rise in your list.",
+   "example": "The Nightmare Before Christmas (1993)"
   },
   {
    "cluster_id": "feature_558",
@@ -1563,43 +1767,50 @@
    "cluster_id": "feature_560",
    "unit": 560,
    "label": "Big Emotional Dramas",
-   "description": "Movies moving up bring more acclaimed, emotionally weighty dramas, often with crime, war, or personal-struggle stories."
+   "description": "Movies moving up bring more acclaimed, emotionally weighty dramas, often with crime, war, or personal-struggle stories.",
+   "example": "Good Will Hunting (1997)"
   },
   {
    "cluster_id": "feature_561",
    "unit": 561,
    "label": "Offbeat Crime Comedies",
-   "description": "Movies that move up include offbeat crime comedies, especially quirky, darkly comic stories from the Coen brothers."
+   "description": "Movies that move up include offbeat crime comedies, especially quirky, darkly comic stories from the Coen brothers.",
+   "example": "O Brother, Where Art Thou? (2000)"
   },
   {
    "cluster_id": "feature_562",
    "unit": 562,
    "label": "Classic Character Dramas",
-   "description": "Movies moving up adds acclaimed character dramas, often about ambition, conflict, or complicated relationships."
+   "description": "Movies moving up adds acclaimed character dramas, often about ambition, conflict, or complicated relationships.",
+   "example": "The Lion in Winter (1968)"
   },
   {
    "cluster_id": "feature_568",
    "unit": 568,
    "label": "Offbeat Classics and Comedies",
-   "description": "Movies with quirky comedy, memorable classic drama, and heartfelt romance rise in your recommendations."
+   "description": "Movies with quirky comedy, memorable classic drama, and heartfelt romance rise in your recommendations.",
+   "example": "The Princess Bride (1987)"
   },
   {
    "cluster_id": "feature_570",
    "unit": 570,
    "label": "Brutal Revenge Thrillers",
-   "description": "Movies with brutal crime, revenge, and survival stories rise, especially dark, violent thrillers."
+   "description": "Movies with brutal crime, revenge, and survival stories rise, especially dark, violent thrillers.",
+   "example": "Blue Ruin (2013)"
   },
   {
    "cluster_id": "feature_572",
    "unit": 572,
    "label": "Recent Horror Thrillers",
-   "description": "Movies that move up are mostly recent horror and thriller stories, including supernatural scares and teen slasher films."
+   "description": "Movies that move up are mostly recent horror and thriller stories, including supernatural scares and teen slasher films.",
+   "example": "Fear Street Part Two: 1978 (2021)"
   },
   {
    "cluster_id": "feature_573",
    "unit": 573,
    "label": "War and Survival Dramas",
-   "description": "Movies adds recent war stories and true-life dramas about people enduring danger and overcoming extreme odds."
+   "description": "Movies adds recent war stories and true-life dramas about people enduring danger and overcoming extreme odds.",
+   "example": "Hacksaw Ridge (2016)"
   },
   {
    "cluster_id": "feature_577",
@@ -1612,31 +1823,36 @@
    "cluster_id": "feature_580",
    "unit": 580,
    "label": "Teen Social Comedies",
-   "description": "Movies moving this control up adds are mostly witty comedies about teen social life, romance, and finding your place."
+   "description": "Movies moving this control up adds are mostly witty comedies about teen social life, romance, and finding your place.",
+   "example": "Mean Girls (2004)"
   },
   {
    "cluster_id": "feature_581",
    "unit": 581,
    "label": "Rowdy Crime Comedies",
-   "description": "Movies brings up rowdy comedies with crime or action plots, often involving chaotic schemes and mismatched duos."
+   "description": "Movies brings up rowdy comedies with crime or action plots, often involving chaotic schemes and mismatched duos.",
+   "example": "We're the Millers (2013)"
   },
   {
    "cluster_id": "feature_582",
    "unit": 582,
    "label": "Romantic Drama With Twists",
-   "description": "Movies with complicated relationships and dramatic or suspenseful turns rise in your recommendations."
+   "description": "Movies with complicated relationships and dramatic or suspenseful turns rise in your recommendations.",
+   "example": "The English Patient (1996)"
   },
   {
    "cluster_id": "feature_583",
    "unit": 583,
    "label": "Tense Crime and War",
-   "description": "Movies with tense crime, thriller, and war stories rise, along with some action adventures and dramas."
+   "description": "Movies with tense crime, thriller, and war stories rise, along with some action adventures and dramas.",
+   "example": "Anthropoid (2016)"
   },
   {
    "cluster_id": "feature_585",
    "unit": 585,
    "label": "Reflective Japanese Animation",
-   "description": "Movies moving up favor reflective Japanese animation, especially intimate coming-of-age, family, and romance stories."
+   "description": "Movies moving up favor reflective Japanese animation, especially intimate coming-of-age, family, and romance stories.",
+   "example": "When Marnie Was There (2014)"
   },
   {
    "cluster_id": "feature_586",
@@ -1649,7 +1865,8 @@
    "cluster_id": "feature_587",
    "unit": 587,
    "label": "Offbeat Indie Dramas",
-   "description": "Movies moving up brings more offbeat dramas, cult films, documentaries, and distinctive independent stories into your list."
+   "description": "Movies moving up brings more offbeat dramas, cult films, documentaries, and distinctive independent stories into your list.",
+   "example": "The Holy Mountain (1973)"
   },
   {
    "cluster_id": "feature_588",
@@ -1662,13 +1879,15 @@
    "cluster_id": "feature_589",
    "unit": 589,
    "label": "Reality-Bending Comedies",
-   "description": "Movies with playful, reality-bending premises and comic stories of personal change rise in your recommendations."
+   "description": "Movies with playful, reality-bending premises and comic stories of personal change rise in your recommendations.",
+   "example": "The Truman Show (1998)"
   },
   {
    "cluster_id": "feature_591",
    "unit": 591,
    "label": "Children’s Fantasy Adventures",
-   "description": "Movies adds more child-friendly fantasy adventures, often featuring magical worlds, quests, and young heroes."
+   "description": "Movies adds more child-friendly fantasy adventures, often featuring magical worlds, quests, and young heroes.",
+   "example": "The Chronicles of Narnia: Prince Caspian (2008)"
   },
   {
    "cluster_id": "feature_594",
@@ -1681,13 +1900,15 @@
    "cluster_id": "feature_596",
    "unit": 596,
    "label": "Classic Drama and Crime",
-   "description": "Movies from earlier decades, especially dramatic crime stories and influential classics, rise in your recommendations."
+   "description": "Movies from earlier decades, especially dramatic crime stories and influential classics, rise in your recommendations.",
+   "example": "Rosemary's Baby (1968)"
   },
   {
    "cluster_id": "feature_600",
    "unit": 600,
    "label": "Relationship and Life Crises",
-   "description": "Movies with relationship struggles and personal turning points rise, often alongside romance, crime, or difficult family stories."
+   "description": "Movies with relationship struggles and personal turning points rise, often alongside romance, crime, or difficult family stories.",
+   "example": "Fifty Shades Darker (2017)"
   },
   {
    "cluster_id": "feature_603",
@@ -1700,79 +1921,92 @@
    "cluster_id": "feature_613",
    "unit": 613,
    "label": "Offbeat Social Satire",
-   "description": "Movies with offbeat humor and sharp social or dystopian themes rise, often blending comedy with science fiction or drama."
+   "description": "Movies with offbeat humor and sharp social or dystopian themes rise, often blending comedy with science fiction or drama.",
+   "example": "The Breakfast Club (1985)"
   },
   {
    "cluster_id": "feature_615",
    "unit": 615,
    "label": "Edgy Stand-Up Comedy",
-   "description": "Movies moving this up brings more irreverent stand-up specials from comics like Louis C.K., Bill Burr, and Dave Chappelle."
+   "description": "Movies moving this up brings more irreverent stand-up specials from comics like Louis C.K., Bill Burr, and Dave Chappelle.",
+   "example": "Louis C.K.: Chewed Up (2008)"
   },
   {
    "cluster_id": "feature_617",
    "unit": 617,
    "label": "High-Stakes Survival Thrillers",
-   "description": "Movies adds tense survival thrillers, often involving catastrophe, confinement, or an ominous threat."
+   "description": "Movies adds tense survival thrillers, often involving catastrophe, confinement, or an ominous threat.",
+   "example": "Bird Box (2018)"
   },
   {
    "cluster_id": "feature_618",
    "unit": 618,
    "label": "Irreverent Slacker Comedies",
-   "description": "Movies that move up bring more irreverent comedies about slackers, misfits, and offbeat misadventures."
+   "description": "Movies that move up bring more irreverent comedies about slackers, misfits, and offbeat misadventures.",
+   "example": "Clerks (1994)"
   },
   {
    "cluster_id": "feature_619",
    "unit": 619,
    "label": "Action-Comedy Adventures",
-   "description": "Movies become more likely to appear when they mix action and comedy with adventurous, often franchise-driven stories."
+   "description": "Movies become more likely to appear when they mix action and comedy with adventurous, often franchise-driven stories.",
+   "example": "Men in Black II (2002)"
   },
   {
    "cluster_id": "feature_621",
    "unit": 621,
    "label": "Offbeat Dramatic Stories",
-   "description": "Movies with distinctive dramatic stories rise, often blending in crime or mystery, alongside comedies and historical tales."
+   "description": "Movies with distinctive dramatic stories rise, often blending in crime or mystery, alongside comedies and historical tales.",
+   "example": "El Camino: A Breaking Bad Movie (2019)"
   },
   {
    "cluster_id": "feature_625",
    "unit": 625,
    "label": "Modern Horror Suspense",
-   "description": "Movies moving this up favors are mostly recent horror and thriller stories with eerie threats and tense survival situations."
+   "description": "Movies moving this up favors are mostly recent horror and thriller stories with eerie threats and tense survival situations.",
+   "example": "Get Out (2017)"
   },
   {
    "cluster_id": "feature_626",
    "unit": 626,
    "label": "Classic Suspense",
-   "description": "Movies moving this control up favors acclaimed mid-century suspense films, alongside a few classic dramas and romances."
+   "description": "Movies moving this control up favors acclaimed mid-century suspense films, alongside a few classic dramas and romances.",
+   "example": "Rear Window (1954)"
   },
   {
    "cluster_id": "feature_627",
    "unit": 627,
    "label": "High-Stakes Action Thrillers",
-   "description": "Movies that moving this control up favors are largely modern action thrillers, military missions, and survival blockbusters."
+   "description": "Movies that moving this control up favors are largely modern action thrillers, military missions, and survival blockbusters.",
+   "example": "Olympus Has Fallen (2013)"
   },
   {
    "cluster_id": "feature_631",
    "unit": 631,
    "label": "Intense Classic Dramas",
-   "description": "Movies with intense stories of crime, psychological turmoil, troubled lives, and classic dramatic conflicts rise in your list."
+   "description": "Movies with intense stories of crime, psychological turmoil, troubled lives, and classic dramatic conflicts rise in your list.",
+   "example": "Death Becomes Her (1992)"
   },
   {
    "cluster_id": "feature_636",
    "unit": 636,
    "label": "Spoof Comedies",
-   "description": "Movies that are broad spoofs and parodies move up, especially comedies from the 1980s and 1990s."
+   "description": "Movies that are broad spoofs and parodies move up, especially comedies from the 1980s and 1990s.",
+   "example": "The Naked Gun: From the Files of Police Squad! (1988)"
   },
   {
    "cluster_id": "feature_637",
    "unit": 637,
    "label": "True Stories of Struggle",
-   "description": "Movies moving up bring more dramas about people enduring hardship, injustice, imprisonment, war, or separation."
+   "description": "Movies moving up bring more dramas about people enduring hardship, injustice, imprisonment, war, or separation.",
+   "example": "The Pursuit of Happyness (2006)"
   },
   {
    "cluster_id": "feature_638",
    "unit": 638,
    "label": "Stand-Up Comedy Specials",
-   "description": "Movies moving this up favor stand-up comedy specials, especially those by John Mulaney and Bo Burnham."
+   "description": "Movies moving this up favor stand-up comedy specials, especially those by John Mulaney and Bo Burnham.",
+   "example": "John Mulaney: The Comeback Kid (2015)"
   },
   {
    "cluster_id": "feature_639",
@@ -1785,103 +2019,120 @@
    "cluster_id": "feature_644",
    "unit": 644,
    "label": "Popular Story-Driven Films",
-   "description": "Movies moving this control up favors are popular, story-driven dramas and comedies about relationships, crime, and personal crises."
+   "description": "Movies moving this control up favors are popular, story-driven dramas and comedies about relationships, crime, and personal crises.",
+   "example": "Titanic (1997)"
   },
   {
    "cluster_id": "feature_646",
    "unit": 646,
    "label": "Tarantino Crime Dramas",
-   "description": "Movies featuring violent crime, revenge, and dark humor rise, especially acclaimed films by Quentin Tarantino."
+   "description": "Movies featuring violent crime, revenge, and dark humor rise, especially acclaimed films by Quentin Tarantino.",
+   "example": "Django Unchained (2012)"
   },
   {
    "cluster_id": "feature_647",
    "unit": 647,
    "label": "Playful Sci-Fi Adventures",
-   "description": "Movies moving this up favors mix imaginative science fiction and fantasy with playful comedies and youthful adventures."
+   "description": "Movies moving this up favors mix imaginative science fiction and fantasy with playful comedies and youthful adventures.",
+   "example": "Mortal Kombat (1995)"
   },
   {
    "cluster_id": "feature_649",
    "unit": 649,
    "label": "Human Stories and Moral Choices",
-   "description": "Movies with human connection, moral conflict, or hard choices rise in your list, across dramas, comedies, and war stories."
+   "description": "Movies with human connection, moral conflict, or hard choices rise in your list, across dramas, comedies, and war stories.",
+   "example": "Hopscotch (1980)"
   },
   {
    "cluster_id": "feature_653",
    "unit": 653,
    "label": "Political and Historical Dramas",
-   "description": "Movies about political history, journalism, leadership, and other consequential real events rise in your recommendations."
+   "description": "Movies about political history, journalism, leadership, and other consequential real events rise in your recommendations.",
+   "example": "The Post (2017)"
   },
   {
    "cluster_id": "feature_657",
    "unit": 657,
    "label": "Personal Struggles and Relationships",
-   "description": "Movies moving up favor personal struggles, changing relationships, and character-driven dramas and comedies."
+   "description": "Movies moving up favor personal struggles, changing relationships, and character-driven dramas and comedies.",
+   "example": "Marriage Story (2019)"
   },
   {
    "cluster_id": "feature_659",
    "unit": 659,
    "label": "Offbeat Storytelling",
-   "description": "Movies with unusual, often genre-blending stories rise, from surreal animation and dark comedy to crime and romance."
+   "description": "Movies with unusual, often genre-blending stories rise, from surreal animation and dark comedy to crime and romance.",
+   "example": "On Your Mark (1995)"
   },
   {
    "cluster_id": "feature_660",
    "unit": 660,
    "label": "Immersive Documentaries and Thrillers",
-   "description": "Movies lean toward immersive documentaries, cerebral thrillers, and distinctive character dramas when this is moved up."
+   "description": "Movies lean toward immersive documentaries, cerebral thrillers, and distinctive character dramas when this is moved up.",
+   "example": "Samsara (2011)"
   },
   {
    "cluster_id": "feature_662",
    "unit": 662,
    "label": "Raunchy Party Comedies",
-   "description": "Movies that move up are mostly raunchy comedies about teen sex, wild parties, and irreverent misadventures."
+   "description": "Movies that move up are mostly raunchy comedies about teen sex, wild parties, and irreverent misadventures.",
+   "example": "American Pie (1999)"
   },
   {
    "cluster_id": "feature_663",
    "unit": 663,
    "label": "Gangster Crime Dramas",
-   "description": "Movies moving up favor acclaimed gangster and organized-crime dramas, including stories of mobsters, criminals, and their worlds."
+   "description": "Movies moving up favor acclaimed gangster and organized-crime dramas, including stories of mobsters, criminals, and their worlds.",
+   "example": "Casino (1995)"
   },
   {
    "cluster_id": "feature_665",
    "unit": 665,
    "label": "Moving Personal Dramas",
-   "description": "Movies with moving personal stories about love, hardship, redemption, and achievement rise in your recommendations."
+   "description": "Movies with moving personal stories about love, hardship, redemption, and achievement rise in your recommendations.",
+   "example": "Brother (1997)"
   },
   {
    "cluster_id": "feature_667",
    "unit": 667,
    "label": "Classic Horror",
-   "description": "Movies that move up are mainly classic horror films, including supernatural, slasher, and zombie favorites."
+   "description": "Movies that move up are mainly classic horror films, including supernatural, slasher, and zombie favorites.",
+   "example": "The Evil Dead (1981)"
   },
   {
    "cluster_id": "feature_668",
    "unit": 668,
    "label": "Explicit Relationship Dramas",
-   "description": "Movies with explicit, intense, or transgressive sexual relationships rise in your lists."
+   "description": "Movies with explicit, intense, or transgressive sexual relationships rise in your lists.",
+   "example": "Nymphomaniac: Volume II (2013)"
   },
   {
    "cluster_id": "feature_669",
    "unit": 669,
    "label": "Cerebral Sci-Fi Thrillers",
-   "description": "Movies moving this up favors include tense science-fiction stories, dystopian futures, and twisty crime thrillers."
+   "description": "Movies moving this up favors include tense science-fiction stories, dystopian futures, and twisty crime thrillers.",
+   "example": "Children of Men (2006)"
   },
   {
    "cluster_id": "feature_670",
    "unit": 670,
    "label": "Offbeat Comedies and Thrillers",
-   "description": "Movies moving this up favors include offbeat comedies alongside crime, thriller, and horror stories."
+   "description": "Movies moving this up favors include offbeat comedies alongside crime, thriller, and horror stories.",
+   "example": "Bowfinger (1999)"
   },
   {
    "cluster_id": "feature_671",
    "unit": 671,
    "label": "Darkly Comic Art-House Stories",
-   "description": "Movies moving this up favor darkly comic, character-driven art-house stories, alongside some animation and historical dramas."
+   "description": "Movies moving this up favor darkly comic, character-driven art-house stories, alongside some animation and historical dramas.",
+   "example": "Joker (2019)"
   },
   {
    "cluster_id": "feature_672",
    "unit": 672,
    "label": "Thoughtful Dramas and Comedies",
-   "description": "Movies moving this up favors thoughtful dramas and comedies, often with personal stories, romance, or unusual ideas."
+   "description": "Movies moving this up favors thoughtful dramas and comedies, often with personal stories, romance, or unusual ideas.",
+   "example": "Colette (2018)"
   },
   {
    "cluster_id": "feature_674",
@@ -1894,7 +2145,8 @@
    "cluster_id": "feature_675",
    "unit": 675,
    "label": "Socially Charged Dramas",
-   "description": "Movies with social conflict, political stakes, or intimate personal struggles rise, often alongside darkly comic dramas."
+   "description": "Movies with social conflict, political stakes, or intimate personal struggles rise, often alongside darkly comic dramas.",
+   "example": "BlacKkKlansman (2018)"
   },
   {
    "cluster_id": "feature_676",
@@ -1907,133 +2159,155 @@
    "cluster_id": "feature_682",
    "unit": 682,
    "label": "Acclaimed Dramatic Stories",
-   "description": "Movies moving up favor acclaimed dramas about ambition, crime, war, and personal struggles."
+   "description": "Movies moving up favor acclaimed dramas about ambition, crime, war, and personal struggles.",
+   "example": "Time of the Gypsies (1989)"
   },
   {
    "cluster_id": "feature_683",
    "unit": 683,
    "label": "Acclaimed Recent Dramas",
-   "description": "Movies moving this control up favors acclaimed recent dramas, often with dark comedy or unsettling themes."
+   "description": "Movies moving this control up favors acclaimed recent dramas, often with dark comedy or unsettling themes.",
+   "example": "The Banshees of Inisherin (2022)"
   },
   {
    "cluster_id": "feature_684",
    "unit": 684,
    "label": "Dark Crime and Action",
-   "description": "Movies with dark crime and action stories rise, including gritty thrillers, revenge tales, and animated science fiction."
+   "description": "Movies with dark crime and action stories rise, including gritty thrillers, revenge tales, and animated science fiction.",
+   "example": "World Record (2003)"
   },
   {
    "cluster_id": "feature_685",
    "unit": 685,
    "label": "Raunchy Buddy Comedies",
-   "description": "Movies moving this control up favors raunchy buddy comedies, often involving reckless friends, undercover work, or crime."
+   "description": "Movies moving this control up favors raunchy buddy comedies, often involving reckless friends, undercover work, or crime.",
+   "example": "21 Jump Street (2012)"
   },
   {
    "cluster_id": "feature_691",
    "unit": 691,
    "label": "Distinctive Drama Stories",
-   "description": "Movies moving this up brings in distinctive dramas about relationships, hardship, and journeys, including classic world cinema."
+   "description": "Movies moving this up brings in distinctive dramas about relationships, hardship, and journeys, including classic world cinema.",
+   "example": "Fitzcarraldo (1982)"
   },
   {
    "cluster_id": "feature_697",
    "unit": 697,
    "label": "Dark Crime Comedies and Thrillers",
-   "description": "Movies moving up feature a mix of dark crime stories, suspenseful thrillers, and offbeat comedies."
+   "description": "Movies moving up feature a mix of dark crime stories, suspenseful thrillers, and offbeat comedies.",
+   "example": "Vice (2018)"
   },
   {
    "cluster_id": "feature_698",
    "unit": 698,
    "label": "Raucous Crime Comedies",
-   "description": "Movies moving this control up favors raucous comedies and crime stories, often mixing outrageous humor with adult or criminal exploits."
+   "description": "Movies moving this control up favors raucous comedies and crime stories, often mixing outrageous humor with adult or criminal exploits.",
+   "example": "The Wolf of Wall Street (2013)"
   },
   {
    "cluster_id": "feature_701",
    "unit": 701,
    "label": "Music Biopics and True Stories",
-   "description": "Movies that move up include music biopics and popular dramas based on real people and events."
+   "description": "Movies that move up include music biopics and popular dramas based on real people and events.",
+   "example": "Bohemian Rhapsody (2018)"
   },
   {
    "cluster_id": "feature_704",
    "unit": 704,
    "label": "Independent Character Dramas",
-   "description": "Movies lean toward independent, character-focused dramas and comedies about personal choices and social struggles."
+   "description": "Movies lean toward independent, character-focused dramas and comedies about personal choices and social struggles.",
+   "example": "Okja (2017)"
   },
   {
    "cluster_id": "feature_706",
    "unit": 706,
    "label": "International Art-House Drama",
-   "description": "Movies moving up brings more international art-house dramas, including emotionally intense stories about family, society, and identity."
+   "description": "Movies moving up brings more international art-house dramas, including emotionally intense stories about family, society, and identity.",
+   "example": "Volver (2006)"
   },
   {
    "cluster_id": "feature_707",
    "unit": 707,
    "label": "Acclaimed True Stories",
-   "description": "Movies that move up include acclaimed documentaries and dramas about real events, social issues, and high-stakes personal stories."
+   "description": "Movies that move up include acclaimed documentaries and dramas about real events, social issues, and high-stakes personal stories.",
+   "example": "20 Feet from Stardom (2013)"
   },
   {
    "cluster_id": "feature_708",
    "unit": 708,
    "label": "Heartfelt Crowd-Pleasing Dramas",
-   "description": "Movies moving this control up favors popular, emotionally engaging dramas, often blended with romance, fantasy, or science fiction."
+   "description": "Movies moving this control up favors popular, emotionally engaging dramas, often blended with romance, fantasy, or science fiction.",
+   "example": "Unbreakable (2000)"
   },
   {
    "cluster_id": "feature_711",
    "unit": 711,
    "label": "International Character Dramas",
-   "description": "Movies moving up favor acclaimed international dramas and character-focused stories, often centered on young people or social hardship."
+   "description": "Movies moving up favor acclaimed international dramas and character-focused stories, often centered on young people or social hardship.",
+   "example": "Lilya 4-Ever (2002)"
   },
   {
    "cluster_id": "feature_714",
    "unit": 714,
    "label": "Classic Hollywood Drama",
-   "description": "Movies moving this control up favors include classic Hollywood dramas, romances, noirs, and wartime stories."
+   "description": "Movies moving this control up favors include classic Hollywood dramas, romances, noirs, and wartime stories.",
+   "example": "Out of the Past (1947)"
   },
   {
    "cluster_id": "feature_720",
    "unit": 720,
    "label": "Relationship Dramas and Comedies",
-   "description": "Movies moving up favor relationship-focused dramas and comedies, from romantic stories to family and friendship struggles."
+   "description": "Movies moving up favor relationship-focused dramas and comedies, from romantic stories to family and friendship struggles.",
+   "example": "Fences (2016)"
   },
   {
    "cluster_id": "feature_723",
    "unit": 723,
    "label": "80s Fantasy Adventures",
-   "description": "Movies that move up include 1980s fantasy adventures, magical comedies, and teen coming-of-age favorites."
+   "description": "Movies that move up include 1980s fantasy adventures, magical comedies, and teen coming-of-age favorites.",
+   "example": "The Goonies (1985)"
   },
   {
    "cluster_id": "feature_725",
    "unit": 725,
    "label": "Unvarnished Character Dramas",
-   "description": "Movies moving up bring more emotionally raw character dramas, often involving troubled lives, crime, or coming of age."
+   "description": "Movies moving up bring more emotionally raw character dramas, often involving troubled lives, crime, or coming of age.",
+   "example": "Tideland (2005)"
   },
   {
    "cluster_id": "feature_726",
    "unit": 726,
    "label": "Offbeat Thought-Provoking Films",
-   "description": "Movies moving up this control favors include offbeat dramas, philosophical stories, surreal films, and some speculative or war tales."
+   "description": "Movies moving up this control favors include offbeat dramas, philosophical stories, surreal films, and some speculative or war tales.",
+   "example": "Slacker (1991)"
   },
   {
    "cluster_id": "feature_729",
    "unit": 729,
    "label": "Serious, Tense Dramas",
-   "description": "Movies moving up bring more serious dramas, often tense mysteries or sci-fi stories, and fewer blockbuster action films."
+   "description": "Movies moving up bring more serious dramas, often tense mysteries or sci-fi stories, and fewer blockbuster action films.",
+   "example": "Moon (2009)"
   },
   {
    "cluster_id": "feature_731",
    "unit": 731,
    "label": "Serious Crime and War Dramas",
-   "description": "Movies moving up favor serious crime stories and grounded war dramas, alongside a broader mix of acclaimed dramatic films."
+   "description": "Movies moving up favor serious crime stories and grounded war dramas, alongside a broader mix of acclaimed dramatic films.",
+   "example": "The Irishman (2019)"
   },
   {
    "cluster_id": "feature_733",
    "unit": 733,
    "label": "Hard-Hitting True Stories",
-   "description": "Movies moving up favor intense dramas about war, injustice, and personal struggles, often based on real events."
+   "description": "Movies moving up favor intense dramas about war, injustice, and personal struggles, often based on real events.",
+   "example": "City of God (2002)"
   },
   {
    "cluster_id": "feature_735",
    "unit": 735,
    "label": "Genre-Blending Adventures",
-   "description": "Movies moving this up favors genre-blending adventures, from imaginative science fiction and fantasy to horror and comedy."
+   "description": "Movies moving this up favors genre-blending adventures, from imaginative science fiction and fantasy to horror and comedy.",
+   "example": "The Fly (1958)"
   },
   {
    "cluster_id": "feature_736",
@@ -2046,43 +2320,50 @@
    "cluster_id": "feature_740",
    "unit": 740,
    "label": "Big-Hearted Adventures",
-   "description": "Movies with lively adventures, heartfelt stories, and imaginative worlds rise in your recommendations."
+   "description": "Movies with lively adventures, heartfelt stories, and imaginative worlds rise in your recommendations.",
+   "example": "Taken (2008)"
   },
   {
    "cluster_id": "feature_742",
    "unit": 742,
    "label": "Whimsical Offbeat Comedies",
-   "description": "Movies moving this up favors quirky, whimsical comedies, often with eccentric families, odd adventures, or romance."
+   "description": "Movies moving this up favors quirky, whimsical comedies, often with eccentric families, odd adventures, or romance.",
+   "example": "Moonrise Kingdom (2012)"
   },
   {
    "cluster_id": "feature_748",
    "unit": 748,
    "label": "Classic Noir Dramas",
-   "description": "Movies moving up favors classic noir dramas, often mixing crime, romance, and mystery from the 1940s and 1950s."
+   "description": "Movies moving up favors classic noir dramas, often mixing crime, romance, and mystery from the 1940s and 1950s.",
+   "example": "Laura (1944)"
   },
   {
    "cluster_id": "feature_750",
    "unit": 750,
    "label": "Dark, Edgy Dramas",
-   "description": "Movies moving this control up brings forward are often dark, tense dramas and thrillers about troubled lives or conflict."
+   "description": "Movies moving this control up brings forward are often dark, tense dramas and thrillers about troubled lives or conflict.",
+   "example": "Hostel: Part II (2007)"
   },
   {
    "cluster_id": "feature_753",
    "unit": 753,
    "label": "Offbeat Genre Blends",
-   "description": "Movies with eccentric stories and blended drama, horror, crime, or mystery elements rise in your lists."
+   "description": "Movies with eccentric stories and blended drama, horror, crime, or mystery elements rise in your lists.",
+   "example": "Excision (2012)"
   },
   {
    "cluster_id": "feature_755",
    "unit": 755,
    "label": "Acclaimed Modern Story Films",
-   "description": "Movies up this control favors acclaimed modern stories, especially comedies and dramas with romance or imaginative premises."
+   "description": "Movies up this control favors acclaimed modern stories, especially comedies and dramas with romance or imaginative premises.",
+   "example": "Black Panther (2017)"
   },
   {
    "cluster_id": "feature_757",
    "unit": 757,
    "label": "Action-Thriller Operatives",
-   "description": "Movies adds more tense action thrillers about skilled operatives facing kidnappings, conspiracies, and personal revenge."
+   "description": "Movies adds more tense action thrillers about skilled operatives facing kidnappings, conspiracies, and personal revenge.",
+   "example": "The Equalizer (2014)"
   },
   {
    "cluster_id": "feature_760",
@@ -2095,73 +2376,85 @@
    "cluster_id": "feature_761",
    "unit": 761,
    "label": "High-Concept Sci-Fi Action",
-   "description": "Movies moving this control up favors are often action-packed science-fiction thrillers about extraordinary abilities or dystopian worlds."
+   "description": "Movies moving this control up favors are often action-packed science-fiction thrillers about extraordinary abilities or dystopian worlds.",
+   "example": "In Time (2011)"
   },
   {
    "cluster_id": "feature_762",
    "unit": 762,
    "label": "International Art-House Dramas",
-   "description": "Movies increasingly feature intimate, contemplative dramas from international art-house cinema."
+   "description": "Movies increasingly feature intimate, contemplative dramas from international art-house cinema.",
+   "example": "Rebels of the Neon God (1992)"
   },
   {
    "cluster_id": "feature_771",
    "unit": 771,
    "label": "Classic Slasher Horror",
-   "description": "Movies increasingly feature classic slasher horror, especially long-running 1980s franchises and masked or supernatural killers."
+   "description": "Movies increasingly feature classic slasher horror, especially long-running 1980s franchises and masked or supernatural killers.",
+   "example": "Child's Play (1988)"
   },
   {
    "cluster_id": "feature_772",
    "unit": 772,
    "label": "Tense Twists and Big Emotions",
-   "description": "Movies with suspenseful twists and high-stakes conflicts rise, alongside emotionally intense dramas and romances."
+   "description": "Movies with suspenseful twists and high-stakes conflicts rise, alongside emotionally intense dramas and romances.",
+   "example": "The Skin I Live In (2011)"
   },
   {
    "cluster_id": "feature_773",
    "unit": 773,
    "label": "Inventive Genre Comedies",
-   "description": "Movies moving this control up favors often mix comedy with imaginative genre stories, mysteries, or unusual twists."
+   "description": "Movies moving this control up favors often mix comedy with imaginative genre stories, mysteries, or unusual twists.",
+   "example": "Bo Burnham: Inside (2021)"
   },
   {
    "cluster_id": "feature_774",
    "unit": 774,
    "label": "Action War Adventures",
-   "description": "Movies with moving stories of survival, battles, and heroic missions rise in your recommendations."
+   "description": "Movies with moving stories of survival, battles, and heroic missions rise in your recommendations.",
+   "example": "The Patriot (2000)"
   },
   {
    "cluster_id": "feature_775",
    "unit": 775,
    "label": "Supernatural Horror",
-   "description": "Movies moving this up favors are mostly modern supernatural horror stories about hauntings, spirits, and otherworldly threats."
+   "description": "Movies moving this up favors are mostly modern supernatural horror stories about hauntings, spirits, and otherworldly threats.",
+   "example": "The Conjuring (2013)"
   },
   {
    "cluster_id": "feature_777",
    "unit": 777,
    "label": "Tense Suspense Thrillers",
-   "description": "Movies with tense threats, suspicious secrets, and desperate struggles for survival rise in your list."
+   "description": "Movies with tense threats, suspicious secrets, and desperate struggles for survival rise in your list.",
+   "example": "The Invisible Man (2020)"
   },
   {
    "cluster_id": "feature_780",
    "unit": 780,
    "label": "Thoughtful Character Dramas",
-   "description": "Movies that moving this control up favors are mostly thoughtful character dramas, often blended with comedy or romance."
+   "description": "Movies that moving this control up favors are mostly thoughtful character dramas, often blended with comedy or romance.",
+   "example": "Downfall (2004)"
   },
   {
    "cluster_id": "feature_782",
    "unit": 782,
    "label": "Character-Driven Comedy-Dramas",
-   "description": "Movies with personal, often funny stories about relationships, family, and people navigating everyday challenges rise higher."
+   "description": "Movies with personal, often funny stories about relationships, family, and people navigating everyday challenges rise higher.",
+   "example": "Young Adult (2011)"
   },
   {
    "cluster_id": "feature_783",
    "unit": 783,
    "label": "Mainstream Story Dramas",
-   "description": "Movies moving this up favors accessible, story-driven dramas, often mixed with fantasy, mystery, thriller, or comedy."
+   "description": "Movies moving this up favors accessible, story-driven dramas, often mixed with fantasy, mystery, thriller, or comedy.",
+   "example": "Wendell & Wild (2022)"
   },
   {
    "cluster_id": "feature_784",
    "unit": 784,
    "label": "Classic War and Crime Dramas",
-   "description": "Movies become more likely to appear when they are classic dramas about war, crime, or troubled antiheroes."
+   "description": "Movies become more likely to appear when they are classic dramas about war, crime, or troubled antiheroes.",
+   "example": "The Deer Hunter (1978)"
   },
   {
    "cluster_id": "feature_785",
@@ -2174,43 +2467,50 @@
    "cluster_id": "feature_786",
    "unit": 786,
    "label": "Offbeat Genre Comedies",
-   "description": "Movies moving up this control favors are irreverent comedies that mix laughs with action, horror, or fantasy."
+   "description": "Movies moving up this control favors are irreverent comedies that mix laughs with action, horror, or fantasy.",
+   "example": "Hot Fuzz (2007)"
   },
   {
    "cluster_id": "feature_788",
    "unit": 788,
    "label": "Supernatural Sci-Fi Horror",
-   "description": "Movies with this setting bring more eerie supernatural horror, often mixed with science fiction or psychological thrills."
+   "description": "Movies with this setting bring more eerie supernatural horror, often mixed with science fiction or psychological thrills.",
+   "example": "Us (2019)"
   },
   {
    "cluster_id": "feature_789",
    "unit": 789,
    "label": "Action Thrillers",
-   "description": "Movies featuring modern action, crime, and thriller stories rise, especially missions, revenge, and survival."
+   "description": "Movies featuring modern action, crime, and thriller stories rise, especially missions, revenge, and survival.",
+   "example": "The Old Guard (2020)"
   },
   {
    "cluster_id": "feature_791",
    "unit": 791,
    "label": "Deadly Survival Games",
-   "description": "Movies about people trapped in deadly games, rooms, or ordeals rise, especially horror-thrillers focused on survival."
+   "description": "Movies about people trapped in deadly games, rooms, or ordeals rise, especially horror-thrillers focused on survival.",
+   "example": "Cube Zero (2004)"
   },
   {
    "cluster_id": "feature_795",
    "unit": 795,
    "label": "Superhero Sci-Fi Action",
-   "description": "Movies moving up brings more superhero and science-fiction action, often with spectacular fantasy or disaster stakes."
+   "description": "Movies moving up brings more superhero and science-fiction action, often with spectacular fantasy or disaster stakes.",
+   "example": "Jupiter Ascending (2015)"
   },
   {
    "cluster_id": "feature_797",
    "unit": 797,
    "label": "Modern Love and Growing Up",
-   "description": "Movies moving this up brings more contemporary stories about romance, relationships, and growing up into your recommendations."
+   "description": "Movies moving this up brings more contemporary stories about romance, relationships, and growing up into your recommendations.",
+   "example": "The Perks of Being a Wallflower (2012)"
   },
   {
    "cluster_id": "feature_799",
    "unit": 799,
    "label": "Intimate Relationship Dramas",
-   "description": "Movies with intimate relationship and family stories, often blending drama with romance or gentle comedy, rise in your lists."
+   "description": "Movies with intimate relationship and family stories, often blending drama with romance or gentle comedy, rise in your lists.",
+   "example": "Phantom Thread (2017)"
   },
   {
    "cluster_id": "feature_801",
@@ -2223,7 +2523,8 @@
    "cluster_id": "feature_803",
    "unit": 803,
    "label": "European Art-House Drama",
-   "description": "Movies moving up bring more European art-house dramas, often exploring intimate relationships, grief, and personal change."
+   "description": "Movies moving up bring more European art-house dramas, often exploring intimate relationships, grief, and personal change.",
+   "example": "Three Colors: Blue (1993)"
   },
   {
    "cluster_id": "feature_804",
@@ -2243,31 +2544,36 @@
    "cluster_id": "feature_809",
    "unit": 809,
    "label": "Romantic Dramas and Comedies",
-   "description": "Movies moving up bring more popular romantic dramas and comedies, often centered on love, women, and personal change."
+   "description": "Movies moving up bring more popular romantic dramas and comedies, often centered on love, women, and personal change.",
+   "example": "The Help (2011)"
   },
   {
    "cluster_id": "feature_810",
    "unit": 810,
    "label": "High-Stakes Crime and Conflict",
-   "description": "Movies with moving crime plots, dangerous conflicts, and dramatic action rise in your recommendations."
+   "description": "Movies with moving crime plots, dangerous conflicts, and dramatic action rise in your recommendations.",
+   "example": "Once Upon a Time in America (1984)"
   },
   {
    "cluster_id": "feature_811",
    "unit": 811,
    "label": "Grounded Human Dramas",
-   "description": "Movies moving this up favors grounded dramas about real lives, difficult experiences, and personal struggles."
+   "description": "Movies moving this up favors grounded dramas about real lives, difficult experiences, and personal struggles.",
+   "example": "After the Sunset (2004)"
   },
   {
    "cluster_id": "feature_812",
    "unit": 812,
    "label": "Tense Survival Thrillers",
-   "description": "Movies with moving up lean toward tense thrillers about survival, danger, and people trapped in perilous situations."
+   "description": "Movies with moving up lean toward tense thrillers about survival, danger, and people trapped in perilous situations.",
+   "example": "The Shallows (2016)"
   },
   {
    "cluster_id": "feature_815",
    "unit": 815,
    "label": "Sci-Fi Action Adventures",
-   "description": "Movies lean more toward action-packed science-fiction adventures, including space missions, alien encounters, and futuristic conflicts."
+   "description": "Movies lean more toward action-packed science-fiction adventures, including space missions, alien encounters, and futuristic conflicts.",
+   "example": "Edge of Tomorrow (2014)"
   },
   {
    "cluster_id": "feature_817",
@@ -2280,19 +2586,22 @@
    "cluster_id": "feature_820",
    "unit": 820,
    "label": "High-Stakes Genre Dramas",
-   "description": "Movies become more likely to include dramatic genre stories about life-or-death stakes, conflict, and extraordinary worlds."
+   "description": "Movies become more likely to include dramatic genre stories about life-or-death stakes, conflict, and extraordinary worlds.",
+   "example": "Queen of the Damned (2002)"
   },
   {
    "cluster_id": "feature_822",
    "unit": 822,
    "label": "Emotional Romance and Sci-Fi",
-   "description": "Movies with emotionally intense romances and science-fiction stories rise, often involving troubled relationships, personal crises, or survival."
+   "description": "Movies with emotionally intense romances and science-fiction stories rise, often involving troubled relationships, personal crises, or survival.",
+   "example": "A Star Is Born (2018)"
   },
   {
    "cluster_id": "feature_825",
    "unit": 825,
    "label": "Offbeat Comedy",
-   "description": "Movies moving this control up favors include irreverent comedies, especially offbeat crime and stoner favorites."
+   "description": "Movies moving this control up favors include irreverent comedies, especially offbeat crime and stoner favorites.",
+   "example": "Office Space (1999)"
   },
   {
    "cluster_id": "feature_826",
@@ -2305,25 +2614,29 @@
    "cluster_id": "feature_827",
    "unit": 827,
    "label": "Serious Character Dramas",
-   "description": "Movies moving up bring more emotionally weighty character stories about relationships, hardship, crime, and moral conflict."
+   "description": "Movies moving up bring more emotionally weighty character stories about relationships, hardship, crime, and moral conflict.",
+   "example": "Nightmare Alley (1947)"
   },
   {
    "cluster_id": "feature_828",
    "unit": 828,
    "label": "Family Animation Adventures",
-   "description": "Movies with this setting bring up animated, family-friendly adventures and heartfelt stories about young people."
+   "description": "Movies with this setting bring up animated, family-friendly adventures and heartfelt stories about young people.",
+   "example": "Raya and the Last Dragon (2021)"
   },
   {
    "cluster_id": "feature_829",
    "unit": 829,
    "label": "Wong Kar-wai Romance",
-   "description": "Movies become more likely to appear, especially Wong Kar-wai romances and other reflective international dramas."
+   "description": "Movies become more likely to appear, especially Wong Kar-wai romances and other reflective international dramas.",
+   "example": "Chungking Express (1994)"
   },
   {
    "cluster_id": "feature_831",
    "unit": 831,
    "label": "Crime Action Thrillers",
-   "description": "Movies with crime-driven action and suspense rise, especially stories of gangs, violent schemes, and dangerous investigations."
+   "description": "Movies with crime-driven action and suspense rise, especially stories of gangs, violent schemes, and dangerous investigations.",
+   "example": "Blow (2001)"
   },
   {
    "cluster_id": "feature_832",
@@ -2336,31 +2649,36 @@
    "cluster_id": "feature_834",
    "unit": 834,
    "label": "Big-Hearted Crowd-Pleasers",
-   "description": "Movies with accessible stories, emotional stakes, or playful genre adventures get a boost in your recommendations."
+   "description": "Movies with accessible stories, emotional stakes, or playful genre adventures get a boost in your recommendations.",
+   "example": "Shaft (2019)"
   },
   {
    "cluster_id": "feature_836",
    "unit": 836,
    "label": "Twisty Crime Mysteries",
-   "description": "Movies with intricate crimes, murder investigations, and suspenseful twists rise in your list."
+   "description": "Movies with intricate crimes, murder investigations, and suspenseful twists rise in your list.",
+   "example": "Murder on the Orient Express (2017)"
   },
   {
    "cluster_id": "feature_837",
    "unit": 837,
    "label": "Family Fantasy Adventures",
-   "description": "Movies become more likely to include recent family adventures with animation, fantasy, and beloved storybook characters."
+   "description": "Movies become more likely to include recent family adventures with animation, fantasy, and beloved storybook characters.",
+   "example": "Aladdin (2019)"
   },
   {
    "cluster_id": "feature_838",
    "unit": 838,
    "label": "Recent Action Adventures",
-   "description": "Movies that move up are mostly recent action adventures, often mixing superhero, science-fiction, or fantasy elements."
+   "description": "Movies that move up are mostly recent action adventures, often mixing superhero, science-fiction, or fantasy elements.",
+   "example": "Shang-Chi and the Legend of the Ten Rings (2021)"
   },
   {
    "cluster_id": "feature_840",
    "unit": 840,
    "label": "Character-Driven Dramas and Comedies",
-   "description": "Movies with varied dramatic and comic stories rise, often mixing personal struggles with crime, action, or speculative elements."
+   "description": "Movies with varied dramatic and comic stories rise, often mixing personal struggles with crime, action, or speculative elements.",
+   "example": "Captain Fantastic (2016)"
   },
   {
    "cluster_id": "feature_841",
@@ -2373,37 +2691,43 @@
    "cluster_id": "feature_842",
    "unit": 842,
    "label": "Teen Rom-Coms",
-   "description": "Movies moving this up favors light teen romantic comedies, often about growing up, family, or fairy-tale romance."
+   "description": "Movies moving this up favors light teen romantic comedies, often about growing up, family, or fairy-tale romance.",
+   "example": "The Princess Diaries (2001)"
   },
   {
    "cluster_id": "feature_845",
    "unit": 845,
    "label": "Goofy 1990s Comedies",
-   "description": "Movies moving this up favors include goofy 1990s comedies, especially broad, slapstick stories about hapless underdogs."
+   "description": "Movies moving this up favors include goofy 1990s comedies, especially broad, slapstick stories about hapless underdogs.",
+   "example": "Billy Madison (1995)"
   },
   {
    "cluster_id": "feature_847",
    "unit": 847,
    "label": "Big Dramatic Adventures",
-   "description": "Movies with dramatic stakes, from historical battles and crime stories to emotionally charged relationships, rise higher."
+   "description": "Movies with dramatic stakes, from historical battles and crime stories to emotionally charged relationships, rise higher.",
+   "example": "Braveheart (1995)"
   },
   {
    "cluster_id": "feature_851",
    "unit": 851,
    "label": "Dark Psychological Films",
-   "description": "Movies that move up include unsettling psychological dramas, violent thrillers, and strange, reality-bending stories."
+   "description": "Movies that move up include unsettling psychological dramas, violent thrillers, and strange, reality-bending stories.",
+   "example": "Climax (2018)"
   },
   {
    "cluster_id": "feature_852",
    "unit": 852,
    "label": "Tense Action Dramas",
-   "description": "Movies with moving, high-stakes action and tense drama rise, including war missions, crime pursuits, and dangerous journeys."
+   "description": "Movies with moving, high-stakes action and tense drama rise, including war missions, crime pursuits, and dangerous journeys.",
+   "example": "Angel Heart (1987)"
   },
   {
    "cluster_id": "feature_855",
    "unit": 855,
    "label": "Adult Character Dramas",
-   "description": "Movies moving up brings more acclaimed character dramas, often about adult relationships, personal struggles, or crime."
+   "description": "Movies moving up brings more acclaimed character dramas, often about adult relationships, personal struggles, or crime.",
+   "example": "Bowling for Columbine (2002)"
   },
   {
    "cluster_id": "feature_858",
@@ -2423,13 +2747,15 @@
    "cluster_id": "feature_862",
    "unit": 862,
    "label": "Reflective Relationship Dramas",
-   "description": "Movies moving this control up favors often explore intimate relationships, personal struggles, and thoughtful drama."
+   "description": "Movies moving this control up favors often explore intimate relationships, personal struggles, and thoughtful drama.",
+   "example": "Winter Sleep (2014)"
   },
   {
    "cluster_id": "feature_864",
    "unit": 864,
    "label": "Crime and Power Dramas",
-   "description": "Movies with crime, power struggles, and high-stakes schemes rise, often blending drama with thriller elements."
+   "description": "Movies with crime, power struggles, and high-stakes schemes rise, often blending drama with thriller elements.",
+   "example": "The Founder (2016)"
   },
   {
    "cluster_id": "feature_865",
@@ -2442,43 +2768,50 @@
    "cluster_id": "feature_868",
    "unit": 868,
    "label": "Quirky Feel-Good Comedies",
-   "description": "Movies moving this control up favors include playful comedies, offbeat romances, and youthful stories of love and growing up."
+   "description": "Movies moving this control up favors include playful comedies, offbeat romances, and youthful stories of love and growing up.",
+   "example": "Miracle on 34th Street (1947)"
   },
   {
    "cluster_id": "feature_870",
    "unit": 870,
    "label": "Thrillers and Sci-Fi",
-   "description": "Movies moving this up favors include tense thrillers and science-fiction stories, alongside some romances and family films."
+   "description": "Movies moving this up favors include tense thrillers and science-fiction stories, alongside some romances and family films.",
+   "example": "The Purge: Anarchy (2014)"
   },
   {
    "cluster_id": "feature_871",
    "unit": 871,
    "label": "Mainstream Comedy and Drama",
-   "description": "Movies moving this control up favors include mainstream comedies alongside accessible family, relationship, and crime dramas."
+   "description": "Movies moving this control up favors include mainstream comedies alongside accessible family, relationship, and crime dramas.",
+   "example": "The Bad Sleep Well (1960)"
   },
   {
    "cluster_id": "feature_872",
    "unit": 872,
    "label": "Classic Action Adventures",
-   "description": "Movies that move up bring more classic action adventures and high-stakes action thrillers into your recommendations."
+   "description": "Movies that move up bring more classic action adventures and high-stakes action thrillers into your recommendations.",
+   "example": "Indiana Jones and the Last Crusade (1989)"
   },
   {
    "cluster_id": "feature_880",
    "unit": 880,
    "label": "Classic Epic Dramas",
-   "description": "Movies moving this up favors include classic dramas, sweeping historical epics, and reflective stories about public and private lives."
+   "description": "Movies moving this up favors include classic dramas, sweeping historical epics, and reflective stories about public and private lives.",
+   "example": "Casablanca (1942)"
   },
   {
    "cluster_id": "feature_885",
    "unit": 885,
    "label": "Animated Fantasy Adventures",
-   "description": "Movies moving this up favors are mostly animated family adventures with whimsical fantasy, comedy, and occasional musical elements."
+   "description": "Movies moving this up favors are mostly animated family adventures with whimsical fantasy, comedy, and occasional musical elements.",
+   "example": "Coraline (2009)"
   },
   {
    "cluster_id": "feature_886",
    "unit": 886,
    "label": "Lighthearted Comedy and Romance",
-   "description": "Movies moving this control up favors are often witty comedies, romantic stories, and cheerful family animation."
+   "description": "Movies moving this control up favors are often witty comedies, romantic stories, and cheerful family animation.",
+   "example": "Cinderella (1950)"
   },
   {
    "cluster_id": "feature_890",
@@ -2491,25 +2824,29 @@
    "cluster_id": "feature_891",
    "unit": 891,
    "label": "Spy And Buddy Comedies",
-   "description": "Movies gets more spy and buddy comedies, especially comic secret agents and mismatched partners in action."
+   "description": "Movies gets more spy and buddy comedies, especially comic secret agents and mismatched partners in action.",
+   "example": "Johnny English Reborn (2011)"
   },
   {
    "cluster_id": "feature_897",
    "unit": 897,
    "label": "Intimate Contemporary Dramas",
-   "description": "Movies that move up are mostly acclaimed contemporary dramas about intimate relationships, identity, and growing up."
+   "description": "Movies that move up are mostly acclaimed contemporary dramas about intimate relationships, identity, and growing up.",
+   "example": "Call Me by Your Name (2017)"
   },
   {
    "cluster_id": "feature_900",
    "unit": 900,
    "label": "Tense Human Dramas",
-   "description": "Movies with tense drama and thriller elements, often centered on danger, crime, or difficult personal struggles, rise in your list."
+   "description": "Movies with tense drama and thriller elements, often centered on danger, crime, or difficult personal struggles, rise in your list.",
+   "example": "You're Next (2011)"
   },
   {
    "cluster_id": "feature_901",
    "unit": 901,
    "label": "Period Romance Dramas",
-   "description": "Movies moving this control up favors are romance-centered dramas, often set in earlier eras and shaped by social expectations."
+   "description": "Movies moving this control up favors are romance-centered dramas, often set in earlier eras and shaped by social expectations.",
+   "example": "Pride & Prejudice (2005)"
   },
   {
    "cluster_id": "feature_903",
@@ -2522,31 +2859,36 @@
    "cluster_id": "feature_904",
    "unit": 904,
    "label": "Absurdist Classic Comedies",
-   "description": "Movies with absurdist humor and inventive classic-comedy style rise, especially Monty Python films and related offbeat favorites."
+   "description": "Movies with absurdist humor and inventive classic-comedy style rise, especially Monty Python films and related offbeat favorites.",
+   "example": "Monty Python's Life of Brian (1979)"
   },
   {
    "cluster_id": "feature_906",
    "unit": 906,
    "label": "Imaginative Animated Features",
-   "description": "Movies moving this up favors include imaginative animated features, especially acclaimed Japanese stories with fantasy, adventure, or romance."
+   "description": "Movies moving this up favors include imaginative animated features, especially acclaimed Japanese stories with fantasy, adventure, or romance.",
+   "example": "The Wind Rises (2013)"
   },
   {
    "cluster_id": "feature_907",
    "unit": 907,
    "label": "Indian Comedies and Dramas",
-   "description": "Movies moving this up favors include contemporary Indian comedies, romances, and dramas, along with a few major sci-fi films."
+   "description": "Movies moving this up favors include contemporary Indian comedies, romances, and dramas, along with a few major sci-fi films.",
+   "example": "Vicky Donor (2012)"
   },
   {
    "cluster_id": "feature_909",
    "unit": 909,
    "label": "Offbeat Genre Adventures",
-   "description": "Movies with fantastical, horror, science-fiction, or comic adventure premises rise in your recommendations."
+   "description": "Movies with fantastical, horror, science-fiction, or comic adventure premises rise in your recommendations.",
+   "example": "Ghost Rider: Spirit of Vengeance (2012)"
   },
   {
    "cluster_id": "feature_912",
    "unit": 912,
    "label": "Offbeat Genre-Bending Films",
-   "description": "Movies moving this up favors offbeat genre-bending stories, including dark horror, unusual sci-fi, and quirky comedy."
+   "description": "Movies moving this up favors offbeat genre-bending stories, including dark horror, unusual sci-fi, and quirky comedy.",
+   "example": "eXistenZ (1999)"
   },
   {
    "cluster_id": "feature_913",
@@ -2559,7 +2901,8 @@
    "cluster_id": "feature_915",
    "unit": 915,
    "label": "Emotional Classics",
-   "description": "Movies moving up this setting favors emotionally resonant dramas, often blending romance or war with their stories."
+   "description": "Movies moving up this setting favors emotionally resonant dramas, often blending romance or war with their stories.",
+   "example": "The Graduate (1967)"
   },
   {
    "cluster_id": "feature_922",
@@ -2572,13 +2915,15 @@
    "cluster_id": "feature_924",
    "unit": 924,
    "label": "Sci-Fi Adventure Heroes",
-   "description": "Movies moving up brings more action-packed science-fiction adventures, often featuring heroes, fantasy worlds, or playful comedy."
+   "description": "Movies moving up brings more action-packed science-fiction adventures, often featuring heroes, fantasy worlds, or playful comedy.",
+   "example": "Alita: Battle Angel (2019)"
   },
   {
    "cluster_id": "feature_929",
    "unit": 929,
    "label": "Mainstream 2000s Comedies",
-   "description": "Movies lean toward popular 2000s comedies, including relationship, family, and buddy comedies."
+   "description": "Movies lean toward popular 2000s comedies, including relationship, family, and buddy comedies.",
+   "example": "Elf (2003)"
   },
   {
    "cluster_id": "feature_930",
@@ -2598,55 +2943,64 @@
    "cluster_id": "feature_936",
    "unit": 936,
    "label": "Gritty Crime and War",
-   "description": "Movies with gritty crime stories and intense war dramas rise, especially acclaimed films from the 1990s."
+   "description": "Movies with gritty crime stories and intense war dramas rise, especially acclaimed films from the 1990s.",
+   "example": "Trainspotting (1996)"
   },
   {
    "cluster_id": "feature_938",
    "unit": 938,
    "label": "Quirky Comedies and Romances",
-   "description": "Movies become more likely to include quirky comedies and romances, from playful farces to classic love stories."
+   "description": "Movies become more likely to include quirky comedies and romances, from playful farces to classic love stories.",
+   "example": "Thank You for Smoking (2006)"
   },
   {
    "cluster_id": "feature_941",
    "unit": 941,
    "label": "Modern Biographical Dramas",
-   "description": "Movies moving up brings more recent biographical dramas, political stories, and character-focused films to the top."
+   "description": "Movies moving up brings more recent biographical dramas, political stories, and character-focused films to the top.",
+   "example": "Vice (2018)"
   },
   {
    "cluster_id": "feature_945",
    "unit": 945,
    "label": "Feel-Good Growing-Up Stories",
-   "description": "Movies moving up brings in warm comedies and dramas about growing up, family bonds, and finding a fresh start."
+   "description": "Movies moving up brings in warm comedies and dramas about growing up, family bonds, and finding a fresh start.",
+   "example": "Matilda (1996)"
   },
   {
    "cluster_id": "feature_947",
    "unit": 947,
    "label": "Sharp Social Dramas",
-   "description": "Movies with sharp social observations, strained relationships, and darkly comic or unsettling situations rise in your list."
+   "description": "Movies with sharp social observations, strained relationships, and darkly comic or unsettling situations rise in your list.",
+   "example": "Triangle of Sadness (2022)"
   },
   {
    "cluster_id": "feature_948",
    "unit": 948,
    "label": "Epic Action Adventures",
-   "description": "Movies that moving this control up favors include sweeping action adventures, science-fiction stories, and historical battles."
+   "description": "Movies that moving this control up favors include sweeping action adventures, science-fiction stories, and historical battles.",
+   "example": "Blade Runner 2049 (2017)"
   },
   {
    "cluster_id": "feature_949",
    "unit": 949,
    "label": "Dark Genre Adventures",
-   "description": "Movies lean toward suspenseful horror, crime, and science-fiction adventures, with some animated and family-friendly picks."
+   "description": "Movies lean toward suspenseful horror, crime, and science-fiction adventures, with some animated and family-friendly picks.",
+   "example": "Ralph Breaks the Internet (2018)"
   },
   {
    "cluster_id": "feature_950",
    "unit": 950,
    "label": "Heartwarming Animated Adventures",
-   "description": "Movies with moving up are more often family-friendly animated adventures and heartfelt stories about friendship, family, and growth."
+   "description": "Movies with moving up are more often family-friendly animated adventures and heartfelt stories about friendship, family, and growth.",
+   "example": "Soul (2020)"
   },
   {
    "cluster_id": "feature_951",
    "unit": 951,
    "label": "Gritty Human Dramas",
-   "description": "Movies moving up favor gritty human dramas and dark comedies about personal conflict, social pressure, and war."
+   "description": "Movies moving up favor gritty human dramas and dark comedies about personal conflict, social pressure, and war.",
+   "example": "Day of the Wacko (2002)"
   },
   {
    "cluster_id": "feature_953",
@@ -2659,61 +3013,71 @@
    "cluster_id": "feature_954",
    "unit": 954,
    "label": "Witty Crime Comedies",
-   "description": "Movies adds witty crime comedies and offbeat, darkly comic stories to your recommendations."
+   "description": "Movies adds witty crime comedies and offbeat, darkly comic stories to your recommendations.",
+   "example": "What We Do in the Shadows (2014)"
   },
   {
    "cluster_id": "feature_955",
    "unit": 955,
    "label": "Animated Speculative Adventures",
-   "description": "Movies moving up favor animated adventures with imaginative worlds, unusual beings, and science-fiction or fantasy themes."
+   "description": "Movies moving up favor animated adventures with imaginative worlds, unusual beings, and science-fiction or fantasy themes.",
+   "example": "9 (2009)"
   },
   {
    "cluster_id": "feature_957",
    "unit": 957,
    "label": "Fast-Paced Crime Action",
-   "description": "Movies with high-speed crime plots and hard-driving action rise, especially films in the Fast & Furious series."
+   "description": "Movies with high-speed crime plots and hard-driving action rise, especially films in the Fast & Furious series.",
+   "example": "Fast Five (2011)"
   },
   {
    "cluster_id": "feature_958",
    "unit": 958,
    "label": "Popular Comedy and Drama",
-   "description": "Movies up includes well-liked comedies and dramas, often blending in crime, romance, or thriller elements."
+   "description": "Movies up includes well-liked comedies and dramas, often blending in crime, romance, or thriller elements.",
+   "example": "Life Is Beautiful (1997)"
   },
   {
    "cluster_id": "feature_961",
    "unit": 961,
    "label": "Buddy Comedy",
-   "description": "Movies with mismatched friends, relatives, and partners get a boost, especially in broad comedy and comic action."
+   "description": "Movies with mismatched friends, relatives, and partners get a boost, especially in broad comedy and comic action.",
+   "example": "Ride Along (2014)"
   },
   {
    "cluster_id": "feature_964",
    "unit": 964,
    "label": "Cerebral Drama and Sci-Fi",
-   "description": "Movies moving this up favors include cerebral dramas and mind-bending science-fiction and crime thrillers."
+   "description": "Movies moving this up favors include cerebral dramas and mind-bending science-fiction and crime thrillers.",
+   "example": "Kill Your Darlings (2013)"
   },
   {
    "cluster_id": "feature_971",
    "unit": 971,
    "label": "Superhero Sci-Fi Adventures",
-   "description": "Movies that move up feature superheroes, cosmic threats, and fantastical science-fiction adventures, often in major franchises."
+   "description": "Movies that move up feature superheroes, cosmic threats, and fantastical science-fiction adventures, often in major franchises.",
+   "example": "Captain Marvel (2018)"
   },
   {
    "cluster_id": "feature_975",
    "unit": 975,
    "label": "Human Stories and Dramas",
-   "description": "Movies moving up here lean toward human stories of family, relationships, personal change, and historical events, often with humor."
+   "description": "Movies moving up here lean toward human stories of family, relationships, personal change, and historical events, often with humor.",
+   "example": "True Grit (2010)"
   },
   {
    "cluster_id": "feature_977",
    "unit": 977,
    "label": "Classic Dystopian Sci-Fi",
-   "description": "Movies featuring bleak future societies, technological control, and science-fiction adventures rise in your recommendations."
+   "description": "Movies featuring bleak future societies, technological control, and science-fiction adventures rise in your recommendations.",
+   "example": "Soylent Green (1973)"
   },
   {
    "cluster_id": "feature_980",
    "unit": 980,
    "label": "Twisty Genre Mix",
-   "description": "Movies moving this up adds a varied mix of comedies, thrillers, and sci-fi stories, often built around unusual high-stakes plots."
+   "description": "Movies moving this up adds a varied mix of comedies, thrillers, and sci-fi stories, often built around unusual high-stakes plots.",
+   "example": "Murder Mystery (2019)"
   },
   {
    "cluster_id": "feature_981",
@@ -2733,43 +3097,50 @@
    "cluster_id": "feature_984",
    "unit": 984,
    "label": "Dark Coming-of-Age Stories",
-   "description": "Movies lean toward dark relationship dramas, unsettling thrillers, crime stories, and comedies about young people or social life."
+   "description": "Movies lean toward dark relationship dramas, unsettling thrillers, crime stories, and comedies about young people or social life.",
+   "example": "We Need to Talk About Kevin (2011)"
   },
   {
    "cluster_id": "feature_986",
    "unit": 986,
    "label": "Eerie Horror Mysteries",
-   "description": "Movies that move this up lean toward eerie horror and mystery thrillers involving strange, frightening, or supernatural events."
+   "description": "Movies that move this up lean toward eerie horror and mystery thrillers involving strange, frightening, or supernatural events.",
+   "example": "Twelve Monkeys (1995)"
   },
   {
    "cluster_id": "feature_988",
    "unit": 988,
    "label": "Crime and Suspense Dramas",
-   "description": "Movies with gripping crime plots, deception, and high-stakes suspense rise in recommendations."
+   "description": "Movies with gripping crime plots, deception, and high-stakes suspense rise in recommendations.",
+   "example": "Lord of War (2005)"
   },
   {
    "cluster_id": "feature_990",
    "unit": 990,
    "label": "Mind-Bending Anime",
-   "description": "Movies that move up are mostly Japanese anime, often featuring futuristic worlds, psychological twists, or intense science-fiction stories."
+   "description": "Movies that move up are mostly Japanese anime, often featuring futuristic worlds, psychological twists, or intense science-fiction stories.",
+   "example": "Akira (1988)"
   },
   {
    "cluster_id": "feature_992",
    "unit": 992,
    "label": "Action-Comedy Capers",
-   "description": "Movies that are witty action-comedies and crime capers rise, especially modern spy and undercover adventures."
+   "description": "Movies that are witty action-comedies and crime capers rise, especially modern spy and undercover adventures.",
+   "example": "Kingsman: The Secret Service (2015)"
   },
   {
    "cluster_id": "feature_995",
    "unit": 995,
    "label": "Epic War Dramas",
-   "description": "Movies become more likely to include popular, battle-driven dramas about wars, historical conflicts, and military heroism."
+   "description": "Movies become more likely to include popular, battle-driven dramas about wars, historical conflicts, and military heroism.",
+   "example": "Gladiator (2000)"
   },
   {
    "cluster_id": "feature_996",
    "unit": 996,
    "label": "Complicated Relationships",
-   "description": "Movies about tangled romances and relationships rise, often with sharp comedy or serious emotional consequences."
+   "description": "Movies about tangled romances and relationships rise, often with sharp comedy or serious emotional consequences.",
+   "example": "Vicky Cristina Barcelona (2008)"
   },
   {
    "cluster_id": "feature_999",
@@ -2782,55 +3153,64 @@
    "cluster_id": "feature_1001",
    "unit": 1001,
    "label": "Popular, Emotional Stories",
-   "description": "Movies moving this control up favors popular, emotionally engaging stories, from family films to prison dramas and action adventures."
+   "description": "Movies moving this control up favors popular, emotionally engaging stories, from family films to prison dramas and action adventures.",
+   "example": "Armageddon (1998)"
   },
   {
    "cluster_id": "feature_1003",
    "unit": 1003,
    "label": "Historical and Social Dramas",
-   "description": "Movies moving this control up favors include historical and political dramas alongside comedies and family entertainment."
+   "description": "Movies moving this control up favors include historical and political dramas alongside comedies and family entertainment.",
+   "example": "The Great Hack (2019)"
   },
   {
    "cluster_id": "feature_1006",
    "unit": 1006,
    "label": "Emotional Character Dramas",
-   "description": "Movies moving this up favors emotionally intense character dramas, including stories about family, relationships, and social hardship."
+   "description": "Movies moving this up favors emotionally intense character dramas, including stories about family, relationships, and social hardship.",
+   "example": "Short Term 12 (2013)"
   },
   {
    "cluster_id": "feature_1009",
    "unit": 1009,
    "label": "Romantic Comedy Favorites",
-   "description": "Movies moving up favor popular romantic comedies and warm relationship dramas, often centered on love and personal growth."
+   "description": "Movies moving up favor popular romantic comedies and warm relationship dramas, often centered on love and personal growth.",
+   "example": "Love Actually (2003)"
   },
   {
    "cluster_id": "feature_1010",
    "unit": 1010,
    "label": "Emotional Romance Dramas",
-   "description": "Movies moving this control up favors are emotional romances, often tested by illness, loss, or life-changing events."
+   "description": "Movies moving this control up favors are emotional romances, often tested by illness, loss, or life-changing events.",
+   "example": "Me Before You (2016)"
   },
   {
    "cluster_id": "feature_1014",
    "unit": 1014,
    "label": "Troubled Mind Thrillers",
-   "description": "Movies with troubled characters, altered realities, and unsettling psychological conflicts rise in your lists."
+   "description": "Movies with troubled characters, altered realities, and unsettling psychological conflicts rise in your lists.",
+   "example": "Requiem for a Dream (2000)"
   },
   {
    "cluster_id": "feature_1015",
    "unit": 1015,
    "label": "Classic Suspense Thrillers",
-   "description": "Movies moving this up adds are mostly classic suspense thrillers built around murder, deception, and dangerous mysteries."
+   "description": "Movies moving this up adds are mostly classic suspense thrillers built around murder, deception, and dangerous mysteries.",
+   "example": "Dial M for Murder (1954)"
   },
   {
    "cluster_id": "feature_1019",
    "unit": 1019,
    "label": "High-Concept Modern Stories",
-   "description": "Movies moving up this control favors modern dramas and comedies with unusual, speculative, or life-changing premises."
+   "description": "Movies moving up this control favors modern dramas and comedies with unusual, speculative, or life-changing premises.",
+   "example": "Cloud Atlas (2012)"
   },
   {
    "cluster_id": "feature_1023",
    "unit": 1023,
    "label": "Contemporary Human Dramas",
-   "description": "Movies moving up favor contemporary dramas about personal relationships, difficult choices, and real-world events."
+   "description": "Movies moving up favor contemporary dramas about personal relationships, difficult choices, and real-world events.",
+   "example": "Undone (2019)"
   }
  ],
  "other_names": {

@@ -111,7 +111,7 @@ def create_app() -> flask.Flask:
         "STUDY_AUTHOR_NAME", "Václav Stibor"
     )
     app.config["STUDY_AUTHOR_CONTACT"] = os.environ.get(
-        "STUDY_AUTHOR_CONTACT", "vaclav.stibor@student.cuni.cz"
+        "STUDY_AUTHOR_CONTACT", "vaclav.stibor647@student.cuni.cz"
     )
 
     @app.context_processor

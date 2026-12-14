@@ -190,9 +190,12 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
     if resolved in INTERVENTION_AWARE_CACHE:
         return INTERVENTION_AWARE_CACHE[resolved]
     path, raw, rows = _read_intervention_aware_file(resolved)
-    # Features that share a label are never merged. Each shows its label with one of its most promoted movies
-    # ("Label · e.g. Movie"; the file's "example"), so that two controls never look the same on the page. The name
-    # written by the naming model stays in "name".
+    # Features that share a label are never merged. A feature shows its label with one of its most promoted movies
+    # ("Label · e.g. Movie"; the file's "example") whenever the file gives one: since 2026-12-14 it does for every
+    # feature (the supervisor's feedback: the example on every slider), and a feature that shares its label must have
+    # one, so that two controls never look the same on the page. The name written by the naming model stays in "name".
+    # "rule_text" is the text as it was shown before that date (the movie only where the label is shared): the word rule
+    # that picks the sliders of a screen (features.py) reads it, so the same sliders are offered as before.
     label_count = {}
     for r in rows:
         label_count[r["label"].lower()] = label_count.get(r["label"].lower(), 0) + 1
@@ -202,9 +205,11 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
         unit = int(r["unit"])
         cid = feature_cluster_id(unit)
         shares = label_count[r["label"].lower()] > 1
-        if shares and not str(r.get("example", "")).strip():
+        example = str(r.get("example", "")).strip()
+        if shares and not example:
             raise RuntimeError(f"Intervention-aware catalogue {path}: feature {unit} shares its label and has no example.")
-        shown = f"{r['label']} · e.g. {r['example']}" if shares else r["label"]
+        shown = f"{r['label']} · e.g. {example}" if example else r["label"]
+        rule_text = shown if shares else r["label"]
         if shown.lower() in shown_labels:
             raise RuntimeError(f"Intervention-aware catalogue {path}: two controls would show the same text ({shown}).")
         shown_labels.add(shown.lower())
@@ -213,6 +218,7 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
                 "cluster_id": cid,
                 "label": shown,
                 "name": r["label"],
+                "rule_text": rule_text,
                 "description": r.get("description", ""),
                 "neuron_ids": [unit],
                 "support": 1,

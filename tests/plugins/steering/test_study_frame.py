@@ -1,5 +1,7 @@
-"""The frame of the steering page (2026-12-11, the supervisor's feedback): one instruction per step, one main button in one
-place, a select step on every list, two complete rows, the control dimmed by opacity and `inert`. Torch-free: the template is
+"""The frame of the steering page (2026-12-11, the supervisor's feedback): one instruction per step, a select step on every
+list, two complete rows, the control dimmed by opacity and `inert`. Since 2026-12-14 (his second feedback: the button at the
+bottom right was overlooked, the instruction was far from where it is used) the two steps are two numbered lines, each with
+its instruction, a short status and its button; the bar at the bottom is gone. Torch-free: the template is
 rendered with jinja, the pure functions are cut out of it and run in node, the stylesheet is read as text.
 The inside of the three controls (S, T, C) is pinned in test_console_page.py and the tests of each control."""
 
@@ -38,26 +40,38 @@ def _page(kind, step="select", raw=False, **extra):
 
 # ---- the order of the regions and the one instruction -----------------------------------------------------------------
 
-REGIONS = ['id="steer-head"', 'id="goal-reminder"', 'id="instruction"', 'id="recommendations-section"', 'id="steering-panel"',
-           'id="prev-adjustments"', 'id="steer-foot"']
+# line 1 (select, Continue) is above the list; line 2 (steer, Update recommendations) is above what it is about: the control
+# in S and T, the list in C, whose marks are on the cards
+LIST, LINE2 = 'id="recommendations-section"', 'id="step-steer"'
+REGIONS = {kind: ['id="steer-head"', 'id="goal-reminder"', 'id="step-select"', 'id="instruction"',
+                  *([LINE2, LIST] if kind == "C" else [LIST, LINE2]), 'id="steering-panel"', 'id="prev-adjustments"']
+           for kind in "STC"}
 
 
 @pytest.mark.parametrize("kind", ["S", "T", "C"])
 @pytest.mark.parametrize("step", ["select", "steer", "final"])
 def test_the_regions_come_in_the_order_of_the_page_and_of_the_tab_key(kind, step):
     page = _page(kind, step)
-    at = [page.index(r) for r in REGIONS if r != 'id="steering-panel"' or step != "final" or r in page]
+    at = [page.index(r) for r in REGIONS[kind]]
     assert at == sorted(at), (kind, step)
-    # the control sits after the list and before the foot, so the tab key goes list, control, history, main button
+    assert 'id="steer-foot"' not in page and "sticky-foot" not in page       # no bar at the bottom of this page
+    # the control sits after the list; each button stands in its step's line, after the sentence and the status
     assert page.index('id="steering-lock-target"') > page.index('id="recs-single"')
-    assert page.index('id="apply-btn"') > page.index('id="prev-adjustments"')
+    line1 = page[page.index('id="step-select"'):page.index("</div>", page.index('id="step-select"'))]
+    line2 = page[page.index(LINE2):page.index('id="steering-panel"' if kind != "C" else LIST)]
+    assert line1.index('id="instruction"') < line1.index('id="select-status"') < line1.index('id="approve-preferences-btn"')
+    assert line2.index('id="steer-instruction"') < line2.index('id="foot-status"') < line2.index('id="apply-btn"')
+    assert 'id="final-continue"' in line1 and line1.count('class="step-num"') == line2.count('class="step-num"') == 1
 
 
-@pytest.mark.parametrize("kind", ["S", "T", "C"])
-def test_one_instruction_sentence_and_no_second_one_in_the_control(kind):
+@pytest.mark.parametrize("kind,sentence", [("S", "Move a slider to say what you want more or less of, then update."),
+                                           ("T", "Describe what you want more or less of, then update."),
+                                           ("C", "Press + on movies you want more like and - on movies you want fewer like, then update.")])
+def test_one_instruction_sentence_per_step_and_no_other_in_the_control(kind, sentence):
     page = _page(kind)
-    assert page.count('id="instruction"') == 1 and page.count("<h2") == 1
-    assert "Select the movies you would like to watch." in page
+    assert page.count('id="instruction"') == 1 and page.count('id="steer-instruction"') == 1 and page.count("<h2") == 2
+    assert page.count("Select the movies you would like to watch.") == 1 and page.count(sentence) == 1
+    assert 'data-n="1"' in page and 'data-n="2"' in page       # the numbers of the two steps
     for old in ("steering-instructions", "list-basis", "coach", "approval-card", "step2-label", "lock-hint", "in-force",
                 "no-change-note", "final-note", "steering-lock-message", "control-state", "micro-line"):
         assert old not in page, old
@@ -119,15 +133,30 @@ def test_the_select_marks_are_gone_in_the_steer_step_and_the_mark_buttons_appear
 
 @pytest.mark.parametrize("kind", ["S", "T", "C"])
 @pytest.mark.parametrize("step", ["select", "steer", "final"])
-def test_exactly_one_main_button_is_visible_in_the_one_slot(kind, step):
+def test_exactly_one_main_button_can_be_pressed_and_it_stands_in_its_steps_line(kind, step):
     page = _page(kind, step)
-    foot = page[page.index('id="steer-foot"'):]
-    slot = foot[foot.index('id="main-action"'):]
-    buttons = re.findall(r'<(?:button|a)\b[^>]*id="(approve-preferences-btn|apply-btn|final-continue)"([^>]*)>', slot)
-    assert [b for b, _ in buttons] == ["approve-preferences-btn", "apply-btn", "final-continue"]
-    shown = [b for b, rest in buttons if not re.search(r"\bhidden\b", rest)]
-    assert shown == [{"select": "approve-preferences-btn", "steer": "apply-btn", "final": "approve-preferences-btn"}[step]], shown
-    assert len(buttons) == 3       # the three share the slot; the two others are `hidden`
+    buttons = dict(re.findall(r'<(?:button|a)\b[^>]*id="(approve-preferences-btn|apply-btn|final-continue)"([^>]*)>', page))
+    assert len(buttons) == 3
+    line2 = re.search(r'<div class="step-line" id="step-steer"([^>]*)>', page).group(1)
+    off = lambda rest: bool(re.search(r"\b(hidden|disabled)\b", rest))
+    live = [b for b, rest in buttons.items() if not off(rest) and not (b == "apply-btn" and "hidden" in line2)]
+    assert live == [{"select": "approve-preferences-btn", "steer": "apply-btn", "final": "approve-preferences-btn"}[step]], live
+    # Update recommendations is on the page before the selection is confirmed, disabled: the order of the two steps is seen
+    assert ("disabled" in buttons["apply-btn"]) == (step != "steer") and "hidden" not in buttons["apply-btn"]
+    assert ("hidden" in line2) == (step == "final")           # the final list has line 1 only
+    assert ("hidden" in buttons["approve-preferences-btn"]) == (step == "steer")
+
+
+def test_the_step_lines_are_styled_by_the_step_and_the_open_one_stays_under_the_top_bar():
+    lines = SECTION11[SECTION11.index("/* 11c"):SECTION11.index("/* 11d")]
+    sticky = lines[lines.index('#steer-app[data-step="select"] #step-select, #steer-app[data-step="final"] #step-select'):]
+    assert "position: sticky; top: 52px;" in sticky[:sticky.index("}")] and '#steer-app[data-step="steer"] #step-steer' in sticky[:sticky.index("{")]
+    assert '#steer-app[data-step="select"] #step-steer .step-num { background: var(--tick); }' in lines       # not open yet: muted
+    assert '#steer-app[data-step="steer"] #step-select .step-num { background: var(--ok); }' in lines         # done: a tick
+    assert '#steer-app[data-select-step="no"] #step-select { display: none; }' in lines.replace(
+        '#steer-app[data-step="final"] .step-num, #steer-app[data-select-step="no"] .step-num, ', "")
+    assert "app.dataset.selectStep = hasSelectStep() ? 'yes' : 'no'" in _function_source("applyStep")
+    assert ".sticky-foot" not in SECTION11 and "steer-foot" not in CSS and "steer-foot" not in SRC
 
 
 def test_the_main_button_keeps_the_ids_and_words_of_the_click_log():
@@ -201,8 +230,8 @@ def test_previous_adjustments_is_one_empty_collapsed_details_in_its_final_place(
     body = re.search(r'<div[^>]*id="prev-adjustments-body"[^>]*>(.*?)</div>', page, re.S)
     assert body and re.sub(r"<!--.*?-->", "", body.group(1), flags=re.S).strip() == ""
     assert "Previous adjustments" in page and 'id="undo-btn"' in page and 'id="reset-all-btn"' in page
-    # after the control, before the foot
-    assert page.index('id="steering-panel"') < page.index('id="prev-adjustments"') < page.index('id="steer-foot"')
+    # after the control: the last region of the page
+    assert page.index('id="steering-panel"') < page.index('id="prev-adjustments"')
 
 
 def test_the_final_list_has_no_control_and_no_previous_adjustments():
@@ -260,9 +289,10 @@ def _budget(kind, step, **extra):
     return p.counted
 
 
-# The frame decides the limit: 20 elements outside the control and the cards on any list (the head with its progress bar, the goal,
-# the one instruction, the list, the empty history slot, the foot with its status and the one main button).
-FRAME_LIMIT = 22
+# The frame decides the limit: the elements outside the control and the cards on any list (the head with its progress bar, the
+# goal, the two step lines with a number, a sentence, a status and a button each, the list, the empty history slot). It was 22
+# with one instruction and the bar at the bottom; the second line with its sentence and the two numbers brought it to 26.
+FRAME_LIMIT = 26
 
 
 @pytest.mark.parametrize("kind", ["S", "T", "C"])
@@ -272,8 +302,9 @@ def test_the_element_budget_outside_the_control_and_the_cards(kind, step):
     assert len(counted) <= FRAME_LIMIT, (kind, step, len(counted), counted)
     ids = [i for _, i, _ in counted if i]
     assert len(ids) == len(set(ids))
-    # exactly one main button counts
-    assert len([i for i in ids if i in ("approve-preferences-btn", "apply-btn", "final-continue")]) == 1
+    # one main button per line on the page: both lines before the final list (one of the two buttons is disabled or hidden)
+    main = [i for i in ids if i in ("approve-preferences-btn", "apply-btn", "final-continue")]
+    assert main == {"select": ["approve-preferences-btn", "apply-btn"], "steer": ["apply-btn"], "final": ["approve-preferences-btn"]}[step], main
 
 
 def test_the_budget_is_the_same_for_the_three_interfaces():

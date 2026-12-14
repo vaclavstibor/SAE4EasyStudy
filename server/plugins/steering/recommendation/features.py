@@ -69,14 +69,16 @@ def select_cluster_features(model_id: str = None, top_k: int = 21, pool=None, ca
                 "score": mean_selectivity * np.log(total_act + 1),
                 "total_act": total_act,
                 "name": cluster.get("name", label),
+                "rule_text": cluster.get("rule_text", label),
                 **evidence_fields(cluster),
             }
         )
 
     candidates.sort(key=lambda x: -x["score"])
     # the word rule below reads the name; in the all-features catalogue a shared name carries a cue ("· feature 12"), whose
-    # words would otherwise count against the rule (the study catalogue keeps its rule on the shown text, unchanged)
-    words_from = "name" if semantic_clusters.get("catalogue") == CATALOGUE_INTERVENTION_AWARE_ALL else "label"
+    # words would otherwise count against the rule. The study catalogue keeps its rule on the text it read before every
+    # slider got an example movie ("rule_text": the movie only beside a shared name), so the sliders offered are unchanged.
+    words_from = "name" if semantic_clusters.get("catalogue") == CATALOGUE_INTERVENTION_AWARE_ALL else "rule_text"
 
     selected = []
     used_words = {}
@@ -197,14 +199,16 @@ def personalized_features(
                 "score": cluster_score,
                 "total_act": int(total_act * 100),
                 "name": cluster.get("name", cluster["label"]),
+                "rule_text": cluster.get("rule_text", cluster["label"]),
                 **evidence_fields(cluster),
             }
         )
 
     candidates.sort(key=lambda x: -x["score"])
     # the word rule below reads the name; in the all-features catalogue a shared name carries a cue ("· feature 12"), whose
-    # words would otherwise count against the rule (the study catalogue keeps its rule on the shown text, unchanged)
-    words_from = "name" if semantic_clusters.get("catalogue") == CATALOGUE_INTERVENTION_AWARE_ALL else "label"
+    # words would otherwise count against the rule. The study catalogue keeps its rule on the text it read before every
+    # slider got an example movie ("rule_text": the movie only beside a shared name), so the sliders offered are unchanged.
+    words_from = "name" if semantic_clusters.get("catalogue") == CATALOGUE_INTERVENTION_AWARE_ALL else "rule_text"
 
     selected = []
     used_words = {}

@@ -208,7 +208,7 @@ def test_the_slot_is_one_collapsed_details_in_the_same_place_with_undo_and_reset
     assert "<details" in block and " open" not in block.split(">", 1)[0]                         # collapsed
     assert '<summary id="prev-adjustments-summary" data-count="0">Previous adjustments</summary>' in block   # the text the click log reads never changes
     assert 'id="prev-adjustments-body"' in block and 'id="undo-btn"' in block and 'id="reset-all-btn"' in block
-    assert page.index('id="steering-panel"') < page.index('id="prev-adjustments"') < page.index('id="steer-foot"')
+    assert page.index('id="steering-panel"') < page.index('id="prev-adjustments"') and 'id="steer-foot"' not in page   # last region
     assert "{% if" not in block
 
 

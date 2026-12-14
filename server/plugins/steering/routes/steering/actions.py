@@ -616,11 +616,13 @@ def search_features():
     current_feature_ids = {feature["id"] for feature in session.get("current_features", [])}
     slider_pool = slider_pool_of(conf, get_active_model_config(conf))
     results = []
+    rule_text_len = {}  # the order below reads the text as shown before every slider got an example movie: same results
     for cluster in semantic_clusters["clusters"]:
         if slider_pool is not None and cluster["cluster_id"] not in slider_pool:
             continue
         label = cluster["label"]
-        searched = cluster.get("name", label)  # the name without the example movie of a shared name
+        rule_text_len[cluster["cluster_id"]] = len(cluster.get("rule_text", label))
+        searched = cluster.get("name", label)  # the name without the example movie
         if query in searched.lower():
             label_lower = searched.lower()
             if label_lower == query:
@@ -648,7 +650,7 @@ def search_features():
             row["already_shown"],
             row["match_rank"],
             -row["movie_count"],
-            len(row["label"]),
+            rule_text_len[row["id"]],
         )
     )
     participation_id = session.get("participation_id")

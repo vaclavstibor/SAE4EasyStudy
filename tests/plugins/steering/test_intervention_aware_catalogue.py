@@ -93,18 +93,20 @@ def test_the_registry_is_one_sae_feature_per_control():
 
 
 def test_features_that_share_a_name_stay_separate_and_show_different_text():
-    """Nothing is merged by name: 30 names are shared by 77 features; each of those shows its name with one of its most
-    promoted movies, and no two of the 456 controls show the same text."""
+    """Nothing is merged by name: 30 names are shared by 77 features. Every feature shows its name with one of its most
+    promoted movies (2026-12-14, the supervisor's feedback: on every slider; before that only beside a shared name), and
+    no two of the 456 controls show the same text. "rule_text" keeps the text of before for the rule that picks the
+    sliders of a screen, so the sliders offered did not change (test_intervention_aware_all_pool.py pins them)."""
     registry = _registry()
     by_name = Counter(c["name"].lower() for c in registry["clusters"])
     shared = [c for c in registry["clusters"] if by_name[c["name"].lower()] > 1]
     assert len({c["name"].lower() for c in shared}) == RAW["labels_shared_by_several_features"]["labels"] == 30
     assert len(shared) == RAW["labels_shared_by_several_features"]["features"] == 77
-    for c in shared:
-        assert c["label"].startswith(c["name"] + " · e.g. ") and len(c["label"]) <= 80
+    assert all(str(r.get("example", "")).strip() for r in RAW["features"])  # the file names a movie for every feature
     for c in registry["clusters"]:
-        if by_name[c["name"].lower()] == 1:
-            assert c["label"] == c["name"]  # the name of the naming model, unchanged
+        assert c["label"].startswith(c["name"] + " · e.g. ") and len(c["label"]) <= 84
+        assert c["rule_text"] == (c["label"] if by_name[c["name"].lower()] > 1 else c["name"])
+        assert registry["feature_names"][c["neuron_ids"][0]]["label"] == c["label"]  # one text for a feature on every page
     shown = [c["label"].lower() for c in registry["clusters"]]
     assert len(set(shown)) == 456
 

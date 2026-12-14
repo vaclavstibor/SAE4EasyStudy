@@ -325,6 +325,7 @@ body:has(.sticky-foot) { padding-bottom: 68px; }
 .prog .actions-copy { color: var(--muted); margin-left: 8px; }
 html:has(.sticky-foot) { scroll-padding-bottom: 96px; }
 html:has(.steer-head) { scroll-padding-top: 64px; }   /* the sticky top bar (52px) never covers a scrolled-to target */
+html:has(.step-line) { scroll-padding-top: 112px; }    /* the steering page: nor does the open step's line under it (52px + 48px + air) */
 
 /* ---- 10 goal --------------------------------------------------------------------------------------------- */
 .goal-page .field-label { margin-top: 28px; font-size: 14px; }
@@ -335,13 +336,15 @@ html:has(.steer-head) { scroll-padding-top: 64px; }   /* the sticky top bar (52p
 
 /* ---- 11 steering page: one frame (2026-12-11; the supervisor's feedback: simpler, one instruction at a time, one button) ----
    From top to bottom: the top bar (.pbar, the bar of every other page of the study) with a thin bar under it that fills with
-   the round, the goal (muted, one line), ONE instruction, the list (exactly two complete rows on a desktop; the server writes
-   --cols = count / rows), the control (the only part that differs between S, T and C), Previous adjustments (a collapsed
-   <details>), and the foot (.sticky-foot: a short status on the left, the one main button on the right). The page scrolls.
+   the round, the goal (muted, one line), the two numbered step lines (2026-12-14, the supervisor's feedback: each line holds
+   its instruction, a short status and its button), the list (exactly two complete rows on a desktop; the server writes
+   --cols = count / rows), the control (the only part that differs between S, T and C) and Previous adjustments (a collapsed
+   <details>). Line 1 is above the list; line 2 is above the control in S and T and above the list in C. The page scrolls
+   and the line of the open step stays under the top bar, so its button is always in view. There is no bar at the bottom.
    data-step on #steer-app is the one switch: select dims the control by opacity and makes it inert, steer dims the list in
    S and T (C's list is its control), final hides the control. Nothing covers anything: there is no overlay. The colours are
    the study's own tokens (section 1); there is no second colour scheme and no skin.
-   11a the frame · 11b the list and its card · 11c the foot and the toasts · 11d the three controls and Previous adjustments. */
+   11a the frame · 11b the list and its card · 11c the step lines and the toasts · 11d the three controls and Previous adjustments. */
 
 /* 11a the frame */
 body.steer-page { background: var(--bg); color: var(--ink); }
@@ -358,7 +361,7 @@ body.steer-page { background: var(--bg); color: var(--ink); }
 .steer-main { max-width: 1120px; margin: 0 auto; padding: 14px 24px 28px; }
 .steer-goal { margin: 0 0 2px; font-size: 13px; line-height: 1.45; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .steer-goal em { font-style: normal; font-weight: 500; color: var(--ink); }
-.steer-instruction { margin: 2px 0 10px; font-size: 17px; font-weight: 650; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink); }
+.steer-instruction { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 17px; font-weight: 650; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink); }
 .steering-panel { margin-top: 12px; padding: 12px 14px; }
 .steering-panel:focus { outline: none; }
 .steering-lock-target { position: relative; }   /* no height of its own and no inner scroll: the page scrolls */
@@ -485,7 +488,7 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 /* the 1280 px window of the study: the same two rows, a little less air so that the list and the top of the control fit one screen */
 @media (max-width: 1360px) {
     .steer-main { padding: 10px 20px 24px; }
-    .steer-instruction { margin: 0 0 8px; font-size: 16px; }
+    .steer-instruction { font-size: 16px; }
     .recs-panel { padding: 10px; }
     .recommendations-scroll { gap: 8px var(--gap-x); }
     .rec-title { margin-top: 4px; font-size: 11.5px; }
@@ -501,14 +504,32 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
     .steer-head .pbar { padding: 0 16px; }
 }
 
-/* 11c the foot (.sticky-foot of the elicitation page: a short status left, the one main button right) and the toasts */
-.steer-foot { gap: 16px; }
-.foot-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.foot-status { font-size: 14px; color: var(--muted); white-space: nowrap; }
+/* 11c the two step lines and the toasts. A line: the number, the instruction, a short status, the step's button. The line of
+   the open step is sticky under the top bar (52px), on the page's own background. A step that is not open reads muted: line 2
+   before the selection is confirmed (its button is disabled), line 1 after it (its number becomes a tick). The final list has
+   line 1 only and no number; a list without a select step (the earlier protocol's starting list) has line 2 only. */
+.step-line { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 6px 0; }
+#step-steer { margin-top: 6px; }
+#steer-app[data-kind="C"] #step-steer { margin-top: 0; }
+.step-line .btn { flex: none; width: auto; }
+.step-num {
+    display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 700; line-height: 1;
+}
+.step-num::before { content: attr(data-n); }
+#steer-app[data-step="select"] #step-select, #steer-app[data-step="final"] #step-select, #steer-app[data-step="steer"] #step-steer {
+    position: sticky; top: 52px; z-index: 4; background: var(--bg);
+}
+#steer-app[data-step="select"] #step-steer .steer-instruction, #steer-app[data-step="steer"] #step-select .steer-instruction { color: var(--muted); }
+#steer-app[data-step="select"] #step-steer .step-num { background: var(--tick); }
+#steer-app[data-step="steer"] #step-select .step-num { background: var(--ok); }
+#steer-app[data-step="steer"] #step-select .step-num::before { content: "\2713"; }
+#steer-app[data-step="final"] .step-num, #steer-app[data-select-step="no"] .step-num, #steer-app[data-select-step="no"] #step-select { display: none; }
+.foot-status { flex: none; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.foot-status:empty { display: none; }
 .foot-status.has-pending { color: var(--ink); font-weight: 600; }
-.foot-action { display: flex; flex: none; }
 .finish-confirm { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; color: var(--ink); }
-.steer-foot.is-asking .foot-status, .steer-foot.is-asking #finish-early-btn { display: none; }
+.step-line.is-asking .foot-status, .step-line.is-asking #finish-early-btn, .step-line.is-asking #apply-btn { display: none; }
 .toast-container {
     position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 9999; max-width: calc(100vw - 32px);
     display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none;

@@ -471,8 +471,9 @@ def test_the_admin_pages_word_the_record(flow, monkeypatch, catalogue):
     words = pv._Words(_settings(), [0, 1, 2], ["A", "B", "C"], "direct", {}, False, None)
     lines = [words(r, None) for r in offered]
     assert [line["text"] for line in lines] == ["16 sliders offered", "19 sliders offered", "18 sliders offered", "No slider on screen"]
-    assert "%s (feature %d)" % (first[0]["label"], unit) in lines[0]["detail"]
-    assert "kept in Previous adjustments: %s (feature %d)" % (first[0]["label"], unit) in lines[1]["detail"]
+    shown = first[0]["label"].replace(" · e.g. ", ", e.g. ")   # the record words a slider's example as the page's bars do
+    assert "%s (feature %d)" % (shown, unit) in lines[0]["detail"]
+    assert "kept in Previous adjustments: %s (feature %d)" % (shown, unit) in lines[1]["detail"]
     # the typed export's offline journey has a line for it; the dashboard's counts by modality do not count it
     line = journey_builder._summarize_event(
         {"event_type": "sliders-shown", "approach_index": 0, "approach_name": "S", "iteration": 1, "id": 1,
