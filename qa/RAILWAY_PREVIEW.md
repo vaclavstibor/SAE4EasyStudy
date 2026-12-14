@@ -26,23 +26,15 @@ cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 ls server/static/datasets/ml-32m-filtered/img | wc -l
 ```
 
-The count alone is not enough: on 2026-12-13, 37 of the 8,328 poster files were empty (MovieLens ids 1 to 63: Toy Story,
-Heat, Seven, Twelve Monkeys, Jumanji, ...), so those movies showed a blank card. List them, and refill them with your
-TMDB API key (the key stays in your shell; `--write` replaces only files under 2 kB):
+The count alone is not enough: on 2026-12-13, 37 of the 8,328 poster files were empty on the Mac (MovieLens ids 1 to 63:
+Toy Story, Heat, Seven, Twelve Monkeys, Jumanji, ...), so those movies showed a blank card. They were refilled on 2026-12-14
+from the dataset archive of release v2.0, which holds all 8,328 posters (SHA-256 verified, none under 2 kB), so the deployed
+app, which unpacks that archive, never had the blank cards. This must print "no empty poster file":
 
 ```bash
 cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 python3 server/scripts/refill_empty_posters.py
 ```
-
-```bash
-cd ~/Downloads/diploma-thesis/SAE4EasyStudy
-export TMDB_API_KEY=your-key
-python3 server/scripts/refill_empty_posters.py --write
-```
-
-The dataset archive of the GitHub release was packed from this folder: after the refill, pack and upload it again, or the
-deployed app keeps the blank cards.
 
 Start the app (leave this terminal running):
 
