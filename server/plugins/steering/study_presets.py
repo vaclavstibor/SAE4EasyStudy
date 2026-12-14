@@ -19,6 +19,9 @@ PRESETS = (
         # the approved step (SAE feature step, one step of the common length per action) with the intervention-aware
         # slider catalogue; study_s_t_c.json is the earlier centroid-step configuration (kept for stored studies)
         "source": "qa/configs/study_s_t_c_feature.json",
+        # the form's first value of "Participants needed" for this design: the planned sample of the thesis study.
+        # A recruitment field, not part of the file; it only sets the target shown on the results page.
+        "participants_needed": 60,
     },
     {
         "id": "interface-study",

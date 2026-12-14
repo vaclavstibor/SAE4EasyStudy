@@ -150,7 +150,8 @@
                     </div>
                     <div class="fld">
                         <label for="participants-needed">Participants needed</label>
-                        <input type="number" class="input" id="participants-needed" min="1" step="1" inputmode="numeric" placeholder="e.g. 60">
+                        <input type="number" class="input" id="participants-needed" min="1" step="1" inputmode="numeric" placeholder="e.g. 60"
+                               value="{{ thesis.participants_needed if thesis and thesis.participants_needed else '' }}">
                         <div class="help">The target on the results page. It never closes the study.</div>
                     </div>
                 </div>
@@ -943,6 +944,12 @@
             base = config;
             TEMPLATES = modelTemplates(base);
             form = defaultForm(base);
+            // "Participants needed" starts with the planned sample of the thesis design only; a number the researcher
+            // typed is never replaced
+            const needed = document.getElementById('participants-needed');
+            if (needed && needed.dataset.edited !== '1') {
+                needed.value = base === BASE && PRESET && PRESET.participants_needed ? String(PRESET.participants_needed) : '';
+            }
             renderApproaches();
             syncInputs();
         }
@@ -1233,6 +1240,7 @@
             });
             ['study-name', 'prolific-code', 'participants-needed'].forEach(id =>
                 document.getElementById(id).addEventListener('input', refresh));
+            document.getElementById('participants-needed').addEventListener('input', event => { event.target.dataset.edited = '1'; });
             document.getElementById('add-approach').addEventListener('click', addApproach);
             document.querySelectorAll('input[name="questionnaire-mode"]').forEach(radio =>
                 radio.addEventListener('change', () => setQuestionnaireMode(radio.value)));

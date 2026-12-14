@@ -273,3 +273,23 @@ def test_the_route_gives_the_form_the_presets_the_sizes_and_nothing_historical()
 
     ids = [p["id"] for p in load_study_presets()]
     assert "three-way-study" in ids and "interface-study" in ids  # the fixed design, and the legacy starting point
+
+
+def test_the_interface_comparison_starts_with_the_planned_sixty_participants():
+    """Author's sketch of 2026-12-13: the summary of the default design says Participants 60 (the planned sample of
+    the thesis study). It is the first value of a recruitment field: the researcher can change or empty it, the
+    stored file is otherwise the shipped one, and the number only sets the target on the results page."""
+    from server.plugins.steering.study_presets import load_study_presets
+
+    presets = {p["id"]: p for p in load_study_presets()}
+    assert presets["three-way-study"]["participants_needed"] == 60
+    assert "participants_needed" not in presets["three-way-study"]["config"]
+    assert "participants_needed" not in presets["interface-study"]
+    page = (ROOT / "server" / "plugins" / "steering" / "templates" / "sae_steering_create.html").read_text()
+    field = page[page.index('id="participants-needed"'):].split(">", 1)[0]
+    assert "thesis.participants_needed" in field
+    # the earlier two-interface design does not inherit the number; a typed number is kept
+    load = page[page.index("function loadDesign(config)"):].split("\n        }\n", 1)[0]
+    assert "needed.dataset.edited !== '1'" in load
+    assert "base === BASE && PRESET && PRESET.participants_needed ? String(PRESET.participants_needed) : ''" in load
+    assert "event.target.dataset.edited = '1'" in page
