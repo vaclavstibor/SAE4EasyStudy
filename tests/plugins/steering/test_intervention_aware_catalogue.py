@@ -318,12 +318,22 @@ def test_the_three_approach_preset_uses_the_feature_step_and_this_catalogue():
     assert normalised["slider_pool"] == "intervention_aware"
 
 
-def test_the_form_offers_the_three_catalogues_with_the_features_first():
-    """The three catalogues of the study's history; the experimental pool (test_intervention_aware_all_pool.py) comes last."""
-    control = FORM_SRC[FORM_SRC.index('<div class="seg" data-input="slider-pool">'):FORM_SRC.index('<select id="slider-pool"')]
-    assert re.findall(r'data-value="([a-z_]+)"', control) == ["intervention_aware", "not_mixed", "all", "intervention_aware_all"]
-    options = FORM_SRC[FORM_SRC.index('<select id="slider-pool"'):]
-    options = options[:options.index("</select>")]
-    assert re.findall(r'<option value="([a-z_]+)"', options) == [
-        "intervention_aware", "not_mixed", "all", "intervention_aware_all"]
-    assert "Slider catalogue" in FORM_SRC and "Sliders offered" not in FORM_SRC
+def test_the_form_offers_the_features_first_and_the_earlier_catalogues_only_as_legacy():
+    """A new study gets the 456 intervention-aware features; the one visible choice is the switch that adds the
+    experimental features (test_intervention_aware_all_pool.py). The earlier catalogues (224 and 668 grouped concepts)
+    are no equal choices any more: they sit in the collapsed Legacy configurations (author, 2026-12-13)."""
+    card = FORM_SRC[FORM_SRC.index('id="catalogue-card"'):FORM_SRC.index('<div class="groups">')]
+    assert "<h2>SAE feature catalogue</h2>" in card and 'id="include-experimental"' in card
+    # the catalogue block names no earlier catalogue: only a button back to the current one (shown when one is chosen)
+    assert re.findall(r'data-pool="([a-z_]+)"', card) == ["intervention_aware"]
+    assert "not_mixed" not in card and "grouped" not in card
+    legacy = FORM_SRC[FORM_SRC.index('<details class="legacy-settings'):]
+    legacy = legacy[:legacy.index("</details>")]
+    control = legacy[legacy.index('id="legacy-catalogue"'):]
+    control = control[:control.index("</div>")]
+    assert re.findall(r'data-pool="([a-z_]+)"', control) == ["intervention_aware", "not_mixed", "all"]
+    # outside the legacy block no control names an earlier catalogue
+    outside = FORM_SRC[:FORM_SRC.index('<details class="legacy-settings')]
+    assert 'data-pool="not_mixed"' not in outside and 'data-pool="all"' not in outside
+    assert '<select id="slider-pool"' not in FORM_SRC and 'data-input="slider-pool"' not in FORM_SRC
+    assert "Slider catalogue" not in FORM_SRC and "Sliders offered" not in FORM_SRC

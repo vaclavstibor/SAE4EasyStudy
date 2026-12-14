@@ -116,6 +116,7 @@ PATH_EVENT = {
     "/sae_steering/reset": "global-reset",
     "/utils/selected-item": "elicitation-pick",
     "/utils/deselected-item": "elicitation-pick",
+    "/sae_steering/log-feature-search": "feature-search",
 }
 
 
@@ -244,6 +245,21 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
         notes.append(unit_line(p))
         items = [it.get("movie_id") for it in p.get("items") or []]
         return "list shown", obj, _ids(items) + ("; " + "; ".join(notes) if notes else "")
+    if t == "sliders-shown":
+        # the exposure record: the sliders on screen with a list, moved or not
+        rows = [c for c in p.get("controls") or [] if isinstance(c, dict)]
+        if p.get("panel_visible") is False:
+            return "sliders offered", "none", "the final list hides the steering panel"
+
+        def ref(c):
+            return ("feature %s" % c["feature"]) if c.get("feature") is not None else str(c.get("control_id"))
+
+        grid = [ref(c) for c in rows if c.get("place") == "grid"]
+        kept = [ref(c) for c in rows if c.get("place") != "grid"]
+        value = "grid %s" % _ids(grid)
+        if kept:
+            value += "; kept in Previous adjustments %s" % _ids(kept)
+        return "sliders offered", "%d (%s)" % (len(rows), p.get("screen")), value
     if t == "movie-feedback":
         verb = "selected movie" if p.get("action") == "like" else "unselected movie"
         rank = p.get("rank")
@@ -395,7 +411,7 @@ def steps(events: Iterable[dict], *, rounds: int = 3, verbose: bool = False) -> 
             continue
         action, obj, value = d
         in_block = e["approach_index"] is not None and e["approach_index"] in started
-        if t == "recommendations-shown":
+        if t in ("recommendations-shown", "sliders-shown"):  # named by the list on screen
             rnd = e["payload"].get("list_number") or ctx["lists"][e["approach_index"]]
         else:
             rnd = e["iteration"] if in_block else None

@@ -110,8 +110,12 @@ window.app = new Vue({
             if (art) displayTitle = art[2] + " " + art[1] + rest;
             else if (apos) displayTitle = "L'" + apos[1] + rest;
 
+            // the card shows the name and, under it, the year as secondary text (the same card as the recommendations)
+            const yr = displayTitle.match(/^(.*?)\s*\((\d{4})\)$/);
             return {
                 "displayTitle": displayTitle,
+                "displayName": yr ? yr[1] : displayTitle,
+                "displayYear": yr ? yr[2] : "",
                 "genreList": genres
             };
         },
@@ -124,6 +128,8 @@ window.app = new Vue({
             return {
                 "movieName": dat["movie"],
                 "displayTitle": meta["displayTitle"] || dat["movie"],
+                "displayName": meta["displayName"] || meta["displayTitle"] || dat["movie"],
+                "displayYear": meta["displayYear"] || "",
                 "genreList": meta["genreList"],
                 "movie": {
                     "idx": dat["movie_idx"],

@@ -266,7 +266,8 @@
             removeTextClause: '{{ url_for("sae_steering.remove_text_clause") }}',
             exampleMark: '{{ url_for("sae_steering.example_mark") }}',
             removeExampleMark: '{{ url_for("sae_steering.remove_example_mark") }}',
-            finishBlockEarly: '{{ url_for("sae_steering.finish_block_early") }}'
+            finishBlockEarly: '{{ url_for("sae_steering.finish_block_early") }}',
+            logFeatureSearch: '{{ url_for("sae_steering.log_feature_search") }}'
         };
         const TEXT_STEERING_MAX_CHARS = {{ text_steering_max_chars|default(200) }};
 
@@ -2163,6 +2164,22 @@
             fitSliderRows();
         }
 
+        // S: a concept moved in the search results and not among the sliders on screen would be out of sight once the
+        // results close (only the foot would still count it as a change waiting). Its tile joins the grid with its value.
+        // Display only: the move was logged by the results' slider, and the next list builds the grid again.
+        function keepMovedResultsInSight() {
+            const container = document.getElementById('sliders-container');
+            if (!container || CONFIG.readOnlySliders) return;
+            Object.keys(featureAdjustments).forEach(fid => {
+                if (Math.abs(Number(featureAdjustments[fid] || 0)) < 0.001) return;
+                if (document.getElementById(`slider-card-${fid}`) || !featureLabelMap[fid]) return;   // on screen already (grid or Previous adjustments)
+                container.insertAdjacentHTML('beforeend',
+                    sliderCardHtml(fid, featureLabelMap[fid], featureDescMap[fid], featureAdjustments[fid], false, 'role-activated'));
+                wireFeatureControl(fid);
+            });
+            fitSliderRows();
+        }
+
         // S: Remove puts a moved concept back to 0 (the slider-change event of the slider itself, trigger "remove").
         function removeMovedSlider(fid) {
             if (Math.abs(featureAdjustments[fid] || 0) < 0.001) return;
@@ -2423,6 +2440,7 @@
                     searchResultsData = [];
                     searchShowAll = false;
                     showSearchView(false);
+                    keepMovedResultsInSight();
                     return;
                 }
                 const data = clientSideSearch(q);
@@ -2442,6 +2460,14 @@
                     result_ids: data.slice(0, 5).map(f => f.id),
                     time: new Date().toISOString(),
                 });
+                // Exposure log only (nothing on the page waits for it): the result cards in display order, so the
+                // export tells a concept offered by this search from one offered by the screen (feature-search).
+                fetch(ROUTES.logFeatureSearch, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: JSON_CSRF_HEADERS,
+                    body: JSON.stringify({ query: q, result_ids: data.map(f => f.id), visible: Math.min(8, data.length) })
+                }).catch(() => {});
             }
 
             btn.addEventListener('click', executeSearch);

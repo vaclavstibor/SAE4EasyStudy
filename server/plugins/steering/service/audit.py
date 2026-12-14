@@ -708,7 +708,11 @@ def record_feature_search(
     approach_index: int,
     iteration: int,
     active_model: dict,
+    visible: Optional[int] = None,
+    origin: Optional[str] = None,
 ) -> SaeFeatureSearch:
+    """``visible`` / ``origin``: set for a search the page ran itself (``origin`` "page"): the hits are the result
+    cards in display order and ``visible`` how many of them the page showed before "Show more"."""
     if not query:
         raise AuditContractError("Feature search query is required")
     hit_list = list(hits or [])
@@ -744,6 +748,8 @@ def record_feature_search(
                 }
                 for rank, hit in enumerate(hit_list, start=1)
             ],
+            **({"visible": int(visible)} if visible is not None else {}),
+            **({"origin": str(origin)} if origin else {}),
         },
     )
     search_row = SaeFeatureSearch(
@@ -1332,6 +1338,141 @@ def record_recommendation_set(
     )
     _attach_refs(event, sae_steering_event=event.id, sae_recommendation_set=rec_set.id)
     return rec_set
+
+
+def acting_controls(touched, cumulative: dict, cluster_map: dict, control_state: Optional[list] = None) -> list:
+    """The controls that act after a list request, the ones the page keeps in Previous adjustments: ``[{"id", "value"}]``.
+
+    A control acts when one of its SAE features carries a value in the server's cumulative record (``cumulative``:
+    {feature: value}); ``touched`` are the control ids moved in the block. The order and ``value`` (the slider's
+    position) are those of the control state the page sent with the request; an acting control the page did not
+    name follows, in id order, without a value."""
+    cumulative = cumulative or {}
+
+    def acts(key) -> bool:
+        try:
+            return abs(float(cumulative.get(str(key), 0) or 0)) > 0.001
+        except (TypeError, ValueError):
+            return False
+
+    acting = set()
+    for cid in touched or ():
+        units = _control_units(str(cid), cluster_map)
+        if any(acts(u) for u in units) if units else acts(cid):
+            acting.add(str(cid))
+    out, seen = [], set()
+    for item in control_state or []:
+        cid = str(item.get("id")) if isinstance(item, dict) and item.get("id") is not None else None
+        if cid in acting and cid not in seen:
+            seen.add(cid)
+            try:
+                value = float(item.get("after", 0) or 0)
+            except (TypeError, ValueError):
+                value = None
+            out.append({"id": cid, "value": value})
+    out.extend({"id": cid, "value": None} for cid in sorted(acting - seen))
+    return out
+
+
+@transactional
+def record_sliders_shown(
+    features: list,
+    *,
+    participation_id: int,
+    approach_index: int,
+    iteration: int,
+    active_model: dict,
+    screen: str,
+    panel_visible: bool = True,
+    reasons: Optional[dict] = None,
+    reason: Optional[str] = None,
+    kept: Optional[list] = None,
+    selection_rule: Optional[str] = None,
+) -> SaeSteeringEvent:
+    """The exposure record (``sliders-shown``): every slider control on screen with one list of a block, moved or not.
+
+    ``features``: the slider grid the server gave the page for this list, in display order (the session's
+    ``current_features``). ``kept``: the controls that act after the request (``acting_controls``); the page shows
+    them in Previous adjustments and not in the grid. ``screen``: "block-start" (the page of a block built for the
+    first time), "reload" (built again), "page" (one of the two: decided here from the lists the block already has)
+    or "list" (after Get Recommendations). ``panel_visible`` False: the list is the
+    block's final list, whose page hides the steering panel, so no control is on screen and none is listed.
+    ``reasons`` {control id: why it is in the grid} (``reason`` for every control without one).
+
+    Written right after the list's ``recommendations-shown``: ``list_number`` and ``recommendation_set_id`` are those
+    of the newest list of the block. It reads the selection and never changes it."""
+    participation = _participation(participation_id)
+    conf = _conf(participation)
+    model = active_model or {}
+    model_id = model.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+    registry = load_semantic_clusters(model_id, catalogue_of_config(conf)) or {}
+    names = registry.get("feature_names") or None
+    cluster_map = registry.get("cluster_map") or {}
+    by_id = {str(c.get("cluster_id")): c for c in registry.get("clusters") or []}
+    approach_run = ensure_approach_run(participation.id, approach_index=approach_index, conf=conf)
+    list_number, last_set = (
+        db.session.query(func.count(SaeRecommendationSet.id), func.max(SaeRecommendationSet.id))
+        .filter(SaeRecommendationSet.approach_run_id == approach_run.id)
+        .one()
+    )
+    from_search = {
+        str(row.feature_id)
+        for row in SaeFeatureAdjustment.query.filter_by(approach_run_id=approach_run.id, applied_via="search")
+    }
+
+    def control(position: int, place: str, cid: str, shown_label, extra: dict) -> dict:
+        entry = by_id.get(cid) or {}
+        units = _control_units(cid, cluster_map)
+        row = {"position": position, "place": place, "control_id": cid, "features": units,
+               "label": shown_label if shown_label is not None else entry.get("label")}
+        if names is not None and len(units) == 1:  # one SAE feature per control: its number, plain name and status
+            trace = feature_trace(names, units[0])
+            row.update(feature=trace["feature"], name=trace["name"], name_status=trace["name_status"])
+        else:  # a grouped concept: its features are the list above, its name is the concept's
+            row["name"] = entry.get("name") or entry.get("label") or row["label"]
+        row.update({k: v for k, v in extra.items() if v is not None})
+        return row
+
+    kept = [k for k in (kept or []) if isinstance(k, dict) and k.get("id") is not None] if panel_visible else []
+    kept_ids = {str(k["id"]) for k in kept}
+    grid = [f for f in (features or []) if isinstance(f, dict) and f.get("id") is not None
+            and str(f["id"]) not in kept_ids] if panel_visible else []
+    controls = [
+        control(i, "grid", str(f["id"]), f.get("label"), {"reason": (reasons or {}).get(str(f["id"])) or reason})
+        for i, f in enumerate(grid, start=1)
+    ] + [
+        control(i, "previous-adjustments", str(k["id"]), None,
+                {"reason": "kept-moved", "added_from": "search" if str(k["id"]) in from_search else "displayed",
+                 "value": k.get("value")})
+        for i, k in enumerate(kept, start=1)
+    ]
+    if screen == "page":  # the page of the block: built for the first time, or again (a reload)
+        screen = "block-start" if int(list_number or 0) <= 1 else "reload"
+    payload = {
+        "screen": str(screen),
+        "list_number": int(list_number or 0),
+        "panel_visible": bool(panel_visible),
+        "n_controls": len(controls),
+        "n_grid": len(grid),
+        "controls": controls,
+        "num_sliders": int(conf.get("num_sliders", 16) or 0),
+        "sae_model_id": str(model_id),
+        **_identity_fields(conf, model_id),
+        **({"recommendation_set_id": int(last_set)} if last_set is not None else {}),
+        **({"selection_rule": str(selection_rule)} if selection_rule else {}),
+    }
+    event = record_event(
+        "sliders-shown",
+        participation_id=participation_id,
+        approach_index=approach_run.approach_index,
+        iteration=iteration,
+        modality=None,  # not a steering action: the dashboard counts the envelope rows by modality
+        steering_mode=model.get("steering_mode"),
+        raw_payload={k: payload[k] for k in ("screen", "list_number", "panel_visible", "n_controls", "n_grid")},
+        event_payload=payload,
+    )
+    _attach_refs(event, sae_steering_event=event.id, sae_recommendation_set=last_set)
+    return event
 
 
 def lookup_recommendation_set_id(

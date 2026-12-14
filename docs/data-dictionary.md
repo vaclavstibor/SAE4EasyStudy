@@ -396,13 +396,15 @@ A steering step was applied (sliders, toggles, text, examples).
 
 #### `feature-search`  (source: server, schema v1, contains free text)
 
-The participant searched the concept catalogue.
+The participant searched the concept catalogue. From 2026-12-13 the steering page reports every search it runs (before that a search made in the page left only search_context in the next feature-adjustment). The hits are the sliders offered by the search, as opposed to those offered by the screen (sliders-shown).
 
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
 | `query` | str | yes | **yes** | Concept search typed by the participant. |
 | `result_count` | int | yes |  |  |
 | `hits` | list | no |  | Ranked hits (rank, id, label, score; with the intervention-aware catalogues also feature = the SAE feature number, name = the plain name, name_status). Feature trace added 2026-12-13. |
+| `visible` | int | no |  | Exposure (added 2026-12-13): how many of the hits the page showed as result cards right after the search (the first 8; the rest appear after a click on Show more, a ui.click on search-show-more-btn). |
+| `origin` | str | no |  | 'page' when the event states what the participant's page found and displayed (the search runs in the page; hits are the result cards in display order). Absent for the server's own search route. Added 2026-12-13. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `global-reset`  (source: server, schema v1)
@@ -495,6 +497,30 @@ A recommendation list was shown to the participant.
 | `list_without_step` | list | no |  | R11: the movie ids of that list without this round's change, in rank order (the list itself when no_steering is true). |
 | `debug` | dict | no |  | Strategy, beta, matcher and other run details; for the latent operators the record `unit_effect` (what the step did to the participant's SAE reading, see the section on it above), from 2026-12-09. |
 | `list_number` | int | no |  | Which list of the block this is (1 = the first list; the number of rounds + 1 = the final list). The event's iteration is the round of the request that produced the list (the first list and the list after round 1 both have iteration 1). Added 2026-11-28. |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
+
+#### `sliders-shown`  (source: server, schema v1)
+
+Exposure record (added 2026-12-13): the slider controls on screen with one list of a block, whether the participant moved them or not. One per list of an approach that offers sliders (sliders, toggles, hybrid), written right after that list's recommendations-shown; a reset of the controls (global-reset) puts the kept sliders back into the grid and offers nothing new. A slider that was never in a sliders-shown record of the block nor among the hits of a feature-search was never offered there.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `screen` | str | yes |  | Which screen: 'block-start' (the block's page built for the first time), 'reload' (the page built again: the sliders are again those of the first screen, at 0) or 'list' (the screen after Get Recommendations). |
+| `list_number` | int | yes |  | The list this screen is shown with (recommendations-shown.list_number of the same block; 1 = the first list, the number of rounds + 1 = the final list). The event's iteration is that list's. |
+| `recommendation_set_id` | int | no |  | The recommendation set of that list. |
+| `panel_visible` | bool | yes |  | False for the block's final list: its page hides the steering panel, so no slider is on screen and controls is empty. True otherwise. |
+| `n_controls` | int | yes |  | Number of slider controls on screen (the rows of controls). |
+| `n_grid` | int | yes |  | How many of them are in the slider grid (the others are in Previous adjustments). |
+| `controls` | list | yes |  | One row per slider control on screen, moved or not: position (1-based display order within its place; the grid has two columns that fill top to bottom), place ('grid' or 'previous-adjustments': a slider that acts is kept in that section, which opens on a click, and can still be changed or removed there), control_id, features (the SAE decoder rows behind the control: one for the intervention-aware catalogues, the member features of a grouped concept), label (exactly as shown), name (plain), and for the intervention-aware catalogues feature (the decoder row as an integer) and name_status (study_catalogue, limited_evidence, unnamed); reason (why it is on screen: 'first-screen' = chosen by selection_rule, 'profile' = ranked by the movies of the list shown before, 'global-fill' = taken from the global list, 'kept-moved' = it acts; absent when the server did not learn it); for a kept slider added_from ('search' when it was moved from the search results, else 'displayed') and value (its position, when the page sent its control state). |
+| `num_sliders` | int | no |  | The grid size the study asks for (num_sliders). |
+| `selection_rule` | str | no |  | First screen and reload: the study's rule for the first sliders (feature_selection_algorithm). |
+| `sae_model_id` | str | no |  | The SAE of the approach. |
+| `slider_pool` | str | no |  | The study option slider_pool (as in study-started). |
+| `catalogue` | str | no |  | The names catalogue (as in study-started). |
+| `catalogue_file` | str | no |  | The catalogue's file name. |
+| `catalogue_sha256` | str | no |  | SHA-256 of that file: the catalogue version. |
+| `catalogue_controls` | int | no |  | Features the catalogue offers as controls. |
+| `named_features` | int | no |  | Features that have a name in the file. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Questionnaires

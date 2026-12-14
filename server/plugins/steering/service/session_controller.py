@@ -30,8 +30,10 @@ from ..recommendation.service import (
     unwrap_recommendation_payload,
 )
 from ..study_config import (
+    SLIDER_OFFERING_MODES,
     UI_VERSION,
     get_active_model_config,
+    get_audit_approach_indices,
     get_reranking_settings,
     get_steering_guidance,
     get_steering_subtitle,
@@ -39,6 +41,8 @@ from ..study_config import (
     model_page_control,
     grid_columns_of,
     grid_rows_of,
+    normalize_feature_selection_algorithm,
+    normalize_steering_mode,
     normalize_study_config,
     selection_scope_of,
     concept_catalogue_of,
@@ -68,6 +72,36 @@ def _reranking_kwargs(conf, model_cfg):
     baseline (for latent-share and latent-additive: pure ELSA, no genre bonus)."""
     strategy, params = get_reranking_settings(conf, model_cfg)
     return {"reranking_strategy": strategy, "reranking_params": params}
+
+
+def _record_slider_screen(conf, features, model, steering_mode, current_phase, max_iterations):
+    """The exposure record (``sliders-shown``) of the page being built: the sliders it offers with its list, moved or
+    not. Only for an approach that offers sliders by hand. On the block's final list the page hides the steering panel,
+    so the record says that no slider is on screen. Additive: it reads the selection, and a failure never stops the page."""
+    participation_id = session.get("participation_id")
+    if not participation_id or normalize_steering_mode(steering_mode) not in SLIDER_OFFERING_MODES:
+        return
+    try:
+        iteration = int(session.get("iteration", 1) or 1)
+        final = (bool(session.get("iteration_locked_final")) or block_finish.finished_early()
+                 or iteration > int(max_iterations or 0))
+        for approach_index in get_audit_approach_indices(conf, current_phase):
+            audit.record_sliders_shown(
+                features,
+                participation_id=participation_id,
+                approach_index=int(approach_index),
+                iteration=iteration,
+                active_model=model,
+                screen="page",  # the audit names it block-start or reload from the lists the block already has
+                panel_visible=not final,
+                reason="first-screen",
+                selection_rule=normalize_feature_selection_algorithm(
+                    (model or {}).get("feature_selection_algorithm", conf.get("feature_selection_algorithm"))
+                ),
+            )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[steering] Could not record the sliders shown: {exc}")
+        traceback.print_exc()
 
 
 def build_steering_page_context(get_min_resolution_settings, phase_questionnaire_exists):
@@ -339,6 +373,9 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
 
     steering_mode, page_modalities = model_page_control(
         conf, active_model if is_sequential else active_model_cfg
+    )
+    _record_slider_screen(
+        conf, features, active_model if is_sequential else active_model_cfg, steering_mode, current_phase, max_iterations
     )
 
     text_cfg = conf.get("text_steering") if isinstance(conf.get("text_steering"), dict) else {}

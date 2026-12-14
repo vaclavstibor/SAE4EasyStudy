@@ -58,7 +58,7 @@ def code_of(participation, key: Optional[str] = None) -> str:
 
 
 def condition_names(models: List[dict]) -> List[str]:
-    """One short name per approach, in config order: Sliders, Text, Clicks (the administration's words for the
+    """One short name per approach, in config order: Sliders, Text, Examples (the administration's words for the
     control); the approach's own name when two approaches share a control."""
     words = [CONTROL_WORDS.get(str(m.get("steering_mode") or "sliders"), "?") for m in models]
     out = []

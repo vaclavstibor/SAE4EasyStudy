@@ -45,18 +45,19 @@
             <h1>Studies</h1>
             <p>Create a study, send its link to participants, and read the results.</p>
           </div>
-          <a class="btn primary" id="new-steering-study" :href="steeringCreateUrl">New steering study</a>
+          <a class="btn primary" id="new-steering-study" :href="steeringCreateUrl">Create study</a>
         </div>
 
-        <div class="panel" id="studies-section">
+        <div class="panel studies-panel" id="studies-section">
           <table class="r-table studies-table" v-if="sortedStudies.length">
             <thead><tr><th>Study</th><th>Created</th><th>Participants</th><th>Status</th><th>Participant link</th><th></th></tr></thead>
             <tbody>
-              <tr class="study-row" v-for="study in sortedStudies" :key="study.id" :data-guid="study.guid">
+              {# a study: its row, then one line across the table with what it was set up with (catalogue, step, goal) #}
+              <template v-for="study in sortedStudies">
+              <tr class="study-row" :class="{ 'has-setup': (study.setup_lines || []).length }" :key="study.id" :data-guid="study.guid">
                 <td class="study-cell">
                   <div class="name">[[ studyName(study) ]]</div>
                   <div class="sub" v-if="studyName(study) !== studyDesign(study)">[[ studyDesign(study) ]]</div>
-                  <div class="sub setup-lines" v-if="(study.setup_lines || []).length">[[ study.setup_lines.join(' · ') ]]</div>
                   <div class="err" v-if="study.error">[[ errorLine(study.error) ]]</div>
                 </td>
                 <td>[[ formatDate(study.time_created) ]]</td>
@@ -71,7 +72,7 @@
                   <span v-else class="muted">[[ study.error ? 'No link: the study failed to start' : 'Link ready once set up' ]]</span>
                 </td>
                 <td>
-                  <div class="actions" v-if="deletingId === study.id">
+                  <div class="actions confirming" v-if="deletingId === study.id">
                     <span class="confirm-text">Delete this study and all its data?</span>
                     <button type="button" class="btn small quiet" @click="deletingId = null">Cancel</button>
                     <button type="button" class="btn small danger" @click="confirmDelete(study)">Delete</button>
@@ -88,9 +89,13 @@
                   </div>
                 </td>
               </tr>
+              <tr class="setup-row" v-if="(study.setup_lines || []).length" :key="'setup-' + study.id">
+                <td colspan="6"><div class="sub setup-lines">[[ study.setup_lines.join(' · ') ]]</div></td>
+              </tr>
+              </template>
             </tbody>
           </table>
-          <div class="empty-line" v-else>No studies yet. Create one with New steering study.</div>
+          <div class="empty-line" v-else>No studies yet. Create one with Create study.</div>
         </div>
 
         <template v-if="otherTemplates.length">
@@ -113,7 +118,7 @@
 
     <script>
       // the steering plugin's study design in words (its create form says the same: study_presets.CONTROL_WORDS)
-      const CONTROL_WORDS = { sliders: 'sliders', text: 'text', examples: 'clicks', both: 'sliders and text', toggles: 'toggles', none: 'no steering' };
+      const CONTROL_WORDS = { sliders: 'sliders', text: 'text', examples: 'examples', both: 'sliders and text', toggles: 'toggles', none: 'no steering' };
 
       window.app = new Vue({
         el: '#app',

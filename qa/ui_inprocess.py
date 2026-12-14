@@ -1266,13 +1266,14 @@ PASTED_QUESTIONNAIRE = "<div class=\"q-wrap\"><div class=\"card mb-3\"><div clas
     % (k, "".join("<label><input type=\"radio\" name=\"qa_pasted_%d\" value=\"%d\"%s><span>%d</span></label>"
                   % (k, v, " required" if v == 1 else "", v) for v in range(1, 8))) for k in range(1, 10)) + "</div></div></div>"
 CONFIGS = {"interface-study": QA / "configs" / "study_s_vs_t.json", "three-way": QA / "configs" / "study_s_t_c.json"}
+FORM_BASE = QA / "configs" / "study_s_t_c_feature.json"   # the create form's fixed design (study_presets.py)
 
 
 def admin_walk(args):
-    """Shoot the researcher pages (login, sign-up, administration empty and with studies, the create form with each
-    preset and with the custom design open, results, notify). Studies are made from the two config files by the JSON
-    endpoint (--admin) or through the form itself (--admin-form: click the choice, press Create Study; the stored
-    settings are compared with the file, and two custom studies are made with the form's controls). Their join links
+    """Shoot the researcher pages (login, sign-up, administration empty and with studies, the create form with its
+    fixed design and with the custom configuration open, results, notify). Studies are made from the two config files
+    by the JSON endpoint (--admin) or through the form itself (--admin-form: click the choice, press Create study; the
+    stored settings are compared with the file, and custom studies are made with the form's controls). Their join links
     and settings go to <out>/created.json, for qa/walkthrough.py --inprocess --work <work> --join-url ..."""
     from playwright.sync_api import sync_playwright
 
@@ -1319,7 +1320,8 @@ def admin_walk(args):
         w.shoot("admin_empty")
         go("/sae_steering/create")
         w.shoot("create_default")
-        page.fill("#study-name", "December pilot")   # the mockup's state (create): the three-way study, named
+        open_groups(page)                            # the recruitment fields are in a collapsed group
+        page.fill("#study-name", "December pilot")   # the interface comparison, named
         w.shoot("create_three_way_named")
         page.fill("#study-name", "")
         choices = page.eval_on_selector_all('input[name="study-design"]', "els => els.map(e => e.value)")
@@ -1365,6 +1367,7 @@ def admin_walk(args):
             go("/sae_steering/create")
             page.check('input[name="study-design"][value="custom"]')
             page.wait_for_timeout(300)
+            open_groups(page)
             page.check("#q-mode-each")
             page.click("#paste-questionnaire-2")
             page.fill("#paste-text-2", PASTED_QUESTIONNAIRE)
@@ -1893,9 +1896,16 @@ def csrf_of(page):
     return next(t for t in m.groups() if t) if m else ""
 
 
+def open_groups(page):
+    """Open the create form's collapsed groups (questionnaires, recruitment and timing, advanced, legacy)."""
+    page.evaluate("() => document.querySelectorAll('details').forEach(d => { d.open = true; })")
+    page.wait_for_timeout(200)
+
+
 def form_studies(page, go, w, newest_study, keep, choices):
-    """--admin-form: every preset through the form (one with a completion code), then two custom studies made with
-    the form's own controls: three approaches (sliders, text, clicks) and two (sliders, text)."""
+    """--admin-form: the fixed design through the form (with a name, a completion code and a number of participants),
+    the earlier two-interface study loaded in Legacy configurations, then two custom studies made with the form's own
+    controls: three approaches (sliders, text, examples) and two (sliders, text)."""
     from server.plugins.steering.study_presets import load_study_presets
 
     presets = {p["id"]: p for p in load_study_presets()}
@@ -1904,28 +1914,38 @@ def form_studies(page, go, w, newest_study, keep, choices):
             continue
         go("/sae_steering/create")
         page.check('input[name="study-design"][value="%s"]' % value)
+        open_groups(page)
         code = "C0DE%s" % value[:3].upper()
         page.fill("#prolific-code", code)
-        name = "Pilot via the form" if value == "three-way-study" else ""  # one study with a name, one without
-        if name:
-            page.fill("#study-name", name)
-            page.fill("#participants-needed", "60")  # and a number of participants needed (the other: none)
+        name = "Pilot via the form"
+        page.fill("#study-name", name)
+        page.fill("#participants-needed", "60")
         with page.expect_navigation(url=lambda u: "/administration" in u, timeout=60000):
             page.click("#create-study-submit")
         arrive(page)
-        expected = dict(presets[value]["config"], prolific_code=code,
-                        **({"study_name": name, "participants_needed": 60} if name else {}))
+        expected = dict(presets[value]["config"], prolific_code=code, study_name=name, participants_needed=60)
         keep("form:" + value, newest_study(), expected)
-    three_way = json.loads(CONFIGS["three-way"].read_text(encoding="utf-8"))
+    if "interface-study" in presets:  # the earlier two-interface study: loaded in Legacy configurations, unnamed
+        go("/sae_steering/create")
+        page.check('input[name="study-design"][value="custom"]')
+        open_groups(page)
+        page.click('#earlier-design button[data-base="interface-study"]')
+        page.wait_for_timeout(300)
+        page.fill("#prolific-code", "C0DEINT")
+        with page.expect_navigation(url=lambda u: "/administration" in u, timeout=60000):
+            page.click("#create-study-submit")
+        arrive(page)
+        keep("form:interface-study", newest_study(), dict(presets["interface-study"]["config"], prolific_code="C0DEINT"))
+    three_way = json.loads(FORM_BASE.read_text(encoding="utf-8"))
     for n, controls in ((3, ("sliders", "text", "examples")), (2, ("sliders", "text"))):
         go("/sae_steering/create")
         page.check('input[name="study-design"][value="custom"]')
         page.wait_for_timeout(300)
-        while page.locator("#approach-configs .appr").count() > n:   # remove the last approach (its x button)
-            page.click("#remove-approach-%d" % (page.locator("#approach-configs .appr").count() - 1))
+        while page.locator("#approach-configs .appr[data-approach]").count() > n:   # remove the last approach (its x button)
+            page.click("#remove-approach-%d" % (page.locator("#approach-configs .appr[data-approach]").count() - 1))
             page.wait_for_timeout(200)
         for i, control in enumerate(controls):
-            page.check('input[name="control-%d"][value="%s"]' % (i, control))
+            page.select_option("#approach-control-%d" % i, control)
             page.wait_for_timeout(100)
         if n == 3:
             w.shoot("create_custom_three_set")
@@ -1936,8 +1956,8 @@ def form_studies(page, go, w, newest_study, keep, choices):
         modes = [m.get("steering_mode") for m in row["settings"].get("models") or []]
         record("custom study: one approach per control, as set in the form", "form:custom-%d" % n,
                modes == list(controls), str(modes))
-        if n == 3:  # untouched otherwise: the custom design starts from the three-way study, so it is that file
-            record("an untouched custom design stores the three-way config exactly (questionnaires: the same for every "
+        if n == 3:  # untouched otherwise: the custom configuration starts from the thesis study, so it is that file
+            record("an untouched custom configuration stores the thesis config exactly (questionnaires: the same for every "
                    "approach)", "form:custom-3", row["settings"] == three_way,
                    "differs: %s" % sorted(k for k in set(row["settings"]) | set(three_way)
                                           if row["settings"].get(k) != three_way.get(k)))
@@ -1945,6 +1965,7 @@ def form_studies(page, go, w, newest_study, keep, choices):
     go("/sae_steering/create")
     page.check('input[name="study-design"][value="custom"]')
     page.wait_for_timeout(300)
+    open_groups(page)
     page.check("#q-mode-each")
     page.wait_for_timeout(200)
     page.select_option("#q-select-1", "sae_explicit_feedback_approach_questionnaire.html")

@@ -112,6 +112,13 @@ def _summarize_event(
             f"{approach_label} iter {event.get('iteration', '?')}: "
             f"{len(rec_set.get('items') or [])} recommendations shown"
         )
+    if event_type == "sliders-shown":
+        if raw.get("panel_visible") is False:
+            return f"{approach_label} iter {event.get('iteration', '?')}: no slider on screen (final list)"
+        return (
+            f"{approach_label} iter {event.get('iteration', '?')}: "
+            f"{raw.get('n_controls', '?')} sliders offered ({raw.get('screen', '?')}, list {raw.get('list_number', '?')})"
+        )
     if event_type == "global-reset":
         reset = reset_by_event.get(event_id) or {}
         return f"{approach_label}: reset ({reset.get('scope', '?')}, {reset.get('trigger', '?')})"

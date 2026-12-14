@@ -108,7 +108,7 @@ def test_the_participant_views_withhold_the_answers_while_open(study):
         assert len(q) == 4 and all(s["detail"] == "answers are shown here when the study is closed" for s in q)
         assert q[1]["text"] == "Questionnaire: 3 answered · attention check failed"  # passed or not stays
         closed = json.dumps(participant_view.build(part, study_row, conf, answers_shown=True), default=str)
-        assert "e1_easy_to_use 3" in closed and "overall: Clicks 1st, Sliders 2nd, Text 3rd" in closed
+        assert "e1_easy_to_use 3" in closed and "overall: Examples 1st, Sliders 2nd, Text 3rd" in closed
     _set_active(False)
     j, body = _json(app, "/sae_steering/journey/%d" % p1)
     assert "e1_easy_to_use=" in body and any(r["answers"] for r in j["questionnaire_responses"])
@@ -129,11 +129,11 @@ def test_the_participant_page_has_every_step_grouped_by_part(study):
         v1 = participant_view.build(db.session.get(Participation, p1), study_row, conf, answers_shown=False)
         assert [s["seq"] for s in v1["steps"]] == [t["seq"] for t in j1["timeline"]]
         parts = [s["text"] for s in v1["steps"] if s["kind"] == "part"]
-        assert parts == ["Part 1 of 3: Approach A = Clicks", "Part 2 of 3: Approach B = Sliders",
+        assert parts == ["Part 1 of 3: Approach A = Examples", "Part 2 of 3: Approach B = Sliders",
                          "Part 3 of 3: Approach C = Text"]
         assert v1["status"]["text"] == "Finished" and v1["where"] is None
-        assert v1["facts"]["order"] == "Clicks → Sliders → Text"
-        assert v1["facts"]["labels"] == "A = Clicks · B = Sliders · C = Text"
+        assert v1["facts"]["order"] == "Examples → Sliders → Text"
+        assert v1["facts"]["labels"] == "A = Examples · B = Sliders · C = Text"
         assert v1["facts"]["attention"] == "2 of 3 checks passed" and v1["facts"]["log"].endswith("complete")
         lists = [s for s in v1["steps"] if s["text"].startswith(("Round 1: list 1", "Final list shown"))]
         assert lists[0]["movies"]["count"] == 20 and len(lists[0]["movies"]["first"]) == 3
@@ -233,7 +233,7 @@ def _block(idx, lists, complete=False, questionnaire=False):
 def test_in_the_study_right_now_lists_the_right_people_in_the_right_place(tmp_path):
     from server.plugins.steering.service import study_monitor as sm
 
-    app = make_app(tmp_path, settings=CONF)  # models s, t, c; the order (1, 0, 2) is Text, Sliders, Clicks
+    app = make_app(tmp_path, settings=CONF)  # models s, t, c; the order (1, 0, 2) is Text, Sliders, Examples
     with app.app_context():
         sid = UserStudy.query.filter_by(guid="g1").first().id
         start = [("study-started", None), ("approach-order-assigned", None)]
@@ -264,11 +264,11 @@ def test_in_the_study_right_now_lists_the_right_people_in_the_right_place(tmp_pa
         "picking": ("Picking movies", None),
         "round 2": ("Part 2 of 3 · Sliders · round 2", 2),
         "final list": ("Part 1 of 3 · Text · final list", 4),
-        "questionnaire": ("Part 3 of 3 · Clicks · questionnaire", None),
+        "questionnaire": ("Part 3 of 3 · Examples · questionnaire", None),
         "final questions": ("Final questions", None),
     }
     r = live[people["round 2"]]
-    assert r["order"] == ["Text", "Sliders", "Clicks"] and r["channel"] == "direct"
+    assert r["order"] == ["Text", "Sliders", "Examples"] and r["channel"] == "direct"
     assert r["minutes"] == 17 and r["last_action_s"] == 12
     assert all(x["code"].startswith("P-") and len(x["code"]) == 12 for x in live.values())
     assert "K7Q-M2X" not in json.dumps(d["live"])  # the page's code, not the direct code or a Prolific ID
@@ -291,7 +291,9 @@ def test_where_now_without_a_goal_page_and_without_block_questionnaires():
 
 
 def test_the_form_has_the_participants_needed_field_in_name_and_recruitment():
-    section = FORM_SRC[FORM_SRC.index('id="recruitment-card"'):FORM_SRC.index("custom-legacy")]
+    # the group "Recruitment and timing" (every design has it)
+    section = FORM_SRC[FORM_SRC.index('id="recruitment-card"'):FORM_SRC.index('id="group-advanced"')]
+    assert 'id="study-name"' in section and 'id="prolific-code"' in section
     assert 'id="participants-needed"' in section and "Participants needed" in section
     assert "It never closes the study." in section
     assert "participants_needed: document.getElementById('participants-needed').value.trim()" in FORM_SRC
@@ -326,7 +328,7 @@ def test_the_dashboard_reads_participants_needed(tmp_path):
         s = UserStudy.query.filter_by(guid="g1").first()
         head = study_head(s)
         assert head["participants_needed"] == 60 and head["status"]["text"] == "Open"
-        assert head["design"] == "3 approaches: sliders, text, clicks"
+        assert head["design"] == "3 approaches: sliders, text, examples"
         for bad in (None, "", "x", 0, -5):
             conf = dict(CONF)
             if bad is not None:

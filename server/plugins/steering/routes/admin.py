@@ -30,51 +30,19 @@ from ..service.initialization import long_initialization
 @bp.route("/create")
 @login_required_for(PAGE)
 def create():
+    """The create form: the study design (the thesis study as one click, or a custom configuration), a summary of
+    what will be created, the feature catalogue and collapsed groups of settings."""
+    from ..study_presets import load_study_presets, slider_pool_size
+
     tr = get_tr(languages, get_lang())
-    params = {
-        "title": tr("sae_create_title"),
-        "select_dataset": tr("sae_create_select_dataset"),
-        "select_base_model": tr("sae_create_select_base_model"),
-        "select_sae_model": tr("sae_create_select_sae_model"),
-        "select_steering_mode": tr("sae_create_select_steering_mode"),
-        "num_features_display": tr("sae_create_num_features_display"),
-        "num_recommendations": tr("sae_create_num_recommendations"),
-        "num_iterations": tr("sae_create_num_iterations"),
-        "create": tr("create"),
-        "cancel": tr("cancel"),
-    }
-    from ..study_presets import load_study_presets
-
-    # the one-click designs (the shipped config files, in the form's order); the page builds its custom design
-    # from the first one (the three-way study), so an untouched custom design equals that file
+    params = {"cancel": tr("cancel")}
+    # the shipped designs (config files): the form's fixed design is the thesis study; its custom configuration
+    # starts from that file, so an untouched custom configuration equals it
     params["presets"] = load_study_presets()
-    # how many concepts each slider pool offers (the option's labels say it; read from the data, not typed in)
-    sizes = {}
-    try:
-        sizes["all"] = len(load_semantic_clusters(DEFAULT_TOPK_SAE_MODEL_ID, CATALOGUE_MERGED)["clusters"])
-    except Exception:  # pragma: no cover - the label then names no number
-        pass
-    try:
-        from ..recommendation.semantic_registry import load_slider_pool
-
-        sizes["not_mixed"] = len(load_slider_pool("not_mixed"))
-    except Exception:  # pragma: no cover
-        pass
-    try:
-        sizes["intervention_aware"] = len(load_slider_pool("intervention_aware"))
-    except Exception:  # pragma: no cover
-        pass
-    try:
-        sizes["intervention_aware_all"] = len(load_slider_pool("intervention_aware_all"))
-    except Exception:  # pragma: no cover
-        pass
-    params["slider_pool_sizes"] = sizes
-    # the experimental pool's label (custom settings only): all named features, of which those outside the study
-    # catalogue carry limited naming evidence
-    every, selected = sizes.get("intervention_aware_all"), sizes.get("intervention_aware")
-    params["experimental_pool_label"] = (
-        "Experimental: all {:,} named features ({:,} with limited naming evidence)".format(every, every - selected)
-        if every and selected else "Experimental: all named features (some with limited naming evidence)")
+    # how many controls each feature catalogue offers (the page's labels say it; read from the data, not typed in;
+    # a catalogue whose data cannot be read is named without a number)
+    sizes = {pool: slider_pool_size(pool) for pool in ("intervention_aware", "intervention_aware_all", "not_mixed", "all")}
+    params["slider_pool_sizes"] = {pool: size for pool, size in sizes.items() if size is not None}
     params["questionnaire_info"] = questionnaire_info()
     return render_template("sae_steering_create.html", **params)
 

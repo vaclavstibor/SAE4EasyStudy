@@ -30,6 +30,9 @@ def check_export(
     early_finishes=None,
     max_rounds_run=None,
     feature_trace=False,
+    exposure=False,
+    slider_screens=None,
+    searches=None,
 ):
     """Return ``(counts_by_type, problems)`` for a one-participant export.
 
@@ -47,7 +50,13 @@ def check_export(
     one list request behind it, a block summary with ``finished_early`` true and ``rounds_used`` 1, and every other
     block's summary says false and the study's rounds. ``max_rounds_run``: the rounds the walk ran at most (the lists
     owed by ``recommendations-shown`` then follow it). ``feature_trace`` (2026-12-13, intervention-aware catalogue): every
-    action of the export can be traced to its SAE features (``check_feature_trace``).
+    action of the export can be traced to its SAE features (``check_feature_trace``). ``exposure`` (2026-12-13): every
+    list of a block that offers sliders has its exposure record, and every slider moved was offered on a screen of the
+    block or by a logged search (``check_exposure``). ``slider_screens``: what the walk saw on screen with each list of
+    the slider blocks, in order (``{"visible", "grid": [control ids in DOM order], "kept": [ids in Previous
+    adjustments]}``): the exposure records must say the same. ``searches``: the concept searches the walk made
+    (``{"cards": [control ids of the result cards in DOM order]}``): one ``feature-search`` with origin "page" each,
+    whose first hits are those cards.
     Always (2026-11-28): every block's summary (``approach-complete``: final_liked_count, final_liked_movie_ids) is the
     selection confirmed last in the block, the final list's included; the order stored at the start (``study-started``)
     is the order of ``approach-order-assigned`` and of the blocks run.
@@ -193,6 +202,12 @@ def check_export(
                        started[0].get("effective_order"), want, run_names))
     if feature_trace:
         problems.extend(check_feature_trace(events))
+    if exposure:
+        problems.extend(check_exposure(events))
+    if slider_screens is not None:
+        problems.extend(check_screens_seen(events, slider_screens))
+    if searches is not None:
+        problems.extend(check_searches_seen(events, searches))
     expect("outbox", not any(e["replayed"] for e in events), "some events came through the outbox")
     rows = list(csv.DictReader(io.StringIO(zf.read("participants.csv").decode())))
     expect("participants", len(rows) >= 1)
@@ -283,4 +298,157 @@ def check_feature_trace(events):
                 problems.append("trace: %s has an untraceable row %s" % (where, r))
         if a["kind"] == "example-step" and a["built_from_features"] is not False and a["step_basis"] != "feature-code":
             problems.append("trace: %s does not say that the step is not built from features" % where)
+    return problems
+
+
+# -- the exposure record (2026-12-13) -------------------------------------------------------------------------------------
+# Requirement: every slider offered to a participant is logged, moved or not. For each list of a block that offers sliders
+# one ``sliders-shown`` event lists the controls on screen (control id, SAE features, label, display order) and the
+# catalogue version; the hits of a ``feature-search`` are the sliders offered by a search. A slider in neither was never
+# offered in that block.
+
+SLIDER_MODES = ("sliders", "toggles", "hybrid")
+EXPOSURE_KEYS = ("slider_pool", "catalogue", "catalogue_file", "catalogue_sha256")
+
+
+def offered_sliders(events):
+    """{approach_index: {control_id: {"screens": [list numbers whose screen held it], "searches": [seq of the searches
+    that found it], "label", "features"}}} from the export alone: what each block offered, by screen and by search."""
+    out = {}
+    for e in sorted(events, key=lambda x: x.get("seq") or 0):
+        t, p = e["type"], e.get("payload") or {}
+        block = out.setdefault(e.get("approach_index"), {}) if t in ("sliders-shown", "feature-search") else None
+        if t == "sliders-shown":
+            for c in p.get("controls") or []:
+                row = block.setdefault(str(c.get("control_id")), {"screens": [], "searches": [], "label": c.get("label"),
+                                                                  "features": c.get("features")})
+                row["screens"].append(p.get("list_number"))
+        elif t == "feature-search":
+            for h in p.get("hits") or []:
+                row = block.setdefault(str(h.get("id")), {"screens": [], "searches": [], "label": h.get("label"),
+                                                          "features": [h["feature"]] if h.get("feature") is not None else None})
+                row["searches"].append(e.get("seq"))
+    return out
+
+
+def check_exposure(events):
+    """Problems (a list of strings) of an export whose exposure is not complete: a list of a slider block without
+    exactly one ``sliders-shown`` (same list number, written after it), a record that does not agree with itself (counts,
+    display order, a control without id, label or SAE features, a final list that lists controls), a record whose
+    catalogue is not the study's, a block without sliders that has a record, and a slider moved in a
+    ``feature-adjustment`` that was neither on a screen of the block before nor among the hits of a search. Empty when
+    the export meets the requirement."""
+    problems = []
+    ident = study_identity(events)
+    named = ident.get("catalogue") in ("intervention_aware", "intervention_aware_all")
+    ordered = sorted(events, key=lambda x: x.get("seq") or 0)
+    modes = {e.get("approach_index"): (e.get("payload") or {}).get("steering_mode") for e in ordered if e["type"] == "approach-started"}
+    for ai, mode in sorted(modes.items(), key=lambda kv: (kv[0] is None, kv[0])):
+        block = [e for e in ordered if e.get("approach_index") == ai]
+        shown = [e for e in block if e["type"] == "sliders-shown"]
+        lists = [e for e in block if e["type"] == "recommendations-shown"]
+        where = "exposure: block %s (%s)" % (ai, mode)
+        if mode not in SLIDER_MODES:
+            if shown:
+                problems.append("%s offers no slider but has %d sliders-shown" % (where, len(shown)))
+            continue
+        if len(shown) != len(lists):
+            problems.append("%s has %d lists and %d sliders-shown" % (where, len(lists), len(shown)))
+        for lst in lists:
+            lp = lst.get("payload") or {}
+            mine = [s for s in shown if (s.get("payload") or {}).get("recommendation_set_id") == lp.get("recommendation_set_id")]
+            if len(mine) != 1:
+                problems.append("%s: list %s has %d sliders-shown" % (where, lp.get("list_number"), len(mine)))
+            elif (mine[0].get("seq") or 0) < (lst.get("seq") or 0) or mine[0]["payload"].get("list_number") != lp.get("list_number"):
+                problems.append("%s: the sliders-shown of list %s is out of place (seq %s, list_number %s)" % (
+                    where, lp.get("list_number"), mine[0].get("seq"), mine[0]["payload"].get("list_number")))
+        offered = set()
+        for e in block:
+            t, p = e["type"], e.get("payload") or {}
+            if t == "sliders-shown":
+                rows = [c for c in p.get("controls") or [] if isinstance(c, dict)]
+                at = "%s list %s (seq %s)" % (where, p.get("list_number"), e.get("seq"))
+                grid = [c for c in rows if c.get("place") == "grid"]
+                kept = [c for c in rows if c.get("place") == "previous-adjustments"]
+                if p.get("n_controls") != len(rows) or p.get("n_grid") != len(grid) or len(grid) + len(kept) != len(rows):
+                    problems.append("%s: counts disagree with the rows (%s, %s, %d rows)" % (at, p.get("n_controls"), p.get("n_grid"), len(rows)))
+                for part in (grid, kept):
+                    if [c.get("position") for c in part] != list(range(1, len(part) + 1)):
+                        problems.append("%s: display order is not 1..%d" % (at, len(part)))
+                if len({str(c.get("control_id")) for c in rows}) != len(rows):
+                    problems.append("%s: a control is listed twice" % at)
+                if p.get("panel_visible") is False and rows:
+                    problems.append("%s: the steering panel is hidden but controls are listed" % at)
+                if p.get("panel_visible") is not False and p.get("screen") in ("block-start", "reload") and not grid:
+                    problems.append("%s: the first screen lists no slider" % at)
+                for c in rows:
+                    feats = c.get("features")
+                    if not c.get("control_id") or not c.get("label") or not isinstance(feats, list) or not feats \
+                            or not all(isinstance(f, int) for f in feats):
+                        problems.append("%s: a control lacks its id, label or SAE features: %s" % (at, c))
+                    elif named and (c.get("feature") != feats[0] or len(feats) != 1 or c.get("name_status") not in STATUSES
+                                    or (c["name_status"] != "unnamed" and not c.get("name"))):
+                        problems.append("%s: a control cannot be traced to its feature: %s" % (at, c))
+                for k in EXPOSURE_KEYS:
+                    if ident.get(k) and p.get(k) != ident.get(k):
+                        problems.append("%s: %s is %s, the study's is %s" % (at, k, p.get(k), ident.get(k)))
+                offered.update(str(c.get("control_id")) for c in rows)
+            elif t == "feature-search":
+                offered.update(str(h.get("id")) for h in p.get("hits") or [] if isinstance(h, dict))
+            elif t == "feature-adjustment":
+                for cid, value in sorted((p.get("raw_cluster_adjustments") or {}).items()):
+                    try:
+                        moved = abs(float(value or 0)) > 1e-9
+                    except (TypeError, ValueError):
+                        moved = False
+                    if moved and str(cid) not in offered:
+                        problems.append("%s: slider %s was moved (seq %s) but never offered: not on a screen of the block, "
+                                        "not among the hits of a search" % (where, cid, e.get("seq")))
+    return problems
+
+
+def check_screens_seen(events, screens):
+    """The exposure records against what a browser walk saw: ``screens`` in the order of the lists of the slider
+    blocks, each ``{"visible", "grid": [...], "kept": [...]}`` read from the page. Problems as strings."""
+    shown = [e for e in sorted(events, key=lambda x: x.get("seq") or 0) if e["type"] == "sliders-shown"]
+    problems = []
+    if len(shown) != len(screens):
+        problems.append("exposure: the walk saw %d slider screens, the export has %d sliders-shown" % (len(screens), len(shown)))
+    for n, (e, seen) in enumerate(zip(shown, screens), start=1):
+        p = e.get("payload") or {}
+        rows = [c for c in p.get("controls") or [] if isinstance(c, dict)]
+        grid = [str(c.get("control_id")) for c in rows if c.get("place") == "grid"]
+        kept = [str(c.get("control_id")) for c in rows if c.get("place") == "previous-adjustments"]
+        at = "exposure: screen %d (block %s, list %s)" % (n, e.get("approach_index"), p.get("list_number"))
+        if not seen.get("visible"):
+            if p.get("panel_visible") is not False or rows:
+                problems.append("%s: the page hid the steering panel, the export lists %d controls" % (at, len(rows)))
+            continue
+        if p.get("panel_visible") is False:
+            problems.append("%s: the page showed sliders, the export says the panel was hidden" % at)
+        if grid != [str(x) for x in seen.get("grid") or []]:
+            problems.append("%s: grid on the page %s, in the export %s" % (at, seen.get("grid"), grid))
+        if kept != [str(x) for x in seen.get("kept") or []]:
+            problems.append("%s: Previous adjustments on the page %s, in the export %s" % (at, seen.get("kept"), kept))
+    return problems
+
+
+def check_searches_seen(events, searches):
+    """The logged concept searches against what a browser walk saw: one ``feature-search`` with origin "page" per
+    search, whose first ``visible`` hits are the result cards of the page, in order."""
+    logged = [e for e in sorted(events, key=lambda x: x.get("seq") or 0)
+              if e["type"] == "feature-search" and (e.get("payload") or {}).get("origin") == "page"]
+    problems = []
+    if len(logged) != len(searches):
+        problems.append("exposure: the walk made %d concept searches, the export has %d feature-search from the page" % (
+            len(searches), len(logged)))
+    for n, (e, seen) in enumerate(zip(logged, searches), start=1):
+        p = e.get("payload") or {}
+        hits = [str(h.get("id")) for h in p.get("hits") or [] if isinstance(h, dict)]
+        cards = [str(x) for x in seen.get("cards") or []]
+        if [h.get("rank") for h in p.get("hits") or []] != list(range(1, len(hits) + 1)):
+            problems.append("exposure: search %d: the hits are not ranked 1..%d" % (n, len(hits)))
+        if p.get("visible") != len(cards) or hits[:len(cards)] != cards:
+            problems.append("exposure: search %d: cards on the page %s, hits in the export %s (visible %s)" % (
+                n, cards, hits, p.get("visible")))
     return problems

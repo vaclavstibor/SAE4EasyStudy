@@ -140,6 +140,18 @@ class _Words:
             notes.append(unit_line(p))
             detail = "; ".join(notes) or None
             movies = self.movies([it.get("movie_id") for it in p.get("items") or [] if isinstance(it, dict)])
+        elif t == "sliders-shown":
+            rows = [c for c in p.get("controls") or [] if isinstance(c, dict)]
+            grid = [c for c in rows if c.get("place") == "grid"]
+            kept = [c for c in rows if c.get("place") != "grid"]
+            if p.get("panel_visible") is False:
+                text, detail = "No slider on screen", "the final list hides the steering panel"
+            else:
+                text = "%d slider%s offered" % (len(rows), "" if len(rows) == 1 else "s")
+                parts = [" · ".join(_named(c) for c in grid)] if grid else []
+                if kept:
+                    parts.append("kept in Previous adjustments: " + " · ".join(_named(c) for c in kept))
+                detail = "; ".join(parts) or None
         elif t == "movie-feedback":
             rank = p.get("rank")
             where = " (place %d)" % int(rank) if isinstance(rank, (int, float)) else ""

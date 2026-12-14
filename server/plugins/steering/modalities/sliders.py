@@ -35,10 +35,14 @@ def compute_updated_sliders(
     phase_idx: int = 0,
     pool=None,
     catalogue=None,
+    sources: dict = None,
 ) -> list:
     """``pool``: the study's slider pool (cluster ids), None = all. Both lists below (the profile list and the
     global fill) are drawn from it, so every slider returned, the fall-back to shown ones included, is in it.
-    ``catalogue``: the study's concept catalogue (None = the one of the current request)."""
+    ``catalogue``: the study's concept catalogue (None = the one of the current request).
+    ``sources``: an optional dict the caller passes to learn why each returned slider is on the screen (the exposure
+    record, ``sliders-shown``): it is filled with {control id: "profile" (ranked by the movies of the list shown
+    before) | "global-fill" (taken from the global list)}. It is written only; the selection does not read it."""
     touched_ids = set()
     for feature_id, value in cumulative_adjustments.items():
         # control ids: cluster_<n> (grouped concepts) or feature_<n> (one SAE feature per slider)
@@ -71,6 +75,7 @@ def compute_updated_sliders(
     used_ids = set()
     seen_labels = set()
     source_counts = {"exploit": 0, "explore": 0}
+    picked_from = {}
 
     def append_from_pool(pool: list, target_size: int, source: str, allow_shown: bool = False):
         if not pool:
@@ -91,6 +96,7 @@ def compute_updated_sliders(
             used_ids.add(cluster_id)
             seen_labels.add(normalize_label(feature.get("label", "")))
             source_counts[source] = source_counts.get(source, 0) + 1
+            picked_from[cluster_id] = "profile" if source == "exploit" else "global-fill"
 
     append_from_pool(profile_pool, num_sliders, source="exploit", allow_shown=False)
     append_from_pool(profile_pool, num_sliders, source="exploit", allow_shown=False)
@@ -109,4 +115,6 @@ def compute_updated_sliders(
         f"shown_pool={len(shown_ids)} steered_pool={len(steered_ids)} returned={len(selected)} "
         f"(exploit={source_counts.get('exploit', 0)}, explore={source_counts.get('explore', 0)})"
     )
+    if sources is not None:
+        sources.update({str(feature.get("id")): picked_from.get(str(feature.get("id"))) for feature in selected[:num_sliders]})
     return selected[:num_sliders]

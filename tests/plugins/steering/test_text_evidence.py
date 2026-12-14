@@ -342,15 +342,16 @@ TEMPLATE = (
 
 def test_create_form_offers_latent_centroid_and_text_evidence():
     html = TEMPLATE.read_text(encoding="utf-8")
-    # the thesis's defaults come first; legacy options stay available in their own group
-    assert '<option value="latent-centroid" selected>' in html
+    # the study's step comes first, the direct latent step second; legacy options stay available in their own group
+    assert '<option value="latent-feature" selected>' in html
+    assert html.index('<option value="latent-centroid">') < html.index('<optgroup label="Legacy')
     assert '<option value="text-bridge" selected>' in html
     assert 'id="text-evidence"' in html
     for kind in ("fusion", "t0", "t1", "t2", "text-centroid"):
         assert f'<option value="{kind}">' in html
     for legacy in ("latent-perturbation", "constrained-subset", "fusion", "t1", "t2"):
         assert html.index(f'<option value="{legacy}">') > html.index('<optgroup label="Legacy')
-    assert '<details class="legacy-settings' in html  # the settings of the 2025 study and old demos: one collapsed block
+    assert '<details class="legacy-settings' in html  # the settings of earlier studies and demos: one collapsed block
     # The text method is chosen once and sent with every approach that has text (UI fix 2026-11-28).
     assert "['text-evidence', 'text_evidence', el => el.value]" in html
     assert "model.text_evidence = form.text_evidence;" in html

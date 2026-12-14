@@ -388,6 +388,8 @@ def main(argv=None):
         "approach-started": acts["block-start"],
         "goal-text": acts["goal"],
         "recommendations-shown": acts["steering-page"] + acts["adjust"],
+        # the exposure record (2026-12-13): one per slider screen (every page build and list request of a slider block)
+        "sliders-shown": (g.get("sliders") or {}).get("screens", 0),
         "preferences-approved": acts["approve"],
         "block-finished-early": acts["early-finish"],
         "feature-adjustment": acts["adjust"],

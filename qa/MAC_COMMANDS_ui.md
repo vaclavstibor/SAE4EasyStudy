@@ -76,9 +76,9 @@ log has `Slider pool not_mixed: 224 concepts ...` and no `refused`.
 Restart the server of step 3 first (stop it, start it with the same command): page templates are read once at start.
 
 **Create the study yourself.** Open `http://localhost:5055/administration`, press "Create study" on the SAE steering
-row. "Three-way interface study: sliders, text, clicks" is already chosen; type a study name, press "Create Study".
+row. "Interface comparison" (sliders, text, examples) is already chosen; a study name goes under "Recruitment and timing"; press
+"Create study".
 Back on the administration page the study appears under its name; when it says Active, open its participant link.
-(The administration and the form work but still have the old look; they are rebuilt next.)
 
 **Walk through it** in a normal window, and once more in a small one (about 1366 x 650). What to look for:
 - Every page has the slim top bar; no page has the old coloured header.

@@ -26,6 +26,24 @@ cd ~/Downloads/diploma-thesis/SAE4EasyStudy
 ls server/static/datasets/ml-32m-filtered/img | wc -l
 ```
 
+The count alone is not enough: on 2026-12-13, 37 of the 8,328 poster files were empty (MovieLens ids 1 to 63: Toy Story,
+Heat, Seven, Twelve Monkeys, Jumanji, ...), so those movies showed a blank card. List them, and refill them with your
+TMDB API key (the key stays in your shell; `--write` replaces only files under 2 kB):
+
+```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
+python3 server/scripts/refill_empty_posters.py
+```
+
+```bash
+cd ~/Downloads/diploma-thesis/SAE4EasyStudy
+export TMDB_API_KEY=your-key
+python3 server/scripts/refill_empty_posters.py --write
+```
+
+The dataset archive of the GitHub release was packed from this folder: after the refill, pack and upload it again, or the
+deployed app keeps the blank cards.
+
 Start the app (leave this terminal running):
 
 ```bash
@@ -34,7 +52,7 @@ DATABASE_URL=sqlite:///qa_preview.sqlite STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedd
 ```
 
 Open http://localhost:5055/administration, create the administrator account on the first start, and create a NEW study with
-the first design, "Interface study with three approaches". A study created earlier keeps the configuration it was created
+the design "Interface comparison" (already chosen; press "Create study"). A study created earlier keeps the configuration it was created
 with, so an old study cannot show the 456 features. Then open the participant link of the new study and walk through it with
 the list in section 4.
 
@@ -144,7 +162,7 @@ it for the study):
 
 Do not set `EASYSTUDY_ALLOW_SIGNUP`. Sign-up is open only while the database has no account, so **create the
 administrator account immediately after the first deploy** (`/auth/signup` or the sign-in page), before sharing any link.
-Then create the study from `/administration` with the first design, "Interface study with three approaches" (the same as
+Then create the study from `/administration` with the design "Interface comparison", which is already chosen (the same as
 `qa/configs/study_s_t_c_feature.json`: SAE feature step, one step of length 0.1322625 per action, slider catalogue of
 456 SAE features) and copy the participant join link (direct entry) for the supervisor.
 
@@ -160,6 +178,7 @@ If the deploy fails:
 | `ERROR: missing required asset: /app/server/static/datasets/ml-32m-filtered/ratings.csv` and no line `Bootstrapping dataset from GitHub Releases...` before it | the app service has no variables (`DATASET_BOOTSTRAP` is not `1`); seen on 2026-12-13 | set the variables above on the app service and redeploy |
 | `ERROR: missing required asset: ... TopKSAE-1024.ckpt` | `SAE_BOOTSTRAP_MODEL` is not `1` | same |
 | `ERROR: STEERING_TEXT_ENCODER is not set` or `missing required asset: ... text_bridge_...npz` | `STEERING_TEXT_ENCODER` or `TEXT_BRIDGE_URL` missing | same |
+| `[startup] SQLAlchemy backend:` with nothing after the colon, then `Could not parse SQLAlchemy URL from given URL string` (from the next version on: `ERROR: DATABASE_URL is set but empty.`) | `DATABASE_URL` of the app service resolves to an empty string: the reference names a database service that does not exist under that name (seen on 2026-12-13 after the PostgreSQL service was recreated) | app service, Variables, `DATABASE_URL`: type `${{` and pick the PostgreSQL service and its `DATABASE_URL` from the list; add a PostgreSQL service first if there is none; redeploy |
 | healthcheck fails although the log shows downloads | the first start downloads about 220 MB within the 5-minute window | redeploy once; with the volume at `/data` the files are kept |
 
 The release v2.0 is public (checked 2026-12-13: seven assets, the text bridge among them), so no GitHub token is needed.

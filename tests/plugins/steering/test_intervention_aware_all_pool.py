@@ -233,11 +233,30 @@ def test_the_default_the_presets_and_the_study_configuration_do_not_use_the_pool
         "Slider catalogue: experimental, all 1,023 named SAE features, 567 with limited naming evidence")
 
 
-def test_the_form_offers_the_pool_only_among_the_custom_settings():
-    label = "Experimental: all 1,023 named features (567 with limited naming evidence)"
-    from server.plugins.steering.routes import admin
+def test_the_form_offers_the_pool_as_one_switch_that_is_off():
+    """The experimental pool is one switch under the feature catalogue ("Include experimental features"), off for a
+    new study; the fixed design then stores this pool and changes nothing else (author, 2026-12-13)."""
+    switch = FORM_SRC[FORM_SRC.index('id="experimental-row"'):FORM_SRC.index('<div class="groups">')]
+    assert '<input type="checkbox" id="include-experimental" role="switch">' in switch  # no "checked": off
+    assert "Include experimental features" in switch and "with less reliable names" in switch
+    # the pool's key is written in one place only: the function that builds the posted config
+    assert 'value="intervention_aware_all"' not in FORM_SRC and 'data-pool="intervention_aware_all"' not in FORM_SRC
+    assert "{{ experimental_pool_label }}" not in FORM_SRC
 
-    assert "{{ experimental_pool_label }}" in FORM_SRC and FORM_SRC.count("intervention_aware_all") >= 2
-    assert FORM_SRC.index('data-value="intervention_aware_all"') > FORM_SRC.index('<div id="custom-design" hidden>')
-    assert label == "Experimental: all {:,} named features ({:,} with limited naming evidence)".format(1023, 1023 - 456)
-    assert "Experimental: all {:,} named features ({:,} with limited naming evidence)" in open(admin.__file__).read()
+
+def test_the_switch_changes_the_catalogue_of_the_posted_study_and_nothing_else():
+    import shutil
+
+    if shutil.which("node") is None:
+        pytest.skip("node not installed")
+    from tests.plugins.steering.test_every_approach_renders_its_control import THREE_WAY, _run_form_js
+
+    got = _run_form_js(
+        "const preset = { id: 'three-way-study', config: BASE };"
+        "const on = Object.assign(defaultForm(BASE), { slider_pool: 'intervention_aware_all' });"
+        "console.log(JSON.stringify({"
+        " off: studyConfigOf('three-way-study', preset, BASE, defaultForm(BASE), {}),"
+        " on: studyConfigOf('three-way-study', preset, BASE, on, {}),"
+        " custom_on: studyConfigOf('custom', preset, BASE, on, {}) }))")
+    assert got["off"] == THREE_WAY
+    assert got["on"] == dict(THREE_WAY, slider_pool="intervention_aware_all") == got["custom_on"]

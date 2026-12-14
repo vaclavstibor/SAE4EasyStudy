@@ -23,6 +23,13 @@ DEFAULT_INSTANCE_PATH = SERVER_ROOT / "instance"
 
 def resolve_database_url() -> str:
     url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
+    if not url.strip():
+        # set but empty (e.g. a Railway reference to a service that does not exist under that name): SQLAlchemy would
+        # only say "Could not parse SQLAlchemy URL"
+        raise RuntimeError(
+            "DATABASE_URL is set but empty. Unset it to use the local SQLite file, or give the database address "
+            "(on Railway: a reference to the PostgreSQL service's DATABASE_URL, with that service's exact name)."
+        )
     # Connector for some cases (e.g. Railway deployment): https://docs.railway.app/databases/postgresql
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)

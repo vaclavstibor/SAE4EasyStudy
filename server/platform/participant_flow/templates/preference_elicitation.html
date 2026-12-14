@@ -84,7 +84,8 @@
             >
           </div>
           <div class="movie-hover-info">
-            <div class="movie-title">[[ item.displayTitle ]]</div>
+            <div class="movie-title">[[ item.displayName || item.displayTitle ]]</div>
+            <div v-if="item.displayYear" class="movie-year">[[ item.displayYear ]]</div>
             <div v-if="item.genreList.length" class="movie-genres">
               <span class="genre-pill" v-for="genre in item.genreList.slice(0, 4)" :key="genre">[[ genre ]]</span>
             </div>
@@ -119,7 +120,7 @@
           spinner-variant="primary"
           class="d-inline-block"
         >
-          <b-btn name="finish_elicitation" v-on:click="onElicitationFinish(theForm)" :disabled="disableNextStep" variant="primary" class="lg">{{finish}}</b-btn>
+          <b-btn name="finish_elicitation" v-on:click="onElicitationFinish(theForm)" :disabled="disableNextStep || selected.length < 5" variant="primary" class="lg">{{finish}}</b-btn>
         </b-overlay>
       </div>
     </div>

@@ -1,6 +1,16 @@
 #!/bin/sh
 set -eu
 
+# A database address that is set but empty (seen on Railway on 2026-12-13: a reference such as
+# ${{Postgres.DATABASE_URL}} to a service that does not exist under that name resolves to nothing) would only fail
+# later with "Could not parse SQLAlchemy URL". Say it at once, before anything is downloaded.
+if [ "${DATABASE_URL+set}" = "set" ] && [ -z "$(printf '%s' "${DATABASE_URL}" | tr -d '[:space:]')" ]; then
+  echo "ERROR: DATABASE_URL is set but empty." >&2
+  echo "       On Railway: app service, Variables, DATABASE_URL = a reference to the PostgreSQL service," >&2
+  echo "       picked from the list after typing \${{ . The name before the dot must be that service's exact name." >&2
+  exit 1
+fi
+
 # ---------------------------------------------------------------------------
 # Volume persistence (Railway / Docker volume).
 # When DATA_ROOT=/data is mounted as a persistent volume, we symlink the

@@ -27,10 +27,12 @@ from ...service.engine import update_elsa_seed_with_likes
 from ...service.participation import get_effective_models
 from ...service.iteration_controller import apply_feature_adjustment_iteration
 from ...study_config import (
+    SLIDER_OFFERING_MODES,
     get_active_model_config,
     get_active_sae_model_id,
     get_audit_approach_indices,
     get_reranking_settings,
+    normalize_steering_mode,
     normalize_study_config,
     selection_signal_weight_of,
     selection_scope_of,
@@ -661,6 +663,54 @@ def search_features():
             active_model=active_model,
         )
     return jsonify(results[:20])
+
+
+@bp.route("/log-feature-search", methods=["POST"])
+def log_feature_search():
+    """Exposure logging: what the page's own concept search found and displayed.
+
+    The search of the steering page runs in the page (``clientSideSearch`` over the study's slider pool) and never
+    calls ``/search-features``. The page posts here the query and the ids of its result cards in display order; the
+    event is ``feature-search`` with ``origin`` "page" (the hits are the sliders offered by that search) and ``visible``
+    (how many the page showed before "Show more"). Ids outside the study's catalogue or slider pool are dropped.
+    Nothing on the page depends on the answer."""
+    try:
+        data = request.get_json(force=True) or {}
+        query = str(data.get("query") or "").strip()[:200]
+        participation_id = session.get("participation_id")
+        conf = normalize_study_config(load_user_study_config(session.get("user_study_id")))
+        active_model = get_active_model_config(conf)
+        if (not participation_id or len(query) < 2
+                or normalize_steering_mode(active_model.get("steering_mode")) not in SLIDER_OFFERING_MODES):
+            return jsonify({"status": "skip"}), 200
+        registry = load_semantic_clusters(get_active_sae_model_id(conf), concept_catalogue_of(conf))
+        by_id = {str(cluster["cluster_id"]): cluster for cluster in registry["clusters"]}
+        slider_pool = slider_pool_of(conf, active_model)
+        hits = []
+        for raw_id in list(data.get("result_ids") or [])[:50]:
+            cluster = by_id.get(str(raw_id))
+            if cluster is None or (slider_pool is not None and cluster["cluster_id"] not in slider_pool):
+                continue
+            if any(hit["id"] == cluster["cluster_id"] for hit in hits):
+                continue
+            hits.append({"id": cluster["cluster_id"], "label": cluster["label"]})
+        try:
+            visible = max(0, min(int(data.get("visible")), len(hits)))
+        except (TypeError, ValueError):
+            visible = None
+        audit.record_feature_search(
+            query,
+            hits,
+            participation_id=participation_id,
+            approach_index=int(session.get("current_phase", 0)),
+            iteration=session.get("iteration", 1),
+            active_model=active_model,
+            visible=visible,
+            origin="page",
+        )
+        return jsonify({"status": "ok", "hits": len(hits)})
+    except Exception as exc:
+        return _audit_error_response("log-feature-search", exc)
 
 
 @bp.route("/approve-preferences", methods=["POST"])

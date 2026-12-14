@@ -187,10 +187,11 @@ python qa/ui_inprocess.py --dashboard --out /tmp/dash_shots --work /tmp/dash_db
 python qa/compare_mockups.py --dashboard --shots /tmp/dash_shots --out qa/screenshots/2026-11-28-rebuild
 ```
 
-The researcher pages the same way: `--admin-form` signs up, makes a study from each preset THROUGH the create form
-(clicks the choice, fills the completion code and, for one, a study name, presses Create Study) and checks that the
-stored settings equal the config file plus those fields; then it sets a custom design with three approaches (sliders,
-text, clicks) and one with two through the form's own controls. Their join links and settings go to `created.json`;
+The researcher pages the same way: `--admin-form` signs up, makes the fixed design (Interface comparison) THROUGH the
+create form (fills a study name, the completion code and the participants needed, presses Create study) and checks that
+the stored settings equal the config file plus those fields; it loads the earlier two-interface study in Legacy
+configurations and checks it against its file; then it sets a custom configuration with three approaches (sliders,
+text, examples) and one with two through the form's own controls. Their join links and settings go to `created.json`;
 a participant then walks each custom study in the same database:
 
 ```bash

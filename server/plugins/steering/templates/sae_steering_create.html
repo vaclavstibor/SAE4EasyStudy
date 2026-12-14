@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>New steering study</title>
+    <title>Create study</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: tokens, buttons, inputs, panel #}
 <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"> {# the researcher pages' own rules, after study.css #}
@@ -16,110 +16,109 @@
         <div class="acct"><span>{{ current_user.get_id() }}</span><a class="btn small" href="{{ url_for('auth.logout') }}">Log out</a></div>
         {% endif %}
     </header>
-    <form id="create-study-form" data-ready="0">
+    {# The page in one view: the study design (two choices), a summary of what will be created, the feature catalogue,
+       then collapsed groups. Everything the page shows is read from the configuration that Create study posts. #}
+    {% set thesis = (presets|default([])|selectattr('id', 'equalto', 'three-way-study')|list|first) %}
+    {% set interface_names = {'sliders': 'Sliders', 'text': 'Text', 'examples': 'Examples', 'both': 'Sliders and text', 'toggles': 'Toggles', 'none': 'No steering'} %}
+    {% set sizes = slider_pool_sizes|default({}) %}
+    <form id="create-study-form" data-ready="0" novalidate>
     <div class="form create-page">
-        <h1>New steering study</h1>
-        <p class="lead" id="create-lead">Choose a design. The two interface studies are fixed configurations: there is nothing else to set.</p>
+        <h1>Create study</h1>
 
-        {# ---- 1 the design: the shipped studies as one click, or a custom design ------------------------------------- #}
+        {# ---- study design: the thesis study as one click, or a custom configuration ------------------------------ #}
         <section class="sec" id="study-design-card">
-            <h2><span class="num"></span>Design</h2>
+            <h2>Study design</h2>
             <div class="design-choices" role="radiogroup" aria-label="Study design">
-                {% for preset in presets %}
-                <label class="choice" data-design="{{ preset.id }}">
-                    <input type="radio" name="study-design" value="{{ preset.id }}" {% if loop.first %}checked{% endif %}>
-                    <div class="row1"><span class="radio"></span><span class="ti">{% if preset.id == 'three-way-study' %}Interface study with three approaches: {{ preset.design.split(': ', 1)[1] }}{% elif preset.id == 'interface-study' %}Interface study with two approaches: {{ preset.design.split(': ', 1)[1] }}{% else %}{{ preset.name }}{% endif %}</span></div>
-                    <div class="de">{% if preset.id == 'three-way-study' %}The December study. Every participant uses all three, as Approach A, B and C in a random order.{% elif preset.id == 'interface-study' %}The design approved on 18 November 2026. No clicks approach; a direct comparison of two.{% else %}{{ preset.design|capitalize }}; nothing to set.{% endif %}</div>
-                    <div class="facts-slot"></div>
+                {% if thesis %}
+                <label class="choice" data-design="{{ thesis.id }}">
+                    <input type="radio" name="study-design" value="{{ thesis.id }}" checked>
+                    <div class="row1"><span class="radio"></span><span class="ti">Interface comparison</span><span class="tag">Recommended</span></div>
+                    <div class="de">{% for model in thesis.config.models %}{{ interface_names.get(model.steering_mode, model.steering_mode) }}{% if not loop.last %} &middot; {% endif %}{% endfor %}. The thesis configuration.</div>
                 </label>
-                {% endfor %}
+                {% endif %}
                 <label class="choice" data-design="custom">
-                    <input type="radio" name="study-design" value="custom" {% if not presets %}checked{% endif %}>
-                    <div class="row1"><span class="radio"></span><span class="ti">Custom design</span></div>
-                    <div class="de">Start from the three-approach study and change approaches, steering, questionnaires or texts.</div>
-                    <div class="facts-slot"></div>
+                    <input type="radio" name="study-design" value="custom" {% if not thesis %}checked{% endif %}>
+                    <div class="row1"><span class="radio"></span><span class="ti">Custom configuration</span></div>
+                    <div class="de">Your own approaches and experimental settings.</div>
                 </label>
             </div>
-            {# the chosen design's facts (moved into its card by the page) #}
-            <div class="preset-summary" id="preset-summary" aria-live="polite"></div>
+            {# shown only when an approach with text cannot work on this server #}
+            <div class="notice is-bad" id="text-status" role="alert" hidden></div>
         </section>
 
-        {# ---- the custom design: shown only when chosen, in the order a person thinks ---------------------------- #}
+        {# ---- what will be created: computed from the configuration that is posted --------------------------------- #}
+        <section class="sec" id="summary-card">
+            <h2>Configuration summary<span class="tag" id="summary-state" hidden></span></h2>
+            <div class="panel">
+                <dl class="tiles" id="config-summary" aria-live="polite"></dl>
+                <div class="summary-line" id="summary-line"></div>
+            </div>
+        </section>
+
+        {# ---- the custom configuration: approaches, rounds and lists ---------------------------------------------- #}
         <div id="custom-design" hidden>
-            <section class="sec">
-                <h2><span class="num"></span>Approaches</h2>
+            <section class="sec" id="approaches-card">
+                <h2>Approaches</h2>
                 <div class="panel" id="approach-configs"></div>
                 <div class="add-row">
                     <button type="button" class="btn small" id="add-approach">Add an approach</button>
-                    <span class="muted" id="approach-order-note">Participants see them as Approach A, B, C in a random order.</span>
+                    <span class="muted" id="approach-order-note"></span>
+                    <div class="order" id="approach-order-wrapper">
+                        <span class="muted">Order</span>
+                        <div class="seg" data-input="randomize-approach-order"><button type="button" data-value="1">Balanced</button><button type="button" data-value="0">As listed</button></div>
+                        <input type="checkbox" id="randomize-approach-order" checked hidden>
+                    </div>
                 </div>
             </section>
 
-            <section class="sec">
-                <h2><span class="num"></span>Rounds and lists</h2>
-                <div class="fields">
+            <section class="sec" id="rounds-card">
+                <h2>Rounds and lists</h2>
+                <div class="fields four">
                     <div class="fld">
-                        <label for="num-iterations">Rounds of steering per approach</label>
+                        <label for="num-iterations">Steering rounds</label>
                         <input type="number" class="input" id="num-iterations" value="3" min="1" max="10">
-                        <div class="help">A final list follows the last round (selection only). Both interface studies use 3.</div>
                     </div>
                     <div class="fld">
                         <label for="num-recommendations">Movies per list</label>
                         <input type="number" class="input" id="num-recommendations" value="20" min="6" max="30" step="2">
-                        <div class="help">Even numbers only, so every row of the list is full. Both interface studies use 20.</div>
+                    </div>
+                    <div class="fld">
+                        <label for="grid-rows">Recommendation rows</label>
+                        <input type="number" class="input" id="grid-rows" value="2" min="1" max="4">
+                    </div>
+                    <div class="fld">
+                        <label for="num-sliders">Visible sliders</label>
+                        <input type="number" class="input" id="num-sliders" value="16" min="4" max="32">
                     </div>
                 </div>
+                <div class="help">Each approach has these steering rounds and then a final list. Every row of a list is full.</div>
+                <div class="notice is-bad" id="list-size-error" role="alert" hidden></div>
             </section>
+        </div>
 
-            <section class="sec">
-                <h2><span class="num"></span>Study options</h2>
-                <p class="sec-note">The three-way study: no goal, no history panel, the line on the final page, no example requests.</p>
-                <div class="panel">
-                    <div class="opt">
-                        <div><div class="t">Slider catalogue</div><div class="help">The sliders a participant can be shown and can search. The interface study uses the SAE features with intervention-aware names: one slider per feature, named from what its steering step promotes. The two earlier catalogues of grouped concepts are kept for stored studies and for reproducibility. Only approaches with sliders or toggles use it.</div></div>
-                        <div class="seg" data-input="slider-pool">
-                            <button type="button" data-value="intervention_aware">{% if slider_pool_sizes.intervention_aware %}{{ slider_pool_sizes.intervention_aware }} {% endif %}features</button>
-                            <button type="button" data-value="not_mixed">Earlier:{% if slider_pool_sizes.not_mixed %} {{ slider_pool_sizes.not_mixed }}{% endif %} concepts</button>
-                            <button type="button" data-value="all">Earlier:{% if slider_pool_sizes.all %} {{ slider_pool_sizes.all }}{% endif %} concepts</button>
-                            <button type="button" data-value="intervention_aware_all">{{ experimental_pool_label }}</button>
-                        </div>
-                        <select id="slider-pool" hidden>
-                            <option value="intervention_aware">SAE features with intervention-aware names{% if slider_pool_sizes.intervention_aware %} ({{ slider_pool_sizes.intervention_aware }}){% endif %} (the interface study)</option>
-                            <option value="not_mixed">Earlier catalogue: the grouped concepts without a mixed feature{% if slider_pool_sizes.not_mixed %} ({{ slider_pool_sizes.not_mixed }}){% endif %}</option>
-                            <option value="all">Earlier catalogue: every grouped concept{% if slider_pool_sizes.all %} ({{ slider_pool_sizes.all }}){% endif %}</option>
-                            <option value="intervention_aware_all">{{ experimental_pool_label }}</option>
-                        </select>
-                    </div>
-                    <div class="opt" id="approach-order-wrapper">
-                        <div><div class="t">Order of the approaches</div><div class="help">A different order for each participant (balanced), with neutral labels Approach A, B, C; otherwise every participant gets the order above.</div></div>
-                        <div class="seg" data-input="randomize-approach-order"><button type="button" data-value="1">Balanced</button><button type="button" data-value="0">As listed</button></div>
-                        <input type="checkbox" id="randomize-approach-order" checked hidden>
-                    </div>
-                    <div class="opt">
-                        <div><div class="t">Goal before each approach</div><div class="help">The participant writes what they want from the approach.</div></div>
-                        <div class="seg" data-input="require-goal"><button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button></div>
-                        <input type="checkbox" id="require-goal" checked hidden>
-                    </div>
-                    <div class="opt">
-                        <div><div class="t">Line on the final page saying how each approach was steered</div><div class="help">Helps participants tell A, B and C apart when ranking.</div></div>
-                        <div class="seg" data-input="recall-line"><button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button></div>
-                        <input type="checkbox" id="recall-line" checked hidden>
-                    </div>
-                    <div class="opt">
-                        <div><div class="t">Example requests under the text box</div><div class="help">No effect since 2026-12-11: the study page has no example requests.</div></div>
-                        <div class="seg" data-input="text-examples"><button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button></div>
-                        <input type="checkbox" id="text-examples" hidden>
-                    </div>
-                    <div class="opt">
-                        <div><div class="t">History panel under the list</div><div class="help">No effect since 2026-12-11: every approach has the collapsed Previous adjustments.</div></div>
-                        <div class="seg" data-input="show-history"><button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button></div>
-                        <input type="checkbox" id="show-history" hidden>
-                    </div>
+        {# ---- the feature catalogue: the study's features by default, one switch for the experimental ones ----------- #}
+        <section class="sec" id="catalogue-card">
+            <h2>SAE feature catalogue</h2>
+            <div class="panel">
+                <div class="opt" id="catalogue-current">
+                    <div><div class="t" id="catalogue-title"></div><div class="help" id="catalogue-note"></div></div>
+                    <button type="button" class="btn small" id="catalogue-reset" data-pool="intervention_aware" hidden>Use the current catalogue</button>
                 </div>
-            </section>
+                <div class="opt" id="experimental-row">
+                    <div>
+                        <label class="t" for="include-experimental">Include experimental features</label>
+                        <div class="help">{% if sizes.intervention_aware_all and sizes.intervention_aware %}{{ "{:,}".format(sizes.intervention_aware_all - sizes.intervention_aware) }} additional{% else %}Additional{% endif %} features with less reliable names.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="include-experimental" role="switch"><span class="track"></span></label>
+                </div>
+            </div>
+        </section>
 
-            <section class="sec">
-                <h2><span class="num"></span>Questionnaires</h2>
+        <div class="groups">
+        {# ---- questionnaires (custom configuration) ---------------------------------------------------------------- #}
+        <details class="group custom-only" id="group-questionnaires" hidden>
+            <summary><span class="g-title">Questionnaires</span><span class="g-sum" id="sum-questionnaires"></span></summary>
+            <div class="group-body">
                 <div class="qhead">
                     <span class="t">After each approach</span>
                     <div class="seg" role="radiogroup" aria-label="Questionnaire after each approach">
@@ -128,64 +127,38 @@
                     </div>
                 </div>
                 <div class="panel" id="approach-questionnaire-stack"></div>
-                <div class="help" id="questionnaire-mode-note">A comparison between approaches needs the same statements after each of them; use different questionnaires only when the approaches are not compared on them.</div>
+                <div class="help" id="questionnaire-mode-note" hidden>A comparison between approaches needs the same statements after each of them.</div>
                 <div class="qend">At the end of the study</div>
                 <div class="panel" id="final-questionnaire-item"></div>
-            </section>
+            </div>
+        </details>
 
-            <section class="sec">
-                <h2><span class="num"></span>Steering</h2>
-                <div class="panel">
-                    <div class="opt">
-                        <div><div class="t">Steering step</div><div class="help" id="reranking-strategy-help"></div></div>
-                        <select class="form-select" id="reranking-strategy">
-                            <option value="latent-centroid" selected>Centroid step (direct latent step; the two-approach study and earlier configurations)</option>
-                            <option value="latent-encoder">Encoder step</option>
-                            <option value="latent-feature">SAE feature step (the three-approach interface study)</option>
-                            <option value="latent-additive">Decoder step</option>
-                            <option value="latent-share">Concept shares (Knots to Knobs)</option>
-                            <option value="feature-conditioned">Score blend (the 2025 slider study)</option>
-                            <optgroup label="Legacy (not described in the thesis)">
-                                <option value="latent-perturbation">Latent perturbation</option>
-                                <option value="constrained-subset">Constrained subset</option>
-                            </optgroup>
-                        </select>
-                    </div>
-                    <div class="opt" id="latent-encoder-beta-group">
-                        <div><div class="t">&beta; of the encoder step</div><div class="help">Empty keeps the default 12.0123.</div></div>
-                        <input type="number" class="form-control" id="latent-encoder-beta" placeholder="12.0123" min="0" step="any">
-                    </div>
-                    <div class="opt" id="text-method-group">
-                        <div><div class="t">Text method (every approach with text)</div><div class="help text-evidence-info" data-text-evidence-kind=""></div></div>
-                        <select class="form-select" id="text-evidence">
-                            <option value="text-bridge" selected>Text bridge (both interface studies)</option>
-                            <option value="t0">Names only (baseline)</option>
-                            <option value="text-centroid">Sentence-chosen examples (earlier method)</option>
-                            <optgroup label="Legacy (not described in the thesis)">
-                                <option value="fusion">Fusion map</option>
-                                <option value="t1">Names + genres, plot, tags</option>
-                                <option value="t2">Names + genres, plot, tags, reviews</option>
-                            </optgroup>
-                        </select>
-                    </div>
-                    <div class="opt">
-                        <div><div class="t">How much the selected movies pull the list</div><div class="help">0 to 1. The three-way study uses 0 (only the steering moves the list); the two-way study uses 0.25.</div></div>
-                        <input type="number" class="form-control" id="selection-strength" min="0" max="1" step="0.05" value="0">
-                    </div>
-                </div>
-            </section>
-
-            <section class="sec">
-                <h2><span class="num"></span>Texts and timing</h2>
+        {# ---- recruitment and timing: every design ------------------------------------------------------------------ #}
+        <details class="group" id="recruitment-card">
+            <summary><span class="g-title">Recruitment and timing</span><span class="g-sum" id="sum-recruitment"></span></summary>
+            <div class="group-body">
                 <div class="fields three">
-                    <div class="fld wide">
-                        <label for="study-intro-text">Intro page text (HTML)</label>
-                        <textarea class="input" id="study-intro-text" rows="5" placeholder="Empty: the generic intro screen."></textarea>
-                        <div class="help" id="study-intro-hint">Shown before the consent. Filled with the interface study's text for three (or two) approaches until you edit it.</div>
+                    <div class="fld">
+                        <label for="study-name">Study name</label>
+                        <input type="text" class="input" id="study-name" maxlength="80" placeholder="e.g. Pilot">
+                        <div class="help">Only you see it.</div>
                     </div>
                     <div class="fld">
-                        <label for="time-estimate">Time estimate (intro page)</label>
+                        <label for="prolific-code">Prolific completion code</label>
+                        <input type="text" class="input" id="prolific-code" placeholder="e.g. C123ABCD">
+                        <div class="help">Empty if nobody comes from Prolific.</div>
+                    </div>
+                    <div class="fld">
+                        <label for="participants-needed">Participants needed</label>
+                        <input type="number" class="input" id="participants-needed" min="1" step="1" inputmode="numeric" placeholder="e.g. 60">
+                        <div class="help">The target on the results page. It never closes the study.</div>
+                    </div>
+                </div>
+                <div class="fields three custom-only" id="timing-fields" hidden>
+                    <div class="fld">
+                        <label for="time-estimate">Time estimate</label>
                         <input type="text" class="input" id="time-estimate" placeholder="e.g. about 30 to 35 minutes">
+                        <div class="help">Shown on the intro page.</div>
                     </div>
                     <div class="fld">
                         <label for="min-width">Minimum window width (px)</label>
@@ -195,58 +168,93 @@
                         <label for="min-height">Minimum window height (px)</label>
                         <input type="number" class="input" id="min-height" min="320" step="1">
                     </div>
-                    <div class="help span-all">The three-way study: 1280 &times; 600 (a 1366 &times; 768 laptop leaves about 650).</div>
-                </div>
-            </section>
-        </div>
-
-        {# ---- name and recruitment: every design ----------------------------------------------------------------- #}
-        <section class="sec" id="recruitment-card">
-            <h2><span class="num"></span>Name and recruitment</h2>
-            <div class="fields">
-                <div class="fld">
-                    <label for="study-name">Study name</label>
-                    <input type="text" class="input" id="study-name" maxlength="80" placeholder="e.g. December pilot">
-                    <div class="help">Only you see it, in the list of studies.</div>
-                </div>
-                <div class="fld">
-                    <label for="prolific-code">Prolific completion code</label>
-                    <input type="text" class="input" id="prolific-code" placeholder="e.g. C123ABCD">
-                    <div class="help">Leave empty if nobody comes from Prolific.</div>
-                </div>
-                <div class="fld">
-                    <label for="participants-needed">Participants needed</label>
-                    <input type="number" class="input" id="participants-needed" min="1" step="1" inputmode="numeric" placeholder="optional, e.g. 60">
-                    <div class="help">The results page shows how many have finished of this number. It never closes the study.</div>
                 </div>
             </div>
-        </section>
+        </details>
 
-        {# everything kept only for the 2025 slider study and old demos: one place, collapsed, last #}
-        <div id="custom-legacy" hidden>
-        <details class="legacy-settings" id="legacy-settings">
-            <summary><span>Settings for the 2025 slider study and old demos</span>
-                <span class="legacy-note">collapsed: the interface studies leave all of these as they are</span></summary>
-            <div class="legacy-body">
+        {# ---- advanced settings (custom configuration): the steering step, the text method, the goal, the intro ------ #}
+        <details class="group custom-only" id="group-advanced" hidden>
+            <summary><span class="g-title">Advanced settings</span><span class="g-sum" id="sum-advanced"></span></summary>
+            <div class="group-body flush">
+                <div class="opt">
+                    <div><div class="t">Steering step</div><div class="help" id="reranking-strategy-help"></div></div>
+                    <select class="form-select" id="reranking-strategy">
+                        <option value="latent-feature" selected>SAE feature step</option>
+                        <option value="latent-centroid">Centroid step (direct latent step)</option>
+                        <optgroup label="Legacy">
+                            <option value="latent-encoder">Encoder step</option>
+                            <option value="latent-additive">Decoder step</option>
+                            <option value="latent-share">Concept shares</option>
+                            <option value="feature-conditioned">Score blend</option>
+                            <option value="latent-perturbation">Latent perturbation</option>
+                            <option value="constrained-subset">Constrained subset</option>
+                        </optgroup>
+                    </select>
+                </div>
+                <div class="opt" id="latent-encoder-beta-group">
+                    <div><div class="t">&beta; of the encoder step</div><div class="help">Empty keeps the default 12.0123.</div></div>
+                    <input type="number" class="form-control" id="latent-encoder-beta" placeholder="12.0123" min="0" step="any">
+                </div>
+                <div class="opt" id="text-method-group">
+                    <div><div class="t">Text method</div><div class="help text-evidence-info"></div></div>
+                    <select class="form-select" id="text-evidence">
+                        <option value="text-bridge" selected>Text bridge</option>
+                        <option value="t0">Names only (baseline)</option>
+                        <option value="text-centroid">Sentence-chosen examples</option>
+                        <optgroup label="Legacy">
+                            <option value="fusion">Fusion map</option>
+                            <option value="t1">Names + genres, plot, tags</option>
+                            <option value="t2">Names + genres, plot, tags, reviews</option>
+                        </optgroup>
+                    </select>
+                </div>
+                <div class="opt">
+                    <div><div class="t">Pull of the selected movies</div><div class="help">0 to 1. At 0 only the steering moves the list.</div></div>
+                    <input type="number" class="form-control" id="selection-strength" min="0" max="1" step="0.05" value="0">
+                </div>
+                <div class="opt">
+                    <div><div class="t">Goal step</div><div class="help">The participant writes what they want before steering.</div></div>
+                    <div class="seg" data-input="goal-step"><button type="button" data-value="none">Not asked</button><button type="button" data-value="study">Once</button><button type="button" data-value="block">Before each approach</button></div>
+                    <select id="goal-step" hidden><option value="none">none</option><option value="study">study</option><option value="block">block</option></select>
+                </div>
+                <div class="opt">
+                    <div><label class="t" for="recall-line">Steering recap on the final page</label><div class="help">One line per approach reminds participants how they steered it.</div></div>
+                    <label class="switch"><input type="checkbox" id="recall-line" role="switch"><span class="track"></span></label>
+                </div>
+                <div class="pad">
+                    <div class="fld">
+                        <label for="study-intro-text">Intro page text (HTML)</label>
+                        <textarea class="input" id="study-intro-text" rows="5" placeholder="Empty: the generic intro page."></textarea>
+                        <div class="help">Shown before the consent.</div>
+                    </div>
+                </div>
+            </div>
+        </details>
+
+        {# ---- legacy configurations (custom configuration): the earlier catalogues, the earlier design, old settings -- #}
+        <details class="legacy-settings group custom-only" id="legacy-settings" hidden>
+            <summary><span class="g-title">Legacy configurations</span><span class="g-sum" id="sum-legacy"></span></summary>
+            <div class="group-body flush">
+                <div class="opt">
+                    <div><div class="t">Earlier feature catalogue</div><div class="help">Grouped concepts instead of single SAE features.</div></div>
+                    <div class="seg" id="legacy-catalogue">
+                        <button type="button" data-pool="intervention_aware" data-pool-also="intervention_aware_all">Not used</button>
+                        <button type="button" data-pool="not_mixed">{% if sizes.not_mixed %}{{ sizes.not_mixed }} {% endif %}grouped concepts</button>
+                        <button type="button" data-pool="all">{% if sizes.all %}{{ sizes.all }} {% endif %}grouped concepts</button>
+                    </div>
+                </div>
+                <div class="opt" id="earlier-design-row">
+                    <div><div class="t">Earlier study design</div><div class="help">Start from the two-interface study (sliders, text). It replaces every setting on this page.</div></div>
+                    <div class="seg" id="earlier-design">
+                        <button type="button" data-base="three-way-study">Not used</button>
+                        <button type="button" data-base="interface-study">Two-interface study</button>
+                    </div>
+                </div>
+                <div class="pad">
                 <div class="fields three">
-                    <div class="fld">
-                        <label for="dataset-select">{{ select_dataset }}</label>
-                        <select class="input" id="dataset-select"></select>
-                    </div>
-                    <div class="fld">
-                        <label for="base-recommender">Base recommender</label>
-                        <select class="input" id="base-recommender"><option value="elsa" selected>ELSA</option></select>
-                    </div>
-                    <div class="fld">
+                    <div class="fld" id="sae-model-group">
                         <label for="sae-model">SAE model</label>
                         <select class="input" id="sae-model"></select>
-                    </div>
-                    <div class="fld">
-                        <label for="comparison-mode">Two approaches shown</label>
-                        <select class="input" id="comparison-mode">
-                            <option value="sequential" selected>One after the other</option>
-                            <option value="side_by_side">Side by side (two approaches only)</option>
-                        </select>
                     </div>
                     <div class="fld">
                         <label for="interaction-mode">Earlier rounds</label>
@@ -256,31 +264,39 @@
                         </select>
                     </div>
                     <div class="fld">
-                        <label for="feature-selection">Which concepts the sliders show first</label>
+                        <label for="feature-selection">First sliders shown</label>
                         <select class="input" id="feature-selection">
                             <option value="personalized_grouped_topk" selected>From the participant's picks</option>
-                            <option value="global_label_topk">The same strong concepts for everyone</option>
+                            <option value="global_label_topk">The same for everyone</option>
                         </select>
                     </div>
-                    <div class="fld">
+                    <div class="fld" id="comparison-mode-group">
+                        <label for="comparison-mode">Two approaches shown</label>
+                        <select class="input" id="comparison-mode">
+                            <option value="sequential" selected>One after the other</option>
+                            <option value="side_by_side">Side by side</option>
+                        </select>
+                    </div>
+                    <div class="fld" id="toggle-weight-group">
+                        <label for="toggle-weight">Toggle strength</label>
+                        <input type="number" class="input" id="toggle-weight" min="0.1" max="1" step="0.05" value="0.65">
+                    </div>
+                    <div class="fld text-only">
                         <label for="text-composition">A second text request</label>
                         <select class="input" id="text-composition">
+                            <option value="accumulate">Adds up with the earlier ones</option>
                             <option value="replace" selected>Replaces the first</option>
                             <option value="add">Adds to the first</option>
                             <option value="intersect">Intersects with the first</option>
                         </select>
                     </div>
-                    <div class="fld">
-                        <label for="text-top-k">Concepts per text request (names only)</label>
+                    <div class="fld text-only">
+                        <label for="text-top-k">Concepts per text request</label>
                         <input type="number" class="input" id="text-top-k" min="1" max="12" value="6">
-                    </div>
-                    <div class="fld">
-                        <label for="toggle-weight">Toggle strength (toggles only)</label>
-                        <input type="number" class="input" id="toggle-weight" min="0.1" max="1" step="0.05" value="0.65">
                     </div>
                     <div class="fld wide">
                         <label class="check"><input type="checkbox" id="reset-button" checked> A "Reset all controls" button</label>
-                        <label class="check"><input type="checkbox" id="text-suggestions"> Personalised suggestion chips under the text box</label>
+                        <label class="check text-only"><input type="checkbox" id="text-suggestions"> Personalised suggestion chips under the text box</label>
                         <label class="check"><input type="checkbox" id="examples-from-selection"> Selected movies also steer, as hidden concept boosts</label>
                     </div>
                     <div class="fld" id="example-top-k-group">
@@ -292,18 +308,17 @@
                         <input type="number" class="input" id="example-weight" min="0" max="1" step="0.05" value="0.65">
                     </div>
                 </div>
+                </div>
             </div>
         </details>
         </div>
-    </div>
 
-    {# the bar at the bottom of the window: a one-line summary, Cancel, the one primary button #}
-    <div class="submit">
-        <div class="in">
+        {# the end of the form: a one-line summary, Cancel, the one primary button (not fixed: it never covers a field) #}
+        <div class="submit">
             <span class="sum" id="create-summary"></span>
             <div class="go">
-                <a href="{{ url_for('main.administration') }}" class="btn quiet" id="create-cancel">{{ cancel }}</a>
-                <button type="submit" class="btn primary" id="create-study-submit">{{ create }}</button>
+                <a href="{{ url_for('main.administration') }}" class="btn quiet" id="create-cancel">{{ cancel|default('Cancel') }}</a>
+                <button type="submit" class="btn primary" id="create-study-submit">Create study</button>
             </div>
         </div>
     </div>
@@ -313,21 +328,23 @@
         // ---- the shipped designs (study_presets.py) and what the page shows of them --------------------------------
         const STUDY_PRESETS = {{ presets|default([])|tojson }};
         const POOL_SIZES = {{ slider_pool_sizes|default({})|tojson }};
-        // statements per shipped questionnaire and the number of rankings on the final page (read from the files)
+        // statements per shipped questionnaire and the number of comparison criteria of the final page (read from the files)
         const QUESTIONNAIRE_INFO = {{ questionnaire_info|default({})|tojson }};
 
-        // One control per approach: every page control the steering page really renders (study_config.Modalities).
+        // One control per approach: every page control the steering page really renders (study_config.Modalities);
+        // a third entry marks the controls of earlier studies (offered last, as a group of their own).
         const CONTROLS = [
-            ['sliders', 'Sliders', 'A slider per concept: move it right for more of the concept, left for less; a search finds more concepts.'],
-            ['text', 'Text', 'Type what you want more or less of; read-only bars show what the sentence changes.'],
-            ['examples', 'Clicks (more / less like this)', 'Mark movies in the list as more or less like this; read-only bars show what the marks change.'],
-            ['both', 'Sliders and text', 'Both on one page (no interface study uses it).'],
-            ['toggles', 'Toggles', 'A boost and a suppress button per concept instead of a slider (old demos).'],
-            ['none', 'No steering', 'Movie selection only, a baseline: the list follows only the selected movies.'],
+            ['sliders', 'Sliders'],
+            ['text', 'Text'],
+            ['examples', 'Examples (more / less like this)'],
+            ['both', 'Sliders and text', 'legacy'],
+            ['toggles', 'Toggles', 'legacy'],
+            ['none', 'No steering (selection only)'],
         ];
-        const CONTROL_WORDS = { sliders: 'sliders', text: 'text', examples: 'clicks', both: 'sliders and text', toggles: 'toggles', none: 'no steering' };
+        const CONTROL_WORDS = { sliders: 'sliders', text: 'text', examples: 'examples', both: 'sliders and text', toggles: 'toggles', none: 'no steering' };
         const CONTROL_IDS = { sliders: 's', text: 't', examples: 'c', both: 'st', toggles: 'g', none: 'n' };
         const CONTROL_NAMES = { both: 'Sliders and text', toggles: 'Toggles', none: 'No steering (selection only)' };
+        const INTERFACE_NAMES = { sliders: 'Sliders', text: 'Text', examples: 'Examples', both: 'Sliders and text', toggles: 'Toggles', none: 'No steering' };
         const QUESTIONNAIRES = {
             block: 'sae_interface_study_block_questionnaire.html',
             implicit: 'sae_implicit_feedback_approach_questionnaire.html',
@@ -336,33 +353,31 @@
             twoWay: 'sae_interface_study_final_questionnaire.html',
             final: 'sae_final_questionnaire.html',
         };
-        const FINAL_CHOICES = [
-            [QUESTIONNAIRES.ranks, 'Ranking of the approaches (the three-way study)'],
-            [QUESTIONNAIRES.twoWay, 'Comparison of two approaches (the two-way study)'],
-            [QUESTIONNAIRES.final, 'The old final questionnaire (2025 demos)'],
-        ];
         const STRATEGY_NAMES = {
-            'latent-centroid': 'centroid step', 'latent-encoder': 'encoder step', 'latent-feature': 'feature step', 'latent-additive': 'decoder step',
-            'latent-share': 'concept shares', 'feature-conditioned': 'score blend (2025 slider study)',
-            'latent-perturbation': 'latent perturbation (legacy)', 'constrained-subset': 'constrained subset (legacy)',
+            'latent-feature': 'SAE feature step', 'latent-centroid': 'Centroid step', 'latent-encoder': 'Encoder step',
+            'latent-additive': 'Decoder step', 'latent-share': 'Concept shares', 'feature-conditioned': 'Score blend',
+            'latent-perturbation': 'Latent perturbation', 'constrained-subset': 'Constrained subset',
         };
-        // One line per steering step; the details are in docs/equations.md.
+        // One line per steering step.
         const STRATEGY_HELP = {
-            'latent-centroid': 'Moves the user vector towards the concept\'s movies: their mean minus the mean of all (β = 2.15). Thesis, Ch. 4; equations.md §13.',
-            'latent-encoder': 'Moves the user vector along the direction the SAE reads the concept with. Thesis, Ch. 4; equations.md §15.',
-            'latent-feature': 'Moves the user vector along the decoder direction of the slider\'s SAE feature (for an earlier grouped concept: of its features). Every action is one step of the common length (config key slider_step_norm). Thesis, Ch. 4.',
-            'latent-additive': 'Adds to the concept\'s units in the SAE code and decodes it. Thesis, Ch. 4; equations.md §12.',
-            'feature-conditioned': 'Blends an SAE score into the recommender\'s score; the mechanism of the 2025 slider study. Thesis, Ch. 5; equations.md §10.',
-            'latent-share': 'Moves a share of the profile towards or away from a concept (Knots to Knobs). Equations.md §11.',
-            'latent-perturbation': 'Legacy: perturbs the seed with the decoded adjustment. Not used in the thesis.',
-            'constrained-subset': 'Legacy: keeps only items above an SAE-score threshold. Not used in the thesis.',
+            'latent-feature': 'Moves the user vector along the decoder direction of the SAE feature, one step of the common length per action.',
+            'latent-centroid': 'Moves the user vector towards the mean embedding of the concept\'s movies.',
+            'latent-encoder': 'Moves the user vector along the direction the SAE reads the concept with.',
+            'latent-additive': 'Changes the concept\'s units in the SAE code and decodes it.',
+            'latent-share': 'Moves a share of the profile towards or away from a concept.',
+            'feature-conditioned': 'Blends an SAE score into the recommender\'s score.',
+            'latent-perturbation': 'Perturbs the seed with the decoded adjustment.',
+            'constrained-subset': 'Keeps only items above an SAE-score threshold.',
         };
         const TEXT_METHOD_NAMES = {
             'text-bridge': 'text bridge', t0: 'names only', 'text-centroid': 'sentence-chosen examples',
             fusion: 'fusion map', t1: 'names + genres, plot, tags', t2: 'names + genres, plot, tags, reviews',
         };
+        // the fields of this form that describe the recruitment, not the study a participant goes through
+        const RECRUITMENT_KEYS = ['prolific_code', 'study_name', 'participants_needed'];
 
-        // ---- pure parts (tested in node: tests/plugins/steering/test_every_approach_renders_its_control.py) -------
+        // ---- pure parts (tested in node: tests/plugins/steering/test_every_approach_renders_its_control.py and
+        // tests/plugins/steering/test_create_form_structure.py) ---------------------------------------------------------
         function clone(value) {
             return JSON.parse(JSON.stringify(value));
         }
@@ -375,7 +390,7 @@
             return control === 'text' || control === 'both';
         }
 
-        // "3 approaches: sliders, text, clicks" (the administration page says the same).
+        // "3 approaches: sliders, text, examples" (the administration page says the same).
         function designWords(config) {
             const models = (config && config.models) || [];
             if (!models.length) return `1 approach: ${CONTROL_WORDS[(config && config.steering_mode) || 'sliders'] || 'sliders'}`;
@@ -383,7 +398,7 @@
             return `${models.length} approach${models.length === 1 ? '' : 'es'}: ${words.join(', ')}`;
         }
 
-        // One model per control, taken from the base config (the three-way study) so that an approach with that
+        // One model per control, taken from the base config (the thesis study) so that an approach with that
         // study's control is that study's approach; the controls it lacks are derived from its sliders or text.
         function modelTemplates(base) {
             const byMode = {};
@@ -431,7 +446,14 @@
                 + 'or zoom out (Ctrl and minus; on a Mac, Cmd and minus). On a phone or tablet, please switch to a laptop or desktop computer.';
         }
 
-        // The custom design's state, from the base config: untouched, customStudyConfig gives the base config back.
+        // The goal step of a config: "none" (not asked), "study" (once, before the first approach) or "block" (before
+        // each approach); the same reading as study_presets.study_setup_lines.
+        function goalOf(config) {
+            if (!config || !config.require_goal) return 'none';
+            return String(config.goal_scope || '').trim().toLowerCase() === 'block' ? 'block' : 'study';
+        }
+
+        // The custom configuration's state, from the base config: untouched, customStudyConfig gives the base config back.
         function defaultForm(base) {
             const models = (base && base.models) || [];
             const first = models[0] || {};
@@ -450,11 +472,11 @@
                 selection_signal_weight: base.selection_signal_weight ?? 0,
                 num_iterations: base.num_iterations || 3,
                 num_recommendations: base.num_recommendations || 20,
+                grid_rows: base.grid_rows || 2,
+                num_sliders: base.num_sliders || 16,
                 slider_pool: base.slider_pool || 'all',
-                require_goal: !!base.require_goal,
-                show_steering_history: base.show_steering_history !== false,
+                goal: goalOf(base),
                 recall_steering_line: !!base.recall_steering_line,
-                text_examples: base.text_examples !== false,
                 min_width: base.min_resolution_width || 1280,
                 min_height: base.min_resolution_height || 720,
                 time_estimate: base.time_estimate || '',
@@ -480,7 +502,7 @@
             };
         }
 
-        // A new number of approaches: added approaches get sliders, text, clicks in turn; the final questionnaire,
+        // A new number of approaches: added approaches get sliders, text, examples in turn; the final questionnaire,
         // the intro and the time follow the count until the researcher edits them (``designs``: {2: config, 3: config}).
         function resizeForm(form, count, templates, designs) {
             const next = clone(form);
@@ -532,10 +554,25 @@
             return { name: 'pasted_questionnaire.html', type: 'text/html', text: String(text || '') };
         }
 
-        // The study config the custom design sends: the base config with the form's choices applied.
+        // The message when a list cannot be shown in full rows, else '' (the server's rule: study_config.list_size_error
+        // and grid_rows_error).
+        function listSizeMessage(count, rows) {
+            if (!Number.isInteger(rows) || rows < 1 || rows > 4) return 'Recommendation rows must be a whole number from 1 to 4.';
+            if (!Number.isInteger(count) || count < rows || count % rows) {
+                return rows === 2 ? 'Movies per list must be an even number, such as 20.'
+                    : `Movies per list must be a multiple of ${rows}, such as ${rows * 10}.`;
+            }
+            return '';
+        }
+
+        // The study config the custom configuration sends: the base config with the form's choices applied. A setting
+        // the base config does not have is written only when the form changed it, so an untouched form gives the
+        // base config back, whichever design it started from.
         function customStudyConfig(base, form, recruitment) {
             const conf = clone(base);
             const templates = modelTemplates(base);
+            const initial = defaultForm(base);
+            const changed = key => JSON.stringify(form[key]) !== JSON.stringify(initial[key]);
             const legacy = form.legacy;
             const n = form.approaches.length;
             const baseModels = base.models || [];
@@ -592,18 +629,23 @@
             conf.interaction_mode = legacy.interaction_mode;
             conf.num_iterations = form.num_iterations;
             conf.num_recommendations = form.num_recommendations;
+            if ('grid_rows' in base || changed('grid_rows')) conf.grid_rows = form.grid_rows;
+            if ('num_sliders' in base || changed('num_sliders')) conf.num_sliders = form.num_sliders;
             conf.text_steering = Object.assign({}, conf.text_steering || {}, { composition_mode: legacy.text_composition, max_query_chars: 200 });
             conf.selection_signal_weight = form.selection_signal_weight;
-            conf.slider_pool = form.slider_pool;
-            conf.require_goal = !!form.require_goal;
-            conf.show_steering_history = !!form.show_steering_history;
-            conf.recall_steering_line = !!form.recall_steering_line;
-            conf.text_examples = !!form.text_examples;
-            const sameWindow = form.min_width === base.min_resolution_width && form.min_height === base.min_resolution_height;
-            conf.min_resolution_width = form.min_width;
-            conf.min_resolution_height = form.min_height;
-            conf.min_resolution_error = sameWindow && base.min_resolution_error
-                ? base.min_resolution_error : minWindowMessage(form.min_width, form.min_height);
+            if ('slider_pool' in base || changed('slider_pool')) conf.slider_pool = form.slider_pool;
+            if ('require_goal' in base || changed('goal')) {
+                conf.require_goal = form.goal !== 'none';
+                if (form.goal !== 'none') conf.goal_scope = form.goal;
+            }
+            if ('recall_steering_line' in base || changed('recall_steering_line')) conf.recall_steering_line = !!form.recall_steering_line;
+            const newWindow = changed('min_width') || changed('min_height');
+            if ('min_resolution_width' in base || newWindow) {
+                conf.min_resolution_width = form.min_width;
+                conf.min_resolution_height = form.min_height;
+                conf.min_resolution_error = !newWindow && base.min_resolution_error
+                    ? base.min_resolution_error : minWindowMessage(form.min_width, form.min_height);
+            }
             conf.time_estimate = form.time_estimate;
             if (form.intro_html) {
                 conf.text_overrides = Object.assign({}, conf.text_overrides || {}, { study_intro: form.intro_html });
@@ -628,9 +670,20 @@
             return config;
         }
 
-        // A shipped design: its config file exactly, plus the recruitment fields of this form.
-        function presetStudyConfig(preset, recruitment) {
-            return withRecruitment(clone(preset.config), recruitment);
+        // A shipped design: its config file exactly, plus the recruitment fields of this form; the one switch a fixed
+        // design has (Include experimental features) changes its feature catalogue and nothing else.
+        function presetStudyConfig(preset, recruitment, experimental) {
+            const config = withRecruitment(clone(preset.config), recruitment);
+            if (experimental) config.slider_pool = 'intervention_aware_all';
+            return config;
+        }
+
+        // The config Create study posts for the page's state; every summary on the page is computed from it.
+        function studyConfigOf(design, preset, base, form, recruitment) {
+            if (design !== 'custom' && preset) {
+                return presetStudyConfig(preset, recruitment, form.slider_pool === 'intervention_aware_all');
+            }
+            return customStudyConfig(base, form, recruitment);
         }
 
         // Approaches whose participants get no control at all (only the "No steering" control gives that).
@@ -641,77 +694,144 @@
                 .map(({ model, index }) => model.name || approachLabel(index));
         }
 
-        // The facts of a design in plain rows [label, text], in the words of the approved mockup.
-        const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-        const CONTROL_PHRASES = { sliders: 'Sliders with concept search', examples: 'Clicks (more / less like this)',
-            both: 'Sliders and text', toggles: 'Toggles', none: 'No steering' };
-
         function capitalize(text) {
             const s = String(text || '');
             return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
         }
 
-        function questionnaireWords(files, finalFile) {
-            const info = (QUESTIONNAIRE_INFO.files || {});
-            const distinct = Array.from(new Set(files.filter(Boolean)));
+        function countWords(n) {
+            return Number(n || 0).toLocaleString('en-US');
+        }
+
+        // "Sliders · Text · Examples": the interfaces of a config, in its order.
+        function interfaceWords(config) {
+            const models = (config && config.models) || [];
+            const modes = models.length ? models.map(m => m.steering_mode || config.steering_mode) : [(config && config.steering_mode) || 'sliders'];
+            return modes.map(mode => INTERFACE_NAMES[mode] || String(mode)).join(' · ');
+        }
+
+        // The configuration summary: the values a participant's session is built from, as [label, value] rows, read from
+        // the config that is posted (absent keys: the server's defaults).
+        function configSummary(config) {
+            const models = (config && config.models) || [];
+            const modes = models.length ? models.map(m => m.steering_mode || config.steering_mode) : [config.steering_mode || 'sliders'];
+            const sliders = modes.some(mode => ['sliders', 'both', 'toggles'].includes(mode));
+            const order = modes.length < 2 ? 'One approach' : (config.randomize_approach_order !== false ? 'Balanced' : 'As listed');
+            return [
+                ['Steering rounds', String(config.num_iterations || 3)],
+                ['Movies per list', String(config.num_recommendations || 20)],
+                ['Recommendation rows', String(config.grid_rows || 2)],
+                ['Visible sliders', sliders ? String(config.num_sliders || 16) : 'None'],
+                ['Approach order', order],
+                ['Participants', config.participants_needed ? String(config.participants_needed) : 'No target'],
+            ];
+        }
+
+        // The feature catalogue of a pool in words: {title, note, legacy}; the numbers come from the data (``sizes``).
+        function catalogueWords(pool, sizes) {
+            const n = key => (sizes && sizes[key] ? `${countWords(sizes[key])} ` : '');
+            if (pool === 'intervention_aware') {
+                return { title: capitalize(`${n('intervention_aware')}intervention-aware features`), legacy: false,
+                    note: 'Selected using semantic evaluation. One slider per feature.' };
+            }
+            if (pool === 'intervention_aware_all') {
+                const extra = sizes && sizes.intervention_aware_all && sizes.intervention_aware
+                    ? `${countWords(sizes.intervention_aware_all - sizes.intervention_aware)} ` : '';
+                return { title: capitalize(`${n('intervention_aware_all')}features, experimental ones included`), legacy: false,
+                    note: `The ${n('intervention_aware')}selected features and ${extra}with less reliable names. One slider per feature.` };
+            }
+            if (pool === 'not_mixed') {
+                return { title: `Legacy catalogue: ${n('not_mixed')}grouped concepts`, legacy: true,
+                    note: 'The grouped concepts without a mixed feature.' };
+            }
+            return { title: `Legacy catalogue: ${n('all')}grouped concepts`, legacy: true, note: 'Every grouped concept.' };
+        }
+
+        // "13 statements after each approach · best and worst approach on 4 criteria at the end"
+        function questionnaireWords(config, info) {
+            const counts = (info && info.files) || {};
+            const files = Array.from(new Set(((config && config.models) || []).map(m => m.phase_questionnaire_file).filter(Boolean)));
             let after = 'no questionnaire after the approaches';
-            if (distinct.length === 1) {
-                const n = info[distinct[0]];
-                after = n ? `${n} statements after each approach` : 'your own questionnaire after each approach';
-            } else if (distinct.length > 1) {
+            if (files.length === 1) {
+                after = counts[files[0]] ? `${counts[files[0]]} statements after each approach` : 'your own questionnaire after each approach';
+            } else if (files.length > 1) {
                 after = 'a different questionnaire after each approach';
             }
-            const ranks = QUESTIONNAIRE_INFO.rankings;
-            const end = finalFile === QUESTIONNAIRES.ranks
-                ? `${ranks ? NUMBER_WORDS[ranks] || ranks : 'the'} rankings and a few questions at the end`
-                : finalFile === QUESTIONNAIRES.twoWay ? 'a comparison of the two and a few questions at the end'
-                : finalFile === QUESTIONNAIRES.final ? 'the old final questionnaire at the end'
-                : finalFile ? 'your own questionnaire at the end' : 'nothing at the end';
-            return `${capitalize(after)} · ${end}`;
+            const final = config && config.questionnaire_file;
+            const criteria = (info && info.rankings) ? `${info.rankings} ` : '';
+            const end = final === QUESTIONNAIRES.ranks
+                ? (config.final_comparison_format === 'ranking' ? `${criteria}rankings of the approaches at the end`
+                    : `best and worst approach on ${criteria}criteria at the end`)
+                : final === QUESTIONNAIRES.twoWay ? 'a comparison of the two approaches at the end'
+                : final === QUESTIONNAIRES.final ? 'the general final questionnaire at the end'
+                : final ? 'your own questionnaire at the end' : 'no questionnaire at the end';
+            return `${after} · ${end}`;
         }
 
-        function presetSummaryRows(config) {
-            const models = config.models || [];
-            const n = models.length || 1;
-            const approaches = models.map(m => isTextControl(m.steering_mode) && m.steering_mode === 'text'
-                ? `Text (${TEXT_METHOD_NAMES[m.text_evidence || config.text_evidence] || 'text'})`
-                : CONTROL_PHRASES[m.steering_mode] || m.steering_mode);
-            const sliders = models.some(m => ['sliders', 'both', 'toggles'].includes(m.steering_mode));
-            const pool = config.slider_pool === 'intervention_aware'
-                ? `${POOL_SIZES.intervention_aware || ''} SAE features with intervention-aware names, one slider per feature`.trim()
-                : config.slider_pool === 'intervention_aware_all'
-                ? `Experimental: all ${POOL_SIZES.intervention_aware_all || ''} named SAE features, one slider per feature`.replace('  ', ' ')
-                : config.slider_pool === 'not_mixed'
-                ? `Earlier catalogue: ${POOL_SIZES.not_mixed || ''} grouped concepts without a mixed feature${POOL_SIZES.all ? ` (of ${POOL_SIZES.all})` : ''}`.replace('  ', ' ')
-                : `Earlier catalogue: all ${POOL_SIZES.all || ''} grouped concepts`.replace('  ', ' ');
-            const rows = [
-                ['Approaches', approaches.join(' · ')],
-                ['Each approach', `${config.require_goal ? 'A goal first, then ' : ''}${config.num_iterations || 3} rounds of steering `
-                    + `and a final list, ${config.num_recommendations || 20} movies per list`],
-            ];
-            if (sliders) rows.push(['Slider catalogue', pool]);
-            rows.push(['Questionnaires', questionnaireWords(models.map(m => m.phase_questionnaire_file), config.questionnaire_file)]);
-            rows.push(['Order and labels', n > 1 ? (config.randomize_approach_order !== false ? 'Randomised per participant'
-                : 'The same order for everyone') : 'One approach']);
-            rows.push(['Time and window', `${capitalize(config.time_estimate || 'no time estimate')} · browser window of at least `
-                + `${config.min_resolution_width || 1280} × ${config.min_resolution_height || 720}`]);
-            rows[1][1] = capitalize(rows[1][1]);
-            return rows;
+        // The one line under the summary: the interfaces, the questionnaires, the time.
+        function summaryNote(config, info) {
+            return [interfaceWords(config), questionnaireWords(config, info), config.time_estimate].filter(Boolean).join(' · ');
         }
 
-        // The bar at the bottom: "Three approaches · about 30 to 35 minutes per participant".
+        // The header line of each collapsed group, from the config that is posted.
+        function recruitmentWords(config) {
+            return [
+                config.study_name ? `“${config.study_name}”` : 'No name',
+                config.prolific_code ? 'Prolific code set' : 'no Prolific code',
+                config.time_estimate || 'no time estimate',
+                `window of at least ${config.min_resolution_width || 1280} × ${config.min_resolution_height || 720}`,
+            ].join(' · ');
+        }
+
+        function advancedWords(config) {
+            const text = ((config.models || []).find(m => isTextControl(m.steering_mode)) || {}).text_evidence;
+            const goal = { none: 'no goal step', study: 'goal asked once', block: 'goal before each approach' }[goalOf(config)];
+            return [STRATEGY_NAMES[config.reranking_strategy] || config.reranking_strategy, text ? TEXT_METHOD_NAMES[text] || text : '', goal]
+                .filter(Boolean).join(' · ');
+        }
+
+        function legacyWords(config, sizes, earlierDesign) {
+            const words = catalogueWords(config.slider_pool || 'all', sizes);
+            const parts = [];
+            if (earlierDesign) parts.push('two-interface study');
+            if (words.legacy) parts.push(words.title.replace('Legacy catalogue: ', ''));
+            return parts.length ? capitalize(parts.join(' · ')) : 'Not used';
+        }
+
+        // Two configs are the same study when everything but the recruitment fields is equal.
+        function stableJson(value) {
+            if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+            if (value && typeof value === 'object') {
+                return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+            }
+            return JSON.stringify(value);
+        }
+
+        function sameStudy(a, b) {
+            const strip = config => {
+                const copy = clone(config || {});
+                RECRUITMENT_KEYS.forEach(key => delete copy[key]);
+                return copy;
+            };
+            return stableJson(strip(a)) === stableJson(strip(b));
+        }
+
+        // The line beside the button: "Three approaches · about 30 to 35 minutes per participant".
+        const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
         function summaryLine(count, time) {
             const word = capitalize(NUMBER_WORDS[count] || String(count));
             return `${word} approach${count === 1 ? '' : 'es'}${time ? ` · ${time} per participant` : ''}`;
         }
 
         // ---- the page ------------------------------------------------------------------------------------------------
-        const BASE_PRESET = STUDY_PRESETS.find(p => p.id === 'three-way-study') || STUDY_PRESETS[0] || null;
-        const BASE = BASE_PRESET ? BASE_PRESET.config : { models: [] };
+        const PRESET = STUDY_PRESETS.find(p => p.id === 'three-way-study') || null;   // the thesis study (Interface comparison)
+        const BASE = PRESET ? PRESET.config : (STUDY_PRESETS[0] ? STUDY_PRESETS[0].config : { models: [] });
         const TWO_WAY = (STUDY_PRESETS.find(p => p.id === 'interface-study') || {}).config;
         const DESIGNS_BY_COUNT = { 3: BASE, 2: TWO_WAY };
-        const TEMPLATES = modelTemplates(BASE);
-        let form = defaultForm(BASE);
+        let base = BASE;                       // the config the custom form starts from (Legacy configurations can change it)
+        let TEMPLATES = modelTemplates(base);
+        let form = defaultForm(base);
         let studyDesign = document.querySelector('input[name="study-design"]:checked')?.value || 'custom';
         let saeModels = [];
 
@@ -719,77 +839,145 @@
             return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
         }
 
-        // the chosen design's facts sit in its card; the bar at the bottom says what is being created
-        function renderSummary() {
-            const box = document.getElementById('preset-summary');
-            const preset = STUDY_PRESETS.find(p => p.id === studyDesign);
-            const slot = document.querySelector(`.choice[data-design="${studyDesign}"] .facts-slot`);
-            if (slot && box.parentElement !== slot) slot.appendChild(box);
-            box.innerHTML = preset ? `<dl class="facts">${presetSummaryRows(preset.config).map(([k, v]) =>
-                `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>` : '';
-            if (preset && (preset.config.models || []).some(m => m.text_evidence === 'text-bridge')) {
-                // T needs the Qwen3 encoder; a server started with another encoder answers every text request with an
-                // error (Mac log of 2026-11-19), so the page says it here, before anyone joins: a quiet line when
-                // ready, a clear warning when not
-                const line = document.createElement('div');
-                line.id = 'preset-text-bridge-status';
-                line.className = 'bridge-line';
-                box.appendChild(line);
-                fetchTextEvidence('text-bridge', 'TopKSAE-1024').then(info => {
-                    line.textContent = describeTextEvidence(info);
-                    line.classList.toggle('is-bad', !(info && info.available));
-                });
-            }
-            document.getElementById('create-lead').textContent = preset
-                ? 'Choose a design. The two interface studies are fixed configurations: there is nothing else to set.'
-                : 'Custom design. It starts as a copy of the three-approach interface study.';
-            renderFooterSummary();
+        function recruitmentValues() {
+            return {
+                prolific_code: document.getElementById('prolific-code').value.trim(),
+                study_name: document.getElementById('study-name').value.trim(),
+                participants_needed: document.getElementById('participants-needed').value.trim(),
+            };
         }
 
-        function renderFooterSummary() {
-            const preset = STUDY_PRESETS.find(p => p.id === studyDesign);
-            const line = preset ? summaryLine((preset.config.models || []).length || 1, preset.config.time_estimate)
-                : summaryLine(form.approaches.length, form.time_estimate);
-            document.getElementById('create-summary').textContent = line;
+        // the one source of what is created: the summaries read it, Create study posts it
+        function currentStudyConfig() {
+            return studyConfigOf(studyDesign, PRESET, base, form, recruitmentValues());
+        }
+
+        function show(id, visible) {
+            document.getElementById(id).hidden = !visible;
+        }
+
+        // every line and state the page shows, from the config that would be posted now
+        function refresh() {
+            const config = currentStudyConfig();
+            const custom = studyDesign === 'custom' || !PRESET;
+            const models = config.models || [];
+
+            document.getElementById('config-summary').innerHTML = configSummary(config).map(([label, value]) =>
+                `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('');
+            document.getElementById('summary-line').textContent = summaryNote(config, QUESTIONNAIRE_INFO);
+            const state = document.getElementById('summary-state');
+            const same = !!PRESET && sameStudy(config, PRESET.config);
+            state.hidden = !PRESET;
+            state.textContent = same ? 'Thesis configuration' : 'Differs from the thesis configuration';
+            state.className = same ? 'tag ok' : 'tag warn';
+
+            const pool = config.slider_pool || 'all';
+            const catalogue = catalogueWords(pool, POOL_SIZES);
+            document.getElementById('catalogue-title').textContent = catalogue.title;
+            document.getElementById('catalogue-note').textContent = catalogue.note;
+            show('experimental-row', !catalogue.legacy);            // the switch has no effect on a legacy catalogue
+            show('catalogue-reset', catalogue.legacy);
+            document.getElementById('include-experimental').checked = pool === 'intervention_aware_all';
+            document.querySelectorAll('#legacy-catalogue button').forEach(button => {
+                const on = button.dataset.pool === pool || button.dataset.poolAlso === pool;
+                button.classList.toggle('on', on);
+                button.setAttribute('aria-pressed', String(on));
+            });
+            document.querySelectorAll('#earlier-design button').forEach(button => {
+                const on = (button.dataset.base === 'interface-study') === (base === TWO_WAY);
+                button.classList.toggle('on', on);
+                button.setAttribute('aria-pressed', String(on));
+            });
+
+            document.getElementById('custom-design').hidden = !custom;
+            document.querySelectorAll('.custom-only').forEach(el => { el.hidden = !custom; });
+            const texts = form.approaches.some(a => isTextControl(a.control));
+            document.getElementById('text-method-group').style.display = texts ? '' : 'none';
+            document.querySelectorAll('.text-only').forEach(el => { el.style.display = texts ? '' : 'none'; });
+            document.getElementById('toggle-weight-group').style.display = form.approaches.some(a => a.control === 'toggles') ? '' : 'none';
+            document.getElementById('comparison-mode-group').style.display = form.approaches.length === 2 ? '' : 'none';
+            document.getElementById('latent-encoder-beta-group').style.display = form.reranking_strategy === 'latent-encoder' ? '' : 'none';
+            const boosts = form.legacy.examples_from_selection ? '' : 'none';
+            document.getElementById('example-top-k-group').style.display = boosts;
+            document.getElementById('example-weight-group').style.display = boosts;
+            show('earlier-design-row', !!TWO_WAY);
+            show('sae-model-group', document.getElementById('sae-model').options.length > 1);
+            show('approach-order-wrapper', form.approaches.length > 1);
+            show('questionnaire-mode-note', form.questionnaire_mode === 'each');
+            document.getElementById('reranking-strategy-help').textContent = STRATEGY_HELP[form.reranking_strategy] || '';
+            // the list's field steps in full rows (its smallest value: the first multiple of the rows from 6 up)
+            const rows = Number.isInteger(form.grid_rows) && form.grid_rows >= 1 && form.grid_rows <= 4 ? form.grid_rows : 2;
+            const listField = document.getElementById('num-recommendations');
+            listField.step = String(rows);
+            listField.min = String(rows * Math.ceil(6 / rows));
+
+            const problem = custom ? listSizeMessage(form.num_recommendations, form.grid_rows) : '';
+            const box = document.getElementById('list-size-error');
+            box.hidden = !problem;
+            box.textContent = problem;
+
+            document.getElementById('sum-questionnaires').textContent = capitalize(questionnaireWords(config, QUESTIONNAIRE_INFO));
+            document.getElementById('sum-recruitment').textContent = recruitmentWords(config);
+            document.getElementById('sum-advanced').textContent = advancedWords(config);
+            document.getElementById('sum-legacy').textContent = legacyWords(config, POOL_SIZES, custom && base === TWO_WAY);
+            document.getElementById('create-summary').textContent = summaryLine(models.length || 1, config.time_estimate);
+            refreshTextStatus(config);
         }
 
         function setStudyDesign(value) {
             studyDesign = value;
-            document.getElementById('custom-design').hidden = value !== 'custom';
-            document.getElementById('custom-legacy').hidden = value !== 'custom';
-            renderSummary();
+            refresh();
         }
 
-        // ---- approaches: one row each (letter, name, control, remove) ----------------------------------------------
+        // the feature catalogue: the switch (experimental features) and the legacy choice write the same setting
+        function setPool(pool) {
+            form.slider_pool = pool;
+            refresh();
+        }
+
+        // the custom form starts again from a shipped design (the thesis study or the earlier two-interface study)
+        function loadDesign(config) {
+            if (!config || config === base) return;
+            const edited = stableJson(form) !== stableJson(defaultForm(base));
+            if (edited && !confirm('Replace the settings on this page with this design?')) return;
+            base = config;
+            TEMPLATES = modelTemplates(base);
+            form = defaultForm(base);
+            renderApproaches();
+            syncInputs();
+        }
+
+        // ---- approaches: one row each (letter, name, interface, remove) ---------------------------------------------
         const MAX_APPROACHES = 5;
+
+        function controlOptions(current) {
+            const option = ([value, label]) => `<option value="${value}" ${value === current ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+            return CONTROLS.filter(c => !c[2]).map(option).join('')
+                + `<optgroup label="Legacy">${CONTROLS.filter(c => c[2]).map(option).join('')}</optgroup>`;
+        }
 
         function renderApproaches() {
             const n = form.approaches.length;
-            document.getElementById('approach-configs').innerHTML = form.approaches.map((a, i) => `
+            document.getElementById('approach-configs').innerHTML = `
+                <div class="appr head"><div></div><div>Name (only you see it)</div><div>Interface</div><div></div></div>`
+                + form.approaches.map((a, i) => `
                 <div class="appr" data-approach="${i}">
                     <div class="letter">${String.fromCharCode(65 + i)}</div>
                     <input type="text" class="input" id="approach-name-${i}" value="${escapeHtml(a.name)}"
                         aria-label="${approachLabel(i)}: name (only you see it; participants see ${approachLabel(i)})"
                         onchange="setApproachName(${i}, this.value)">
-                    <div class="seg small" role="radiogroup" aria-label="${approachLabel(i)} control">
-                        ${CONTROLS.map(([value, label, line]) => `
-                            <label title="${escapeHtml(line)}"><input type="radio" name="control-${i}" value="${value}"
-                                ${a.control === value ? 'checked' : ''} onchange="setApproachControl(${i}, '${value}')">${escapeHtml(label.replace(/ \(.*\)$/, ''))}</label>`).join('')}
-                    </div>
+                    <select class="input" id="approach-control-${i}" aria-label="${approachLabel(i)}: interface"
+                        onchange="setApproachControl(${i}, this.value)">${controlOptions(a.control)}</select>
                     <button type="button" class="btn quiet remove" id="remove-approach-${i}" aria-label="Remove ${approachLabel(i)}"
                         title="Remove ${approachLabel(i)}" onclick="removeApproachAt(${i})" ${n <= 1 ? 'disabled' : ''}>&times;</button>
                 </div>`).join('');
             document.getElementById('add-approach').disabled = n >= MAX_APPROACHES;
             const letters = form.approaches.map((_, i) => approachLabel(i).replace('Approach ', ''));
             const listed = letters.length > 1 ? `${letters.slice(0, -1).join(', ')} and ${letters[letters.length - 1]}` : letters[0];
-            document.getElementById('approach-order-note').textContent = n > 1
-                ? `Participants see them as Approach ${listed}${form.randomize ? ', in a different order for each participant' : ', in this order'}.`
-                : 'One approach: participants see it as Approach A.';
-            document.getElementById('approach-order-wrapper').hidden = n <= 1;
-            document.getElementById('text-method-group').style.display = form.approaches.some(a => isTextControl(a.control)) ? '' : 'none';
+            document.getElementById('approach-order-note').textContent = `Participants see Approach ${listed}.`;
             renderQuestionnaires();
             refreshTextEvidenceInfo();
-            renderFooterSummary();
+            refresh();
         }
 
         function setApproachControl(index, control) {
@@ -803,6 +991,7 @@
             form.approaches[index].name = value;
             form.approaches[index].nameEdited = true;
             renderQuestionnaires();
+            refresh();
         }
 
         function addApproach() {
@@ -828,16 +1017,16 @@
         }
 
         function approachChoices() {
-            return [[QUESTIONNAIRES.block, choiceLabel(QUESTIONNAIRES.block, 'Interface study')],
-                [QUESTIONNAIRES.implicit, choiceLabel(QUESTIONNAIRES.implicit, 'Old template: implicit feedback')],
-                [QUESTIONNAIRES.explicit, choiceLabel(QUESTIONNAIRES.explicit, 'Old template: explicit feedback')]];
+            return [[QUESTIONNAIRES.block, choiceLabel(QUESTIONNAIRES.block, 'Interface comparison')],
+                [QUESTIONNAIRES.implicit, choiceLabel(QUESTIONNAIRES.implicit, 'Legacy: implicit feedback')],
+                [QUESTIONNAIRES.explicit, choiceLabel(QUESTIONNAIRES.explicit, 'Legacy: explicit feedback')]];
         }
 
         function finalChoices(count) {
             const fallback = defaultFinalQuestionnaire(count);
-            return [[QUESTIONNAIRES.ranks, 'Rankings of the approaches'], [QUESTIONNAIRES.twoWay, 'Comparison of two approaches'],
-                [QUESTIONNAIRES.final, 'The old final questionnaire (2025 demos)']]
-                .map(([file, label]) => [file, file === fallback ? `${label} (default for ${count})` : label]);
+            return [[QUESTIONNAIRES.ranks, 'Comparison of the approaches'], [QUESTIONNAIRES.twoWay, 'Comparison of two approaches'],
+                [QUESTIONNAIRES.final, 'Legacy: general final questionnaire']]
+                .map(([file, label]) => [file, file === fallback ? `${label} (default)` : label]);
         }
 
         function ownNote(file) {
@@ -903,7 +1092,7 @@
                 form.approaches.forEach(a => { a.questionnaire = form.shared_questionnaire || a.questionnaire; });
             }
             renderQuestionnaires();
-            renderSummary();
+            refresh();
         }
 
         function setQuestionnaireFor(key, file, info) {
@@ -918,6 +1107,7 @@
                 form.approaches[Number(key)].questionnaire = file;
             }
             renderQuestionnaires();
+            refresh();
         }
 
         function togglePaste(key) {
@@ -956,7 +1146,7 @@
             }
         }
 
-        // ---- the two-way switches of the study options (each drives its hidden input, which the form state reads) ----
+        // ---- the segmented choices (each drives its hidden input, which the form state reads) ------------------------
         function bindSwitches() {
             document.querySelectorAll('.seg[data-input]').forEach(seg => {
                 const input = document.getElementById(seg.dataset.input);
@@ -979,7 +1169,7 @@
             });
         }
 
-        // the fixed inputs of sections 2-4, 6 and the legacy block <-> the form state
+        // the fixed inputs of the custom configuration <-> the form state
         const FIELDS = [
             ['reranking-strategy', 'reranking_strategy', el => el.value],
             ['latent-encoder-beta', 'latent_encoder_beta', el => el.value],
@@ -987,20 +1177,17 @@
             ['selection-strength', 'selection_signal_weight', el => parseFloat(el.value || '0')],
             ['num-iterations', 'num_iterations', el => parseInt(el.value || '3', 10)],
             ['num-recommendations', 'num_recommendations', el => parseInt(el.value || '20', 10)],
-            ['slider-pool', 'slider_pool', el => el.value],
-            ['require-goal', 'require_goal', el => el.checked],
-            ['show-history', 'show_steering_history', el => el.checked],
+            ['grid-rows', 'grid_rows', el => parseInt(el.value || '2', 10)],
+            ['num-sliders', 'num_sliders', el => parseInt(el.value || '16', 10)],
+            ['goal-step', 'goal', el => el.value],
             ['recall-line', 'recall_steering_line', el => el.checked],
-            ['text-examples', 'text_examples', el => el.checked],
             ['randomize-approach-order', 'randomize', el => el.checked],
             ['time-estimate', 'time_estimate', el => el.value.trim(), 'timeEdited'],
             ['study-intro-text', 'intro_html', el => el.value.trim(), 'introEdited'],
             ['min-width', 'min_width', el => parseInt(el.value || '1280', 10)],
-            ['min-height', 'min_height', el => parseInt(el.value || '600', 10)],
+            ['min-height', 'min_height', el => parseInt(el.value || '720', 10)],
         ];
         const LEGACY_FIELDS = [
-            ['dataset-select', 'dataset', el => el.value],
-            ['base-recommender', 'base', el => el.value],
             ['sae-model', 'sae', el => el.value],
             ['comparison-mode', 'comparison_mode', el => el.value],
             ['interaction-mode', 'interaction_mode', el => el.value],
@@ -1022,19 +1209,8 @@
         function syncInputs() {
             FIELDS.forEach(([id, key]) => setInput(document.getElementById(id), form[key]));
             LEGACY_FIELDS.forEach(([id, key]) => setInput(document.getElementById(id), form.legacy[key]));
-            refreshDependent();
             refreshSwitches();
-        }
-
-        function refreshDependent() {
-            const strategy = form.reranking_strategy;
-            document.getElementById('reranking-strategy-help').textContent = STRATEGY_HELP[strategy] || '';
-            document.getElementById('latent-encoder-beta-group').style.display = strategy === 'latent-encoder' ? '' : 'none';
-            const boosts = form.legacy.examples_from_selection ? '' : 'none';
-            document.getElementById('example-top-k-group').style.display = boosts;
-            document.getElementById('example-weight-group').style.display = boosts;
-            document.getElementById('comparison-mode').disabled = form.approaches.length !== 2;
-            renderFooterSummary();
+            refresh();
         }
 
         function bindInputs() {
@@ -1043,61 +1219,49 @@
                 el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', () => {
                     form[key] = read(el);
                     if (edited) form[edited] = true;
-                    refreshDependent();
                     if (key === 'text_evidence') refreshTextEvidenceInfo();
-                    if (key === 'randomize') renderApproaches();
+                    refresh();
                 });
             });
             LEGACY_FIELDS.forEach(([id, key, read]) => {
                 const el = document.getElementById(id);
                 el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', () => {
                     form.legacy[key] = read(el);
-                    refreshDependent();
+                    if (key === 'sae') refreshTextEvidenceInfo();
+                    refresh();
                 });
             });
+            ['study-name', 'prolific-code', 'participants-needed'].forEach(id =>
+                document.getElementById(id).addEventListener('input', refresh));
             document.getElementById('add-approach').addEventListener('click', addApproach);
             document.querySelectorAll('input[name="questionnaire-mode"]').forEach(radio =>
                 radio.addEventListener('change', () => setQuestionnaireMode(radio.value)));
             document.querySelectorAll('input[name="study-design"]').forEach(radio =>
                 radio.addEventListener('change', () => setStudyDesign(radio.value)));
+            document.getElementById('include-experimental').addEventListener('change', event =>
+                setPool(event.target.checked ? 'intervention_aware_all' : 'intervention_aware'));
+            document.querySelectorAll('button[data-pool]').forEach(button => button.addEventListener('click', () => {
+                // "Not used" keeps the experimental features when they are on
+                if (button.dataset.poolAlso !== form.slider_pool) setPool(button.dataset.pool);
+            }));
+            document.querySelectorAll('#earlier-design button').forEach(button => button.addEventListener('click', () =>
+                loadDesign(button.dataset.base === 'interface-study' ? TWO_WAY : BASE)));
             bindSwitches();
         }
 
-        // ---- text method information (as before: what a text map grounds phrases on) -------------------------------
+        // ---- is the text method ready on this server? (a warning only when it is not) -------------------------------
         const textEvidenceStats = {};
-
-        function formatCount(n) {
-            return Number(n || 0).toLocaleString('en-US');
-        }
+        let textStatusCheck = 0;
 
         function describeTextEvidence(info) {
-            if (!info) return 'Loading…';
-            if (info.kind === 'text-centroid') {
-                return info.available
-                    ? `Sentence-chosen examples: ${formatCount(info.n_movies)} movies with ${info.source} embeddings (encoder ${info.encoder}); needs the centroid or encoder step.`
-                    : `Sentence-chosen examples: not available on this server. ${info.message || ''}`;
-            }
-            if (info.kind === 'text-bridge') {
-                return info.available
-                    ? `Text bridge: ready (encoder ${info.encoder}, ${formatCount(info.n_atoms)} SAE atoms); settings frozen by the thesis; needs the centroid or encoder step.`
-                    : `Text bridge: not available on this server. ${info.message || ''} It needs STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B and its artifact.`;
-            }
-            const evidence = ['t0', 't1', 't2'].includes(info.kind);
-            const name = info.kind === 't0' ? 'Names only' : evidence ? info.kind.toUpperCase() : (info.kind ? info.kind.charAt(0).toUpperCase() + info.kind.slice(1) : 'Server default');
-            if (!evidence) {
-                return info.available
-                    ? `${name}: built from the whole catalogue on the first request (encoder ${info.encoder}).`
-                    : `${name}: ${info.message || ''}`;
-            }
-            if (!info.available) return `${name}: not available on this server. ${info.message || ''}`;
-            const concepts = `${formatCount(info.concepts_with_20)} of ${formatCount(info.n_concepts)} concepts have 20 supporting movies (min ${info.min_supporting})`;
-            if (info.kind === 't0') {
-                return `Names only: the names and descriptions of ${formatCount(info.n_concepts)} concepts (encoder ${info.encoder}).`;
-            }
-            if (info.kind === 't1') {
-                return `T1: genres, plot and tags of ${formatCount(info.n_supporting_movies)} supporting movies; ${concepts}.`;
-            }
-            return `T2: ${formatCount(info.n_reviews_used)} reviews of ${formatCount(info.n_supporting_movies)} supporting movies (Tag Genome 2021 has ${formatCount(info.n_reviews_corpus)} reviews); ${concepts}.`;
+            if (!info) return 'Checking…';
+            return info.available ? 'Ready on this server.' : 'Not available on this server.';
+        }
+
+        // the warning under the study design: what is missing, and what the server needs
+        function textUnavailableMessage(info) {
+            const hint = info.kind === 'text-bridge' ? ' It needs STEERING_TEXT_ENCODER=Qwen/Qwen3-Embedding-0.6B and its artifact.' : '';
+            return `Text steering is not available on this server. ${info.message || ''}${hint}`.replace(/\s+/g, ' ').trim();
         }
 
         async function fetchTextEvidence(kind, modelId) {
@@ -1105,7 +1269,7 @@
             if (!(key in textEvidenceStats)) {
                 textEvidenceStats[key] = fetch(`{{ url_for("sae_steering.text_evidence_stats") }}?${new URLSearchParams({ kind, model_id: modelId })}`)
                     .then(resp => resp.json())
-                    .catch(() => ({ kind: kind || 'fusion', available: false, message: 'Could not load the stats.' }));
+                    .catch(() => ({ kind: kind || 'fusion', available: false, message: 'Could not check it.' }));
             }
             return textEvidenceStats[key];
         }
@@ -1117,22 +1281,31 @@
             });
         }
 
+        // the notice under the design: every text method of the config that is posted must be ready
+        function refreshTextStatus(config) {
+            const kinds = Array.from(new Set((config.models || []).filter(m => isTextControl(m.steering_mode))
+                .map(m => `${m.text_evidence || config.text_evidence || ''}|${m.sae || 'TopKSAE-1024'}`)));
+            const check = ++textStatusCheck;
+            Promise.all(kinds.map(pair => fetchTextEvidence(...pair.split('|')))).then(infos => {
+                if (check !== textStatusCheck) return;
+                const bad = infos.find(info => !(info && info.available));
+                const box = document.getElementById('text-status');
+                box.hidden = !bad;
+                box.textContent = bad ? textUnavailableMessage(bad) : '';
+            });
+        }
+
+        // the SAE models of this server (the choice is shown only when there is more than one)
         async function loadOptions() {
             try {
-                const [datasetsResp, saeResp] = await Promise.all([
-                    fetch('{{ url_for("sae_steering.available_datasets") }}'),
-                    fetch('{{ url_for("sae_steering.available_sae_models") }}'),
-                ]);
-                const datasets = await datasetsResp.json();
-                saeModels = await saeResp.json();
-                document.getElementById('dataset-select').innerHTML = datasets.map(ds =>
-                    `<option value="${escapeHtml(ds.id)}">${escapeHtml(ds.name)}</option>`).join('');
-                const models = saeModels.length ? saeModels : [{ id: form.legacy.sae, name: form.legacy.sae }];
-                document.getElementById('sae-model').innerHTML = models.map(m =>
-                    `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join('');
+                saeModels = await fetch('{{ url_for("sae_steering.available_sae_models") }}').then(resp => resp.json());
             } catch (error) {
                 console.error('Could not load the options', error);
             }
+            const models = saeModels.some(m => m.id === form.legacy.sae) ? saeModels
+                : [{ id: form.legacy.sae, name: form.legacy.sae }].concat(saeModels);
+            document.getElementById('sae-model').innerHTML = models.map(m =>
+                `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join('');
             syncInputs();
         }
 
@@ -1160,20 +1333,25 @@
 
         document.getElementById('create-study-form').addEventListener('submit', async event => {
             event.preventDefault();
-            const recruitment = {
-                prolific_code: document.getElementById('prolific-code').value.trim(),
-                study_name: document.getElementById('study-name').value.trim(),
-                participants_needed: document.getElementById('participants-needed').value.trim(),
-            };
-            const preset = STUDY_PRESETS.find(p => p.id === studyDesign);
-            if (preset) {
-                await submitStudyConfig(presetStudyConfig(preset, recruitment));
-                return;
-            }
-            const config = customStudyConfig(BASE, form, recruitment);
-            const noControl = approachesWithoutControl(config.models);
-            if (noControl.length && !confirm(`${noControl.join(', ')}: participants get no control (movie selection only). Create the study anyway?`)) {
-                return;
+            const config = currentStudyConfig();   // the same config the summaries show
+            if (studyDesign === 'custom' || !PRESET) {
+                // the browser's own checks (ranges, steps) apply to the custom configuration only: the fixed design
+                // posts its file, whatever the fields of the custom configuration hold
+                const invalid = event.currentTarget.querySelector('input:invalid, select:invalid, textarea:invalid');
+                if (invalid) {
+                    const group = invalid.closest('details');
+                    if (group) group.open = true;
+                    event.currentTarget.reportValidity();
+                    return;
+                }
+                if (listSizeMessage(form.num_recommendations, form.grid_rows)) {
+                    document.getElementById('rounds-card').scrollIntoView({ block: 'center' });
+                    return;
+                }
+                const noControl = approachesWithoutControl(config.models);
+                if (noControl.length && !confirm(`${noControl.join(', ')}: participants get no control (movie selection only). Create the study anyway?`)) {
+                    return;
+                }
             }
             await submitStudyConfig(config);
         });

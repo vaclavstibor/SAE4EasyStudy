@@ -212,6 +212,32 @@ def _merge_adjustments(base: dict, extra: dict) -> dict:
     return {key: value for key, value in merged.items() if abs(float(value)) > 0.001}
 
 
+def _record_slider_screen(conf, *, participation_id, phase, iteration, model, final, sources, touched, cumulative,
+                          cluster_map, control_state):
+    """The exposure record (``sliders-shown``) of the screen that comes with the list just made: the grid the page now
+    holds (the session's ``current_features`` without the sliders that act) and the sliders that act, which the page
+    keeps in Previous adjustments. On the block's final list the page hides the steering panel: the record then lists
+    no control. Additive: it reads the selection, and a failure never stops the request."""
+    if not participation_id:
+        return
+    try:
+        kept = audit.acting_controls(touched, cumulative, cluster_map, control_state)
+        for approach_index in get_audit_approach_indices(conf, phase):
+            audit.record_sliders_shown(
+                session.get("current_features", []),
+                participation_id=participation_id,
+                approach_index=int(approach_index),
+                iteration=iteration,
+                active_model=model,
+                screen="list",
+                panel_visible=not final,
+                reasons=sources,
+                kept=kept,
+            )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[adjust-features] could not record the sliders shown: {exc}")
+
+
 def apply_feature_adjustment_iteration(data: dict) -> dict:
     raw_adjustments = data.get("adjustments", {})
     request_interaction_mode = data.get("interaction_mode", "cumulative")
@@ -684,6 +710,7 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     if steering_mode_for_iteration in (Modalities.TEXT, Modalities.EXAMPLES):
         response_data["updated_features"] = []
     elif steering_mode_for_iteration in (Modalities.SLIDERS, Modalities.HYBRID, Modalities.TOGGLES):
+        slider_sources = {}  # why each slider of the new grid is there (written by the selection, read by the log only)
         updated_features = compute_updated_sliders(
             current_features=session.get("current_features", []),
             cumulative_adjustments={cid: 1.0 for cid in user_touched if cid.startswith(("cluster_", "feature_"))},
@@ -693,10 +720,24 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
             phase_idx=active_phase_for_profile,
             pool=slider_pool,
             catalogue=concept_catalogue_of(conf),
+            sources=slider_sources,
         )
         if updated_features and updated_features != session.get("current_features", []):
             session["current_features"] = updated_features
             response_data["updated_features"] = updated_features
+        _record_slider_screen(
+            conf,
+            participation_id=participation_id,
+            phase=session.get("current_phase", 0),
+            iteration=current_iteration,
+            model=active_model_cfg,
+            final=is_final_iteration_in_phase,
+            sources=slider_sources,
+            touched=user_touched,
+            cumulative=previous_adjustments,
+            cluster_map=cluster_map,
+            control_state=control_state,
+        )
 
     # the browser gets the debug without the unit-effect record; the audit has stored its own (untouched) copy above
     response_data["debug_insights"] = without_unit_effect(debug_insights) or {}

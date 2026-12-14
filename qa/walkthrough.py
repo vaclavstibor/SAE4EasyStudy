@@ -188,6 +188,8 @@ class Walkthrough:
         self.example_marks = 0         # marks clicked in the click block (C), undo included
         self.c_requests = 0            # Get Recommendations in the click block
         self.no_change_lists = 0       # lists that followed a round without change (the note must show)
+        self.slider_screens = []       # per list of a slider block: the sliders the page showed (the exposure record)
+        self.searches = []             # per concept search: the result cards the page showed
         self.n_models = 2
         self.neutral_expected = False
         self.require_goal = False
@@ -657,6 +659,10 @@ class Walkthrough:
                 self.suggestions(page, label)
 
         read_only = page.locator("#slider-readonly-note").count() > 0
+        # the block offers sliders by hand: every list's screen must be in the export (sliders-shown)
+        offers = not clicks and not bridge and not read_only and page.locator("#sliders-container").count() > 0
+        if offers:
+            self.note_slider_screen(page, label)
         if not clicks:
             self.check_mode_surface(page, label, has_text, read_only, bridge)
         with self.step(f"{label} shared features"):
@@ -675,6 +681,7 @@ class Walkthrough:
             else:
                 self.move_sliders(page, label)
                 self.check_undo_slider(page, label)
+                self.search_concepts(page, label)
 
         if has_text:
             with self.step(f"{label} text request"):
@@ -693,6 +700,8 @@ class Walkthrough:
             if clicks:
                 self.c_requests += 1
             if self.apply(page):
+                if offers:
+                    self.note_slider_screen(page, label)
                 self.shoot(page, f"{label}_it2")
                 self.check_no_change_note(page, label, expected=False)
                 self.check_list_is_new(page, label, shown)
@@ -724,6 +733,8 @@ class Walkthrough:
                     changed = True
                 if not self.apply(page):
                     break
+                if offers:
+                    self.note_slider_screen(page, label)
                 if bridge and it == 0:
                     self.check_chips_after_list(page, label, ["more: drama", "less: horror", "more: feel good"], ["x2"])
                 # nothing was changed in this round (no slider, no new request, no mark): the note says so (K4)
@@ -814,6 +825,42 @@ class Walkthrough:
         chips.first.scroll_into_view_if_needed()
         self.shoot(page, f"{label}_it1_suggestions")
         chips.first.click()
+
+    SLIDER_SCREEN_JS = """() => {
+        const panel = document.getElementById('steering-panel');
+        const ids = (sel, f) => Array.from(document.querySelectorAll(sel)).map(f);
+        return { visible: !!panel && !panel.hidden,
+                 grid: ids('#sliders-container .slider-card', el => el.id.replace('slider-card-', '')),
+                 kept: ids('#prev-adjustments-body [data-remove-slider]', el => el.getAttribute('data-remove-slider')) };
+    }"""
+
+    def note_slider_screen(self, page, label):
+        """The sliders on screen with the list just shown: the grid in DOM order and the sliders kept in Previous
+        adjustments. The export's exposure records (sliders-shown) must say the same (check_event_export)."""
+        screen = page.evaluate(self.SLIDER_SCREEN_JS)
+        self.slider_screens.append(screen)
+        self.api("slider screen", None, {"approach": label, "visible": screen["visible"], "grid": len(screen["grid"]),
+                                         "kept": screen["kept"]})
+
+    def search_concepts(self, page, label):
+        """One concept search and back to the grid: the result cards on screen are the hits the export must list for it,
+        in the same order (feature-search with origin "page"); no slider is moved from them."""
+        if not page.locator("#feature-search-input").count():
+            return
+        page.fill("#feature-search-input", "war")
+        page.click("#feature-search-btn")
+        page.wait_for_timeout(300)
+        cards = page.evaluate("() => Array.from(document.querySelectorAll('#feature-search-results .slider-card'))"
+                              ".map(el => el.id.replace('search-slider-card-', ''))")
+        self.searches.append({"query": "war", "cards": cards})
+        self.api("concept search", None, {"approach": label, "query": "war", "cards": len(cards)})
+        back = page.locator("#feature-search-back")
+        if back.count() and back.is_visible():
+            back.click()
+        else:
+            page.fill("#feature-search-input", "")
+            page.click("#feature-search-btn")
+        page.wait_for_timeout(200)
 
     def move_sliders(self, page, label):
         sliders = page.locator("#sliders-container input.slider-control")
@@ -1534,6 +1581,9 @@ class Walkthrough:
                     early_finishes=self.early_finishes,
                     max_rounds_run=2 if self.early_finishes else None,
                     feature_trace=conf.get("slider_pool") in ("intervention_aware", "intervention_aware_all"),
+                    exposure=True,
+                    slider_screens=self.slider_screens,
+                    searches=self.searches,
                 )
                 self.log["event_counts"] = counts
                 print("[qa] event counts: %s" % dict(counts), flush=True)

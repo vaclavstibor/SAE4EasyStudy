@@ -60,7 +60,8 @@ PORT=5055 \
 Terminal 2, once `curl -s http://localhost:5055/healthz` prints `ok`. Create the study with the redesign configuration, in either way:
 
 (a) By the form: `http://localhost:5055/administration`, log in (sign-up is open on a new database), "Create study" on the SAE steering row,
-choose "Interface study with three approaches" (this is `qa/configs/study_s_t_c.json`), type a name that says PREVIEW, "Create Study".
+"Interface comparison" is already chosen (this is `qa/configs/study_s_t_c_feature.json`); open "Recruitment and timing", type a name
+that says PREVIEW, press "Create study".
 
 (b) From the file, with the keys exactly as in the file (this also works for the legacy file):
 

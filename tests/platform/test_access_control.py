@@ -167,7 +167,7 @@ PARTICIPANT_ENDPOINTS = [
     "sae_steering.parse_text_steering", "sae_steering.clear_text_steering", "sae_steering.remove_text_clause", "sae_steering.finish_block_early",
     "sae_steering.steering_suggestions",
     "sae_steering.apply_example_steering", "sae_steering.example_mark", "sae_steering.remove_example_mark",
-    "sae_steering.search_features",
+    "sae_steering.search_features", "sae_steering.log_feature_search",
     "sae_steering.approve_preferences", "sae_steering.log_movie_feedback", "sae_steering.log_ui_event",
     "sae_steering.reset_steering", "sae_steering.autosave",
     "utils.join", "utils.preference_elicitation", "utils.finish", "utils.movie_search", "utils.final_questionnaire",

@@ -1,9 +1,10 @@
-"""Study configs the create form offers as one click, in the order it shows them.
+"""Study configs the create form starts from.
 
-Each preset is a shipped config file (a file the tests also read), so a study
-created from the form equals the file exactly (plus the recruitment fields the form adds: the Prolific completion
-code, and an optional study name only the researcher sees). The three-way interface study (sliders, text, clicks) is
-the one planned for December 2026; the two-way study (sliders, text) is the pre-registered one.
+Each preset is a shipped config file (a file the tests also read), so a study created from the form equals the file
+exactly (plus the recruitment fields the form adds: the Prolific completion code, an optional study name only the
+researcher sees, the participants needed). "three-way-study" is the form's fixed design, "Interface comparison"
+(sliders, text, examples), and the base of its custom configuration; "interface-study" is the earlier two-interface
+study (sliders, text), which the form offers only among its legacy configurations.
 """
 
 import json
@@ -14,14 +15,14 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PRESETS = (
     {
         "id": "three-way-study",
-        "name": "Three-way interface study: sliders, text, clicks",
+        "name": "Interface comparison",
         # the approved step (SAE feature step, one step of the common length per action) with the intervention-aware
         # slider catalogue; study_s_t_c.json is the earlier centroid-step configuration (kept for stored studies)
         "source": "qa/configs/study_s_t_c_feature.json",
     },
     {
         "id": "interface-study",
-        "name": "Two-way interface study: sliders vs text",
+        "name": "Two-interface study",
         "source": "qa/configs/study_s_vs_t.json",
     },
 )
@@ -30,7 +31,7 @@ PRESETS = (
 CONTROL_WORDS = {
     "sliders": "sliders",
     "text": "text",
-    "examples": "clicks",
+    "examples": "examples",
     "both": "sliders and text",
     "toggles": "toggles",
     "none": "no steering",
@@ -38,7 +39,7 @@ CONTROL_WORDS = {
 
 
 def design_words(config):
-    """'3 approaches: sliders, text, clicks' for a steering config (what its approaches let participants do)."""
+    """'3 approaches: sliders, text, examples' for a steering config (what its approaches let participants do)."""
     models = (config or {}).get("models") or []
     if not models:
         return "1 approach: %s" % CONTROL_WORDS.get((config or {}).get("steering_mode", "sliders"), "sliders")

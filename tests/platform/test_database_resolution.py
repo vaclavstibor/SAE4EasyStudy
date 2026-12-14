@@ -28,3 +28,18 @@ def test_resolve_database_url_uses_default_instance_db(monkeypatch, tmp_path):
 
     expected = Path(tmp_path / "instance" / "db.sqlite").resolve()
     assert resolved == f"sqlite:///{expected}"
+
+
+def test_an_empty_database_url_is_refused_with_a_message_that_says_what_to_set(monkeypatch):
+    """Railway, 2026-12-13: a reference to a database service that does not exist under that name resolves to an empty
+    string; SQLAlchemy then only says "Could not parse SQLAlchemy URL"."""
+    import importlib
+
+    import pytest
+
+    db_module = importlib.import_module("server.platform.persistence.db")
+
+    for value in ("", "   "):
+        monkeypatch.setenv("DATABASE_URL", value)
+        with pytest.raises(RuntimeError, match="DATABASE_URL is set but empty"):
+            db_module.resolve_database_url()

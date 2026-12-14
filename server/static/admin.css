@@ -39,7 +39,16 @@ body.r-page { background: var(--bg); }
 .r-page .r-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 16px; border-bottom: 1px solid var(--line); background: none; }
 .r-page .r-table td { padding: 14px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; font-size: 14px; }
 .r-page .r-table tr:last-child td { border-bottom: 0; }
-.r-page .r-table td.study-cell .name { white-space: normal; max-width: 320px; }
+/* the list of studies: the study cell wraps and the set-up lines have a row of their own across the table, so the
+   other columns always fit; the panel scrolls sideways rather than cut a column off in a narrow window */
+.r-page .r-table td.study-cell { white-space: normal; min-width: 220px; }
+.r-page .r-table td.study-cell .name { white-space: normal; }
+.r-page .r-table tr.study-row.has-setup td { border-bottom: 0; padding-bottom: 4px; }
+.r-page .r-table tr.setup-row td { padding-top: 0; padding-bottom: 12px; white-space: normal; }
+.r-page .r-table tr.setup-row .sub { margin-top: 0; }
+.r-page .studies-table .actions.confirming { flex-wrap: wrap; width: 200px; margin-left: auto; }
+.r-page .studies-table .confirm-text { white-space: normal; flex-basis: 100%; text-align: right; font-size: 12.5px; }
+.r-page .panel.studies-panel { overflow-x: auto; }
 .r-page .r-table td .name { font-weight: 600; }
 .r-page .r-table td .name.unnamed { font-weight: 500; color: var(--muted); }
 .r-page .r-table td .sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
@@ -65,14 +74,12 @@ body.r-page { background: var(--bg); }
 .r-page .empty-line { padding: 22px 16px; color: var(--muted); font-size: 14px; }
 
 /* ---- 4 forms: sections, choices, facts, fields, switches, rows, the bottom bar ------------------------------ */
-.r-page .form { max-width: 860px; margin: 0 auto; padding: 32px 32px 48px; counter-reset: sec; }
+.r-page .form { max-width: 860px; margin: 0 auto; padding: 32px 32px 48px; }
 .r-page .form > h1 { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.45; }
 .r-page .form > .lead { color: var(--muted); margin: 4px 0 24px; font-size: 14px; font-weight: 400; }
-.r-page .sec { margin-top: 28px; counter-increment: sec; }
+.r-page .sec { margin-top: 28px; }
 .r-page .sec[hidden] { display: none; }
 .r-page .sec > h2 { font-size: 16px; font-weight: 650; line-height: 1.45; margin-bottom: 10px; display: flex; gap: 10px; align-items: baseline; }
-.r-page .sec > h2 .num { color: var(--faint); font-weight: 600; }
-.r-page .sec > h2 .num::before { content: counter(sec); }
 .r-page .sec-note { font-size: 12.5px; color: var(--muted); margin: -4px 0 10px; }
 /* a choice card: the native radio covers the whole card (so a click anywhere chooses it), drawn by .radio */
 .r-page .choice { position: relative; display: block; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); padding: 14px 16px; margin: 0 0 8px; cursor: pointer; }
@@ -84,16 +91,16 @@ body.r-page { background: var(--bg); }
 .r-page .choice:has(> input:checked) .radio { border: 5px solid var(--accent); }
 .r-page .choice .ti { font-weight: 600; }
 .r-page .choice .de { color: var(--muted); font-size: 13px; margin: 2px 0 0 26px; }
-/* a custom design chosen: the design cards show their titles only (the sections below say the rest) */
-.r-page .design-choices:has(input[value=custom]:checked) .choice .de { display: none; }
-.r-page .choice .facts-slot { position: relative; z-index: 2; cursor: default; }
-.r-page .facts { margin: 12px 0 2px 26px; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 16px; font-size: 13px; }
-.r-page .facts dt { color: var(--muted); font-weight: 400; }
-.r-page .facts dd { margin: 0; color: var(--ink); }
-.r-page .bridge-line { margin: 8px 0 2px 26px; font-size: 12.5px; color: var(--muted); }
-.r-page .bridge-line.is-bad { color: var(--danger); background: var(--danger-tint); border-radius: var(--r-s); padding: 8px 10px; font-weight: 600; }
+/* a small label beside a title (Recommended, Thesis configuration) and a notice that something cannot work */
+.r-page .tag { font-size: 12px; font-weight: 600; line-height: 1.45; padding: 1px 8px; border-radius: 999px; background: var(--accent-tint); color: var(--accent); white-space: nowrap; }
+.r-page .tag.ok { background: var(--ok-tint); color: var(--ok); }
+.r-page .tag.warn { background: var(--less-tint); color: var(--less); }
+.r-page .notice { margin-top: 10px; padding: 9px 12px; border-radius: var(--r-s); font-size: 13px; }
+.r-page .notice.is-bad { color: var(--danger); background: var(--danger-tint); font-weight: 600; }
 .r-page .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .r-page .fields.three { grid-template-columns: 1fr 1fr 1fr; }
+.r-page .fields.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.r-page .fields + .fields { margin-top: 16px; }
 .r-page .fld label, .r-page .fld .lbl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--ink); }
 .r-page .fld .input, .r-page .fld input.form-control, .r-page .fld select { width: 100%; height: 38px; font-size: 14px; }
 .r-page .fld textarea { width: 100%; height: auto; min-height: 110px; font-size: 13px; font-family: var(--mono); resize: vertical; }
@@ -115,8 +122,17 @@ body.r-page { background: var(--bg); }
 .r-page .seg label:has(> input:checked), .r-page .seg button.on { background: var(--accent-tint); color: var(--accent); }
 .r-page .seg label:has(> input:focus-visible), .r-page .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .r-page .seg.small label { padding: 7px 10px; }
-/* rows inside a panel: an approach (letter, name, control, remove) and an option (title and help, its switch) */
-.r-page .appr { display: grid; grid-template-columns: 28px 190px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+/* an on/off switch (a checkbox drawn as a track and a thumb) */
+.r-page .switch { position: relative; display: inline-flex; width: 38px; height: 22px; flex: none; cursor: pointer; }
+.r-page .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.r-page .switch .track { width: 100%; height: 100%; border-radius: 999px; background: var(--tick); transition: background var(--ease); }
+.r-page .switch .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform var(--ease); }
+.r-page .switch input:checked + .track { background: var(--accent); }
+.r-page .switch input:checked + .track::after { transform: translateX(16px); }
+.r-page .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* rows inside a panel: an approach (letter, name, interface, remove) and an option (title and help, its switch) */
+.r-page .appr { display: grid; grid-template-columns: 28px minmax(0, 1fr) 280px 30px; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.r-page .appr.head { padding-top: 8px; padding-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .r-page .appr:last-child { border-bottom: 0; }
 .r-page .appr .input { height: 36px; width: 100%; }
 .r-page .appr .who { font-weight: 600; font-size: 14px; }
@@ -124,37 +140,55 @@ body.r-page { background: var(--bg); }
 .r-page .remove { width: 30px; height: 30px; padding: 0; justify-content: center; font-size: 16px; color: var(--faint); }
 .r-page .add-row { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
 .r-page .add-row .muted { font-size: 13px; }
+.r-page .add-row .order { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .r-page .opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
-.r-page .opt:last-child { border-bottom: 0; }
-.r-page .opt .t { font-weight: 600; }
+.r-page .opt:last-child, .r-page .opt:has(+ .opt[hidden]:last-child) { border-bottom: 0; }
+.r-page .opt .t { font-weight: 600; font-size: 14px; }
 .r-page .opt select, .r-page .opt input.form-control { height: 36px; font-size: 13px; width: 300px; }
 .r-page .opt input[type=number].form-control { min-width: 0; width: 110px; }
 /* the questionnaire rows: an approach (or the end), the choice, upload and paste */
 .r-page .qhead { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 10px; }
 .r-page .qhead .t, .r-page .qend { font-weight: 600; font-size: 14px; }
 .r-page .qend { margin: 20px 0 10px; }
-.r-page .qrow { display: grid; grid-template-columns: 28px 200px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.r-page .qrow { display: grid; grid-template-columns: 28px 176px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .r-page .qrow:last-child { border-bottom: 0; }
-.r-page .qrow select { height: 36px; font-size: 13px; width: 100%; max-width: 300px; }
+.r-page .qrow select { height: 36px; font-size: 13px; width: 100%; }
 .r-page .qrow .qnote { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 .r-page .qrow .qbtns { display: flex; gap: 6px; }
 .r-page .qrow .paste { grid-column: 2 / -1; display: grid; gap: 8px; }
 .r-page .qrow .paste textarea { width: 100%; min-height: 120px; font: 12px/1.45 var(--mono); }
 .r-page .qrow .paste .row { display: flex; gap: 8px; justify-content: flex-end; }
 .r-page .qrow input[type=file] { display: none; }
-/* the bar at the bottom of the window: a one-line summary, Cancel and the one primary button */
-.r-page .submit { position: sticky; bottom: 0; z-index: 15; background: var(--surface); border-top: 1px solid var(--line); }
-.r-page .submit .in { max-width: 860px; margin: 0 auto; padding: 14px 32px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+/* the end of the form: a one-line summary, Cancel and the one primary button. It is part of the page, not fixed to
+   the window, so it never lies over a field. */
+.r-page .submit { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .r-page .submit .sum { font-size: 13px; color: var(--muted); }
 .r-page .submit .go { display: flex; gap: 8px; }
 
-/* ---- 5 the create form: the collapsed block of old settings -------------------------------------------------- */
-.r-page .legacy-settings { margin-top: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-m); }
-.r-page .legacy-settings > summary { padding: 12px 16px; cursor: pointer; font-weight: 600; font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
-.r-page .legacy-settings > summary .legacy-note { font-size: 12.5px; font-weight: 400; color: var(--muted); }
-.r-page .legacy-settings > .legacy-body { padding: 4px 16px 16px; border-top: 1px solid var(--line); }
-.r-page .legacy-settings .fields { margin-top: 12px; }
-.r-page .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; margin-top: 6px; }
+/* ---- 5 the create form: the design cards, the summary tiles, the collapsed groups ----------------------------- */
+.r-page .create-page [hidden] { display: none !important; }
+.r-page .create-page .design-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.r-page .create-page .design-choices .choice { margin: 0; }
+.r-page .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--line); border-bottom: 1px solid var(--line); }
+.r-page .tiles > div { padding: 11px 16px; background: var(--surface); }
+.r-page .tiles dt { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.r-page .tiles dd { margin: 1px 0 0; font-size: 16px; font-weight: 650; color: var(--ink); }
+.r-page .summary-line { padding: 10px 16px; font-size: 13px; color: var(--muted); }
+/* a collapsed group: its title, what it is set to, a chevron; the settings open below */
+.r-page .groups { margin-top: 28px; }
+.r-page .group { margin-top: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-m); overflow: hidden; }
+.r-page .group > summary { list-style: none; padding: 12px 16px; cursor: pointer; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+.r-page .group > summary::-webkit-details-marker { display: none; }
+.r-page .group > summary::before { content: ""; flex: none; align-self: center; width: 7px; height: 7px; margin: 0 2px 2px 1px; border-right: 1.6px solid var(--tick); border-bottom: 1.6px solid var(--tick); transform: rotate(-45deg); transition: transform var(--ease); }
+.r-page .group[open] > summary::before { transform: rotate(45deg); }
+.r-page .group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.r-page .group .g-title { font-size: 15px; font-weight: 650; }
+.r-page .group .g-sum { font-size: 12.5px; color: var(--muted); }
+.r-page .group > .group-body { padding: 16px; border-top: 1px solid var(--line); }
+.r-page .group > .group-body.flush { padding: 0; }
+.r-page .group .group-body.flush > .opt:last-of-type { border-bottom: 1px solid var(--line); }
+.r-page .group .pad { padding: 16px; }
+.r-page .check, .r-page .fld label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; margin: 6px 0 0; }
 .r-page .check input { margin: 0; }
 
 /* ---- 6 login, sign-up, notify: one narrow card under the top bar ------------------------------------------- */
@@ -326,9 +360,10 @@ body.r-page { background: var(--bg); }
     .r-page .panel.table-scroll { overflow-x: auto; }
 }
 @media (max-width: 760px) {
-    .r-page .fields, .r-page .fields.three { grid-template-columns: 1fr; }
+    .r-page .fields, .r-page .fields.three, .r-page .fields.four { grid-template-columns: 1fr; }
     .r-page .appr, .r-page .qrow { grid-template-columns: 28px minmax(0, 1fr); }
-    .r-page .facts { grid-template-columns: 1fr; margin-left: 0; }
+    .r-page .create-page .design-choices { grid-template-columns: 1fr; }
+    .r-page .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .r-page .usegrid, .r-page .concepts, .r-page .kpis, .r-page .two { grid-template-columns: minmax(0, 1fr); }
     .r-page .menu-pop { width: min(360px, calc(100vw - 40px)); }
 }

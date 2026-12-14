@@ -257,10 +257,14 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .movie-poster-frame > img, img.movie-poster { display: block; width: 100%; height: 100%; object-fit: cover; }
 img.movie-poster.is-broken { visibility: hidden; }
 .movie-hover-info { position: static; padding: 0; background: none; opacity: 1; transform: none; color: var(--ink); }
+/* the title of a movie card, the same on every page (the recommendation card repeats these values in section 11b): whole,
+   wrapped between words (no hyphenation, nothing cut; only a single word wider than the card is broken), with the year
+   under it as small grey text without parentheses */
 .movie-title {
-    margin-top: 7px; font-size: 12px; line-height: 1.25; font-weight: 600; color: var(--ink);
-    display: block; overflow: visible; overflow-wrap: anywhere; hyphens: auto;
+    display: block; min-width: 0; margin-top: 7px; font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink);
+    white-space: normal; overflow: visible; overflow-wrap: break-word; hyphens: manual;
 }
+.movie-year { display: block; margin-top: 1px; font-size: 11px; line-height: 1.3; font-weight: 450; color: var(--muted); }
 /* the tick of a selected movie (the element keeps its word "Selected", which the event log reads; only the tick shows) */
 .selected-badge {
     position: absolute; z-index: 6; top: 10px; right: 10px; width: 22px; height: 22px; border-radius: 50%;
@@ -376,11 +380,14 @@ body.steer-page { background: var(--bg); color: var(--ink); }
 #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel:hover, #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel:focus-within { opacity: 0.9; }
 body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 
-/* 11b the list and its card: two complete rows, the poster at 2:3, the full title (wrapped) with its year below; posters align at the top of each row */
+/* 11b the list and its card: two complete rows. One card for all three interfaces: the poster at 2:3, the text (the whole
+   title, wrapped, with its year below) and the controls (only the example-based interface has any). The cards of a row share
+   these three tracks (subgrid), so the text area of a row is as high as its longest title, every card of the row has the same
+   size, and the More / Less buttons stand on one line. A longer title makes the row higher; nothing is cut. */
 .recs-panel { padding: 12px; }
 .recommendations-scroll {
     --gap-x: 8px;
-    display: grid; grid-template-columns: repeat(var(--cols, 10), minmax(0, 1fr)); gap: 10px var(--gap-x); align-content: start;
+    display: grid; grid-template-columns: repeat(var(--cols, 10), minmax(0, 1fr)); grid-auto-rows: auto; gap: 12px var(--gap-x); align-content: start;
     max-width: calc(var(--cols, 10) * 128px + (var(--cols, 10) - 1) * var(--gap-x)); margin: 0 auto;
 }
 .recommendations-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -388,7 +395,19 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .model-header { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .empty-recs { grid-column: 1 / -1; padding: 32px; text-align: center; color: var(--muted); }
 .empty-recs p { margin: 0; }
-.rec-card { position: relative; display: block; min-width: 0; margin: 0; padding: 0; border: 0; background: none; text-align: left; cursor: default; border-radius: var(--r-s); }
+.rec-card {
+    position: relative; min-width: 0; margin: 0; padding: 0; border: 0; background: none; text-align: left; cursor: default; border-radius: var(--r-s);
+    display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0;
+}
+#steer-app[data-kind="C"] .recommendations-scroll { row-gap: 16px; }   /* the buttons of a row belong to the row above them */
+.rec-card > .rec-poster { grid-row: 1; }
+.rec-card > .rec-title { grid-row: 2; align-self: start; }
+.rec-card > .rec-mark-bar { grid-row: 3; align-self: end; }
+/* a browser without subgrid: cards of a row are still equally high and the buttons stand at the bottom of each */
+@supports not (grid-template-rows: subgrid) {
+    .rec-card { display: flex; flex-direction: column; grid-row: auto; }
+    .rec-card > .rec-mark-bar { margin-top: auto; padding-top: 6px; }
+}
 .rec-card[role="button"] { cursor: pointer; }
 .rec-poster {
     position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--r-s);
@@ -396,11 +415,15 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 }
 .rec-poster > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; }
 .rec-poster:empty, .rec-poster.sk-nopic { background-image: repeating-linear-gradient(135deg, rgba(93, 102, 115, 0.12) 0 2px, transparent 2px 9px); }
-/* the whole title always shows: it wraps, nothing is cut; the year sits under it as secondary information */
-.rec-title { display: block; min-width: 0; margin-top: 5px; font-size: 12px; line-height: 1.25; font-weight: 600; color: var(--ink); white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
+/* the title and the year: the values of the elicitation card (section 8) */
+.rec-title {
+    display: block; min-width: 0; margin-top: 6px; font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink);
+    white-space: normal; overflow: visible; overflow-wrap: break-word; hyphens: manual;
+}
 .rec-title .sk-t, .rec-title .sk-tl { display: inline; }
-.rec-title .sk-y { display: block; margin-top: 1px; font-size: 11px; font-weight: 450; color: var(--muted); }
-.rec-title .sk-y i { font-style: normal; }
+/* the year: the card's text keeps "(1994)" (the click log reads it); only the digits are drawn */
+.rec-title .sk-y { display: block; margin-top: 1px; font-size: 0; line-height: 1.3; font-weight: 450; color: var(--muted); }
+.rec-title .sk-y i { font-style: normal; font-size: 11px; }
 .rec-title:empty::before { content: "Untitled"; }
 /* selected: the green ring and the tick of the elicitation page (the badge element keeps its word, which the click log reads) */
 .rec-card.selected .rec-poster { box-shadow: 0 0 0 2px var(--ok); }
@@ -412,7 +435,7 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 #steer-app[data-step="steer"] .rec-card .selected-badge { display: none; }
 #steer-app[data-step="steer"] .rec-card.selected .rec-poster { box-shadow: 0 0 0 1px var(--line); }
 /* C: the two marks are on the cards in the steer step only (the card's own click selects nothing then) */
-.rec-mark-bar { display: none; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 5px; }
+.rec-mark-bar { display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; margin-top: 7px; }
 #steer-app[data-step="select"] .rec-mark-bar { display: grid; visibility: hidden; }   /* the room is kept: the list does not grow when the steer step opens */
 #steer-app[data-step="steer"] .rec-mark-bar { display: grid; }
 .mark-btn {
@@ -444,6 +467,7 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .movie-popover-genres { margin: 2px 0 6px; font-size: 12.5px; color: var(--muted); }
 .movie-popover-plot { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 @media (hover: none) {
+    .rec-card { display: block; grid-row: auto; }   /* touch: the plot is a fourth part of the card, so no shared tracks */
     .rec-card::after {
         content: attr(data-overview); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
         margin-top: 3px; font-size: 11.5px; line-height: 1.35; color: var(--muted);
@@ -546,7 +570,7 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .slider-control::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--surface), 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 150ms ease; }
 .slider-control::-moz-range-thumb { width: 18px; height: 18px; box-sizing: border-box; border: 0; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--surface), 0 1px 3px rgba(0, 0, 0, 0.3); }
 .slider-control:hover::-webkit-slider-thumb { transform: scale(1.1); }
-.slider-control:focus-visible { outline: none; }
+.slider-control:focus-visible { outline: none !important; }   /* the ring is on the thumb (next lines); the global outline would cross the label */
 .slider-control:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--surface), 0 0 0 5px var(--accent); }
 .slider-control:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--surface), 0 0 0 5px var(--accent); }
 .slider-control:disabled { cursor: default; opacity: 0.7; }
@@ -570,6 +594,8 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .ctl-count:empty { display: none; }
 .ctl-count.text-danger { color: var(--danger); }
 .ctl-input { display: flex; align-items: flex-start; gap: 8px; }
+/* the request box is as wide as the bars under it: Apply stands beside the text, not at the far edge of the panel */
+.text-steering > .ctl-head, .text-steering > .ctl-input { max-width: 640px; }
 .ctl-input textarea#text-input { flex: 1; min-width: 0; height: auto; min-height: 56px; max-height: 120px; resize: none; padding: 8px 10px; font-size: 14px; line-height: 1.45; }
 .ctl-input textarea#text-input:disabled { opacity: 0.7; }
 .ctl-input .btn { flex: none; }
@@ -585,14 +611,15 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .text-evidence-phrase { font-weight: 600; color: var(--ink); }
 
 /* the read-only bars (T and C): a triangle, the concept, a bar from the zero line; none before the first request */
-.detected-tags { display: flex; flex-direction: column; max-width: 560px; margin: 0; padding: 0; }
+.detected-tags { display: flex; flex-direction: column; max-width: 640px; margin: 0; padding: 0; }
 .detected-tags:empty { display: none; }
 .bars-heading { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
 .text-bridge-bars { display: flex; flex-direction: column; }
-.text-bridge-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) calc((100% - 16px) / 2.25); gap: 0 8px; align-items: center; height: 24px; font-size: 13px; }
+.text-bridge-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) calc((100% - 16px) / 2.6); gap: 0 8px; align-items: center; min-height: 24px; padding: 2px 0; font-size: 13px; line-height: 1.3; }
 .text-bridge-dir { display: flex; justify-content: center; color: var(--more); }
 .text-bridge-dir.is-less { color: var(--less); }
-.text-bridge-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+/* the whole name of a feature always shows (with its example movie, if it has one): it wraps, nothing is cut */
+.text-bridge-label { min-width: 0; overflow-wrap: break-word; color: var(--ink); }
 .text-bridge-track { position: relative; height: 8px; border-radius: 4px; background: var(--line); }
 .text-bridge-track::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line-strong); }
 .text-bridge-bar { position: absolute; top: 0; height: 8px; border-radius: 4px; }
@@ -685,6 +712,10 @@ html .q-wrap .likert-row label.lk-sel, html .q-wrap .likert-row label:has(input:
 html .q-wrap .likert-row label:has(input:focus-visible), html .q-wrap .choice-row label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 html .q-wrap .likert-anchors { display: flex; justify-content: space-between; margin-top: 5px; padding: 0 !important; font-size: 12px !important; color: var(--muted) !important; }
 html .q-wrap .choice-row { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px !important; margin-top: 10px; }
+/* best / worst: the second question offers only the two approaches not chosen first. The page's script disables the third
+   and hides its label inline; the display rule above (!important) would keep that label on screen, so it is hidden here. */
+html .q-wrap .choice-row label:has(input:disabled) { display: none !important; }
+html .q-wrap .bw-worst { margin-top: 14px; }
 html .q-wrap .q-hint { margin: 10px 0 0 !important; font-size: 13.5px !important; color: var(--muted) !important; }
 html .q-wrap .goal-reminder {
     display: block; margin: 20px 0 0 !important; padding: 10px 14px !important; background: var(--surface) !important;
@@ -710,10 +741,10 @@ html .q-wrap .recall-aid { margin-top: 16px; }
 .recall-block .recall-goal { grid-column: 1 / -1; grid-row: 2; margin: 4px 0 0; font-size: 14px; color: var(--ink); }
 .recall-block .recall-goal strong { font-weight: 400; color: var(--muted); }
 .recall-block .recall-goal em { font-style: normal; }
-.recall-thumbs { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 12px 8px; margin-top: 12px; }
+.recall-thumbs { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px 10px; margin-top: 12px; }   /* 8 across: a caption's words fit its column */
 .recall-thumb { min-width: 0; font-size: 11px; line-height: 1.3; color: var(--muted); }
 .recall-thumb img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; background: var(--line); }
-.recall-thumb div { margin-top: 4px; overflow-wrap: anywhere; }
+.recall-thumb div { margin-top: 4px; overflow-wrap: break-word; hyphens: manual; }
 /* the rankings: a row per approach, three places, no ties (the page's own rule) */
 html .q-wrap .ranking-question { padding: 16px 0 6px; }
 html .q-wrap .ranking-table { width: auto; border-collapse: separate; border-spacing: 0 8px; margin: 2px 0 -8px; }

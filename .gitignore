@@ -55,3 +55,4 @@ qa/*.log
 # simulated study (qa/simulate_study.py): test database, export, ID map; never in git
 qa/sim/
 qa/sim3/
+*.egg-info/

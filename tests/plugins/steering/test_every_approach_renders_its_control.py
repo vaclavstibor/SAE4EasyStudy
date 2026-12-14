@@ -87,7 +87,7 @@ def test_the_form_presets_are_the_shipped_configs_in_order_and_render_their_cont
     presets = load_study_presets()
     assert [p["id"] for p in presets] == ["three-way-study", "interface-study"]
     assert [p["source"] for p in presets] == ["qa/configs/study_s_t_c_feature.json", "qa/configs/study_s_vs_t.json"]
-    assert [p["design"] for p in presets] == ["3 approaches: sliders, text, clicks", "2 approaches: sliders, text"]
+    assert [p["design"] for p in presets] == ["3 approaches: sliders, text, examples", "2 approaches: sliders, text"]
     for preset in presets:
         shipped = json.loads((ROOT / preset["source"]).read_text(encoding="utf-8"))
         assert preset["config"] == shipped
@@ -135,15 +135,20 @@ def _form_const(name):
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 FORM_PURE = (
-    [_form_const(n) for n in ("CONTROLS", "CONTROL_WORDS", "CONTROL_IDS", "CONTROL_NAMES", "QUESTIONNAIRES")]
+    [_form_const(n) for n in ("CONTROLS", "CONTROL_WORDS", "CONTROL_IDS", "CONTROL_NAMES", "INTERFACE_NAMES",
+                              "QUESTIONNAIRES", "STRATEGY_NAMES", "TEXT_METHOD_NAMES", "RECRUITMENT_KEYS", "NUMBER_WORDS")]
     + [
         _form_function(n)
         for n in (
             "clone", "approachLabel", "isTextControl", "designWords", "modelTemplates", "defaultControl", "nextId",
-            "defaultFinalQuestionnaire", "minWindowMessage", "defaultForm", "resizeForm", "customStudyConfig",
-            "withRecruitment", "presetStudyConfig", "approachesWithoutControl",
+            "defaultFinalQuestionnaire", "minWindowMessage", "goalOf", "defaultForm", "resizeForm", "customStudyConfig",
+            "withRecruitment", "presetStudyConfig", "studyConfigOf", "approachesWithoutControl",
             # the questionnaire switch of the custom design (2026-11-28): the same for every approach / one each
             "questionnaireModeOf", "approachQuestionnaire", "removeApproach", "statementCount", "pastedQuestionnaireFile",
+            # what the page shows of the config it posts (2026-12-13: tests/plugins/steering/test_create_form_structure.py)
+            "listSizeMessage", "capitalize", "countWords", "interfaceWords", "configSummary", "catalogueWords",
+            "questionnaireWords", "summaryNote", "recruitmentWords", "advancedWords", "legacyWords", "stableJson",
+            "sameStudy", "summaryLine",
         )
     ]
 )
@@ -237,11 +242,12 @@ def test_the_study_name_is_read_by_no_server_code():
     assert readers == []
 
 
-def test_the_forms_hints_are_true_against_the_configs():
-    """Every hint that names what the three-way or the two-way study uses (sae_steering_create.html) holds."""
-    assert THREE_WAY["reranking_strategy"] == "latent-feature"  # "SAE feature step (the three-approach interface study)"
+def test_the_two_shipped_designs_are_what_the_form_starts_from():
+    """What the form's two starting points hold (the fixed design and the earlier two-interface study), and that the
+    form itself no longer explains the history of the study (2026-12-13: it serves creating studies)."""
+    assert THREE_WAY["reranking_strategy"] == "latent-feature"  # the select's first option, "SAE feature step"
     assert THREE_WAY["step_per_action"] is True and THREE_WAY["slider_step_norm"] == 0.1322625
-    assert TWO_WAY["reranking_strategy"] == "latent-centroid"  # "Centroid step (... the two-approach study ...)"
+    assert TWO_WAY["reranking_strategy"] == "latent-centroid"  # "Centroid step (direct latent step)"
     for conf in (THREE_WAY, TWO_WAY):
         assert {m["text_evidence"] for m in conf["models"] if m["steering_mode"] == "text"} == {"text-bridge"}
         assert conf["num_iterations"] == 3 and conf["num_recommendations"] == 20
@@ -252,14 +258,16 @@ def test_the_forms_hints_are_true_against_the_configs():
     assert (THREE_WAY["show_steering_history"], THREE_WAY["recall_steering_line"], THREE_WAY["text_examples"]) == (
         False, True, False)
     assert (THREE_WAY["min_resolution_width"], THREE_WAY["min_resolution_height"]) == (1280, 600)
-    for hint in ("Centroid step (direct latent step; the two-approach study and earlier configurations)",
-                 "SAE feature step (the three-approach interface study)", "Text bridge (both interface studies)",
-                 "The interface study uses the SAE features with intervention-aware names: one slider per feature",
-                 "The three-way study uses 0 (only the steering moves the list); the", "two-way study uses 0.25.",
-                 "Both interface studies use 3.", "Both interface studies use 20.",
-                 "The three-way study: no goal, no history panel, the line on the final", "The three-way study: 1280 &times; 600"):
-        assert hint in re.sub(r"\s+", " ", FORM_SRC), hint
-    assert "the thesis uses 0.25" not in FORM_SRC and "never both" not in FORM_SRC  # the two false hints of the old form
+    flat = re.sub(r"\s+", " ", FORM_SRC)
+    for option in ('<option value="latent-feature" selected>SAE feature step</option>',
+                   '<option value="latent-centroid">Centroid step (direct latent step)</option>',
+                   '<option value="text-bridge" selected>Text bridge</option>'):
+        assert option in flat, option
+    # no history of the research, no dates, no statement about which earlier study used what
+    for gone in ("The December study", "approved on 18 November", "Both interface studies use", "two-way study uses 0.25",
+                 "The three-way study:", "No effect since", "the thesis uses 0.25", "never both", "equations.md",
+                 "settings frozen by the thesis", "needs the centroid or encoder step", "kept for stored studies"):
+        assert gone not in flat, gone
 
 
 @needs_node
@@ -270,9 +278,15 @@ def test_the_window_message_of_the_three_way_study_is_the_forms_own_wording():
 
 def test_the_form_keeps_old_settings_in_one_collapsed_block():
     assert FORM_SRC.count('<details class="legacy-settings') == 1
-    assert "Settings for the 2025 slider study and old demos" in FORM_SRC
+    assert '<span class="g-title">Legacy configurations</span>' in FORM_SRC
     assert "Legacy control" not in FORM_SRC and "Legacy: show a reset button" not in FORM_SRC
-    assert '<div id="custom-design" hidden>' in FORM_SRC  # shown only when "Custom design" is chosen
+    assert '<div id="custom-design" hidden>' in FORM_SRC  # shown only when "Custom configuration" is chosen
+    legacy = FORM_SRC[FORM_SRC.index('<details class="legacy-settings'):]
+    legacy = legacy[:legacy.index("</details>")]
+    assert " open" not in legacy.split(">", 1)[0]  # collapsed until opened
+    for field in ("sae-model", "interaction-mode", "feature-selection", "comparison-mode", "toggle-weight",
+                  "text-composition", "text-top-k", "reset-button", "text-suggestions", "examples-from-selection"):
+        assert 'id="%s"' % field in legacy, field
 
 
 @needs_node
@@ -300,8 +314,8 @@ def test_the_administration_page_names_each_study_by_its_design():
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, timeout=30).stdout)
     assert out["words"] == CONTROL_WORDS
     assert out["designs"] == [design_words(THREE_WAY), design_words(TWO_WAY), design_words(one_model)] == [
-        "3 approaches: sliders, text, clicks", "2 approaches: sliders, text", "1 approach: sliders"]
-    assert out["names"] == ["3 approaches: sliders, text, clicks", "Pilot"]
+        "3 approaches: sliders, text, examples", "2 approaches: sliders, text", "1 approach: sliders"]
+    assert out["names"] == ["3 approaches: sliders, text, examples", "Pilot"]
     assert out["people"] == ["no participants yet", "1 participant", "2 participants"]
     # "Closed" is true since the steering study's own join refuses new participants of a deactivated study
     assert out["status"] == ["Open", "Closed", "Setting up", "Error"]
@@ -314,10 +328,11 @@ def test_the_create_forms_script_is_valid_javascript(tmp_path):
     env.globals["url_for"] = lambda endpoint, **kw: "/" + endpoint
     env.globals["csrf_token"] = lambda: "tok"
     env.filters["tojson"] = lambda v: __import__("markupsafe").Markup(json.dumps(v))
-    html = env.get_template(CREATE_FORM.name).render(title="Create", create="Create Study", cancel="Cancel",
-                                                     select_dataset="Dataset", presets=load_study_presets(),
+    html = env.get_template(CREATE_FORM.name).render(cancel="Cancel", presets=load_study_presets(),
                                                      slider_pool_sizes={"all": 668, "not_mixed": 224})
-    assert html.count('<input type="radio" name="study-design"') == 3 and 'value="three-way-study" checked' in html
+    # two design choices: the fixed design (chosen) and the custom configuration
+    assert html.count('<input type="radio" name="study-design"') == 2 and 'value="three-way-study" checked' in html
+    assert 'name="study-design" value="custom"' in html and 'value="interface-study"' not in html
     scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, flags=re.S | re.I)
     path = tmp_path / "form.js"
     path.write_text("\n;\n".join(scripts), encoding="utf-8")
@@ -336,8 +351,7 @@ def test_the_same_questionnaire_for_every_approach_is_the_default_and_stores_tod
             shared: f3.shared_questionnaire, three: customStudyConfig(BASE, f3, {}), two: customStudyConfig(TWO, f2, {})}))""")
     assert got["modes"] == ["same", "same"] and got["shared"] == "sae_interface_study_block_questionnaire.html"
     assert got["three"] == THREE_WAY
-    assert [m["phase_questionnaire_file"] for m in got["two"]["models"]] == [
-        m["phase_questionnaire_file"] for m in TWO_WAY["models"]]
+    assert got["two"] == TWO_WAY  # the earlier two-interface study (loaded in Legacy configurations): its file exactly
 
 
 @needs_node
