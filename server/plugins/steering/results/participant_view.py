@@ -15,6 +15,7 @@ were answered and whether the attention check passed.
 from __future__ import annotations
 
 import datetime
+import re
 from typing import Dict, List, Optional
 
 from server.platform.eventlog.models import StudyCompleteness, StudyEvent
@@ -165,7 +166,7 @@ class _Words:
         elif t == "ui-event":
             act = p.get("action")
             if act == "slider-change":
-                label = p.get("label") or "concept %s" % p.get("feature_id")
+                label = _shown(p.get("label") or "concept %s" % p.get("feature_id"))
                 text = "Moved the slider %s from %s to %s" % (_q(label), _plain_num(p.get("before")),
                                                              _plain_num(p.get("after")))
                 detail = ("by %s" % p.get("trigger")) if p.get("trigger") else None
@@ -195,7 +196,7 @@ class _Words:
                                       _num(x.get("after")),
                                       " (found by search)" if x.get("source") == "search" else "") for x in state]
             else:
-                parts = ["%s %s" % (labels.get(str(k)) or k, _num(v))
+                parts = ["%s %s" % (_shown(labels.get(str(k)) or k), _num(v))
                          for k, v in sorted((p.get("raw_cluster_adjustments") or {}).items()) if _nonzero(v)]
             acted = (p.get("text_requests") or {}).get("acted_text") if isinstance(p.get("text_requests"), dict) else None
             if acted:
@@ -304,12 +305,20 @@ class _Words:
         return {"text": text, "detail": detail, "movies": movies}
 
 
+_CUE = re.compile(r" \u00b7 (?=e\.g\. |feature \d+$)")
+
+
+def _shown(label) -> str:
+    """A stored control label as the page writes it: the cue separator ("Name \u00b7 e.g. Movie") reads as a comma."""
+    return _CUE.sub(", ", str(label))
+
+
 def _named(row) -> str:
     """A row's name with its trace for the researcher: ``Name ° (feature 123)``; the ° marks a name outside the study
     catalogue (limited naming evidence), an unnamed feature already says so in its label."""
     if not isinstance(row, dict):
         return str(row)
-    label = str(row.get("label") if row.get("label") is not None else row.get("id"))
+    label = _shown(row.get("label") if row.get("label") is not None else row.get("id"))
     status = row.get("name_status")
     if row.get("feature") is None:
         return label

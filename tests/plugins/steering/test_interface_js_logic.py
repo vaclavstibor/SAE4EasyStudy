@@ -160,6 +160,7 @@ def test_a18_apply_text_uses_the_plan_and_resets_it():
 def test_a8_slider_control_is_disabled_in_text_mode_only():
     script = (
         "const SLIDER_MAX = 400;"
+        + _function_source("labelText")
         + _function_source("sliderControlHtml")
         + """
         console.log(JSON.stringify([

@@ -429,7 +429,8 @@
         function conceptNameHtml(r) {
             const trace = r.feature == null ? "" : ` <span class="muted" title="SAE feature number">feature ${esc(String(r.feature))}</span>`;
             const mark = r.name_status === "limited_evidence" ? ' <span class="name-mark" title="Outside the study catalogue: limited naming evidence">\u00b0</span>' : "";
-            return esc(r.label) + mark + trace;
+            // the stored cue separator ("Name \u00b7 e.g. Movie") reads as a comma on the page; the export keeps the stored label
+            return esc(String(r.label == null ? "" : r.label).replace(/ \u00b7 (?=e\.g\. |feature \d+$)/, ", ")) + mark + trace;
         }
         function renderConcepts(d) {
             const concepts = d.approaches?.concepts || {};

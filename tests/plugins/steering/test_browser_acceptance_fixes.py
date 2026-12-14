@@ -66,3 +66,31 @@ def test_an_elicitation_title_without_a_year_does_not_show_its_genres():
     js = (ROOT / "server" / "platform" / "participant_flow" / "static" / "preference_elicitation.js").read_text()
     assert 'const at = displayTitle.lastIndexOf(suffix);' in js and "if (!yearMatch && at > 0) {" in js
     assert "displayTitle.endsWith(suffix)" not in js
+
+
+def test_a_label_with_an_example_cue_is_drawn_without_a_separator_dot():
+    """Seen on the deployed text page, 2026-12-14: a bar read "Animated Family Comedies · e.g. Madagascar (2005)".
+    The stored label keeps its form (logs and exports do not change); every place that draws it on one line writes the
+    cue after a comma. The slider row keeps the cue on a line of its own."""
+    page = (ROOT / "server" / "plugins" / "steering" / "templates" / "steering_interface.html").read_text()
+    assert "function labelText(label)" in page
+    assert "${escapeText(labelText(a.label))}${evidenceMarkHtml(null, a.evidence)}" in page  # bars of text and examples
+    assert "escapeText(a.label)" not in page and 'aria-label="${escapeText(f.label)}"' not in page
+    results = (ROOT / "server" / "plugins" / "steering" / "templates" / "sae_steering_results.html").read_text()
+    assert "return esc(r.label) + mark + trace;" not in results
+
+    import sys
+    import types
+    for name in ("server.platform.eventlog.models", "server.platform.persistence.base_models",
+                 "server.plugins.steering.persistence.models"):
+        if name not in sys.modules:
+            try:
+                __import__(name)
+            except Exception:  # the helper is pure text; a missing database layer must not hide it
+                sys.modules[name] = types.SimpleNamespace(StudyCompleteness=None, StudyEvent=None, Participation=None,
+                                                          SaeQuestionnaireResponse=None, SaeStudyRun=None)
+    from server.plugins.steering.results.participant_view import _named, _shown
+    assert _shown("Animated Family Comedies · e.g. Madagascar (2005)") == "Animated Family Comedies, e.g. Madagascar (2005)"
+    assert _shown("Dark Thrillers · feature 12") == "Dark Thrillers, feature 12"
+    assert _shown("WALL·E") == "WALL·E" and _shown("A · B") == "A · B"  # only the cue, never other text
+    assert "·" not in _named({"label": "Gritty Crime Dramas · e.g. JFK (1991)", "feature": 506, "name_status": "ok"})

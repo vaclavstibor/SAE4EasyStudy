@@ -813,7 +813,7 @@
         // The range input of a slider. In text-only mode it is disabled: the sliders show the values the text set and the
         // participant corrects by rephrasing (A-8). aria-valuetext is the word (syncSlider keeps it). Pure; unit-tested.
         function sliderControlHtml(featureId, sliderVal, readOnly, label, word = 'No change') {
-            const aria = String(label || `Feature ${featureId}`).replace(/"/g, '&quot;');
+            const aria = labelText(label || `Feature ${featureId}`).replace(/"/g, '&quot;');
             return `<input type="range" class="slider-control" id="slider-${featureId}"
                            data-feature-id="${featureId}" aria-label="${aria}" aria-valuetext="${word}"
                            min="0" max="${SLIDER_MAX}" step="10" value="${sliderVal}"${readOnly ? ' disabled aria-readonly="true"' : ''}>`;
@@ -977,7 +977,7 @@
                             ${atoms.map(a => {
                                 const pct = Math.round(50 * Math.abs(Number(a.coef)) / maxCoef);
                                 const neg = Number(a.coef) < 0;
-                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}"><i class="tri ${neg ? 'down' : 'up'}"></i><span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${escapeText(a.label)}${evidenceMarkHtml(null, a.evidence)}</span>
+                                return `<div class="text-bridge-row"><span class="text-bridge-dir${neg ? ' is-less' : ''}"><i class="tri ${neg ? 'down' : 'up'}"></i><span class="sr-only">${neg ? ' less' : ' more'}</span></span><span class="text-bridge-label">${escapeText(labelText(a.label))}${evidenceMarkHtml(null, a.evidence)}</span>
                                     <span class="text-bridge-track"><span class="text-bridge-bar ${neg ? 'neg' : 'pos'}"
                                         style="${neg ? `right:50%;` : `left:50%;`}width:${pct}%"></span></span></div>`;
                             }).join('')}
@@ -1122,6 +1122,11 @@
             if (at < 0) return escapeText(text) + (afterName || '');
             return escapeText(text.slice(0, at)) + (afterName || '')
                 + `<span class="slider-cue">${escapeText(text.slice(at + 3))}</span>`;
+        }
+
+        // A label on one line (bars, spoken names): the stored cue separator reads as a comma, "Name, e.g. Movie".
+        function labelText(label) {
+            return String(label == null ? '' : label).replace(/ \u00b7 (?=e\.g\. |feature \d+$)/, ', ');
         }
 
         function escapeText(value) {
@@ -1364,7 +1369,7 @@
                     container.innerHTML = features.map(feature => `
                         <span class="badge ${feature.weight >= 0 ? 'bg-success' : 'bg-danger'} me-1 mb-1"
                               title="${feature.phrase ? `from &quot;${String(feature.phrase).replace(/"/g, '&quot;')}&quot;` : ''}">
-                            ${feature.label} ${feature.weight >= 0 ? '+' : ''}${Number(feature.weight).toFixed(2)}
+                            ${labelText(feature.label)} ${feature.weight >= 0 ? '+' : ''}${Number(feature.weight).toFixed(2)}
                         </span>
                     `).join('') + evidence + barsHeading + bridgeBars;
                 }
@@ -2102,7 +2107,7 @@
             if (sliders.length) {
                 parts.push('<div class="prev-sliders">' + sliders.map(f => `<div class="prev-row">`
                     + sliderCardHtml(f.id, f.label, f.description, f.value, false, 'prev-slider')
-                    + `<button type="button" class="btn quiet small prev-remove" data-remove-slider="${escapeText(f.id)}" aria-label="Remove ${escapeText(f.label)}">Remove</button></div>`).join('') + '</div>');
+                    + `<button type="button" class="btn quiet small prev-remove" data-remove-slider="${escapeText(f.id)}" aria-label="Remove ${escapeText(labelText(f.label))}">Remove</button></div>`).join('') + '</div>');
             }
             if (requests.length) parts.push('<div class="prev-chips">' + requests.join('') + '</div>');
             if (marks.length && d.editable) {
@@ -2322,7 +2327,7 @@
                             <button type="button" class="btn btn-sm btn-outline-success toggle-control" id="toggle-boost-search-${fid}" data-feature-id="${fid}" data-toggle-direction="boost">Boost</button>
                             <button type="button" class="btn btn-sm btn-outline-danger toggle-control" id="toggle-suppress-search-${fid}" data-feature-id="${fid}" data-toggle-direction="suppress">Suppress</button>
                        </div>`
-                    : sliderTrackHtml(`<input type="range" class="slider-control" id="search-slider-${fid}" aria-label="${escapeText(f.label)}" aria-valuetext="${sliderWord(currentValue)}"
+                    : sliderTrackHtml(`<input type="range" class="slider-control" id="search-slider-${fid}" aria-label="${escapeText(labelText(f.label))}" aria-valuetext="${sliderWord(currentValue)}"
                                data-search-feature-id="${fid}" min="0" max="${SLIDER_MAX}" step="10" value="${sliderRawFromAdjustment(currentValue)}">`)
                         + `<div class="slider-value" id="search-slider-value-${fid}" hidden>${formatAdjustmentValue(currentValue)}</div>`;
                 return `

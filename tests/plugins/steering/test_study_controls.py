@@ -39,7 +39,7 @@ CARD = ("const SLIDER_CENTER = 200, SLIDER_MAX = 400, SLIDER_SCALE = 200; const 
         "const LIMITED_NAME_IDS = new Set(['feature_9']);"
         "function isToggleMode() { return CONFIG.steeringMode === 'toggles'; }"
         + "".join(_function_source(n) for n in (
-            "escapeText", "snapAdjustmentValue", "sliderRawFromAdjustment", "adjustmentFromSliderRaw", "formatAdjustmentValue",
+            "escapeText", "labelText", "snapAdjustmentValue", "sliderRawFromAdjustment", "adjustmentFromSliderRaw", "formatAdjustmentValue",
             "sliderWord", "valueHtml", "toggleControlsHtml", "sliderControlHtml", "sliderTrackHtml", "evidenceMarkHtml",
             "sliderLabelHtml", "sliderCardHtml")))
 
