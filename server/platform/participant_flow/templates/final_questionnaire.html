@@ -1,7 +1,7 @@
 {# the top bar says where the participant is: an approach's questionnaire ("Part n of 3" comes as the page's hint) or
    the final questions; that hint is then shown in the bar, not under the heading #}
 {% set part_hint = hint if (hint and hint.startswith('Part ')) else '' %}
-{% set bar_where = (part_hint ~ ' · Questionnaire') if part_hint else 'Final questions' %}
+{% set bar_where = (part_hint ~ ', questionnaire') if part_hint else 'Final questions' %}
 {% include 'header.html' %}
 
 <div id="app">

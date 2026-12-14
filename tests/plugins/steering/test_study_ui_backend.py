@@ -788,8 +788,8 @@ def test_the_recall_aid_is_built_from_the_movies_selected_in_each_block_with_the
              {"name": "Approach C", "selected": recall.selected_movies(pid, 2)}], study_goal="a <b>quiet</b> film")
         assert html.count('class="goal-reminder"') == 1 and "a &lt;b&gt;quiet&lt;/b&gt; film" in html  # the goal once
         assert html.count('class="card mb-3 recall-block"') == 3
-        assert "Round 1 · Movie %d" % CATALOGUE[5] in html and "Round 2 · Movie %d" % CATALOGUE[22] in html
-        assert "Final list · Movie %d" % CATALOGUE[61] in html
+        assert "Round 1: Movie %d" % CATALOGUE[5] in html and "Round 2: Movie %d" % CATALOGUE[22] in html
+        assert "Final list: Movie %d" % CATALOGUE[61] in html
         assert recall.NO_SELECTION in html and html.count(recall.NO_SELECTION) == 1
         # attribution by block: block A holds three posters, block C one
         blocks = html.split('class="card mb-3 recall-block"')[1:]
@@ -941,7 +941,7 @@ def test_the_questionnaire_review_is_written_whole_for_both_comparison_formats(t
     for needle in ("Informed consent", "choose the best and the worst approach", "Your goal", "Questionnaire for Approach A",
                    "Final questionnaire", "`best_worst`", "`ranking`", "Which approach did you prefer the least?",
                    "Rank the approaches by how much you preferred them overall.", "r4_easier_best", "r1_preference_A",
-                   "Round 2 · Example Movie Three", "You did not select a movie in this part.", "p_attention_check",
+                   "Round 2: Example Movie Three", "You did not select a movie in this part.", "p_attention_check",
                    "demo_age_band", "comment_text", "## 5. Response formats", "PROPOSED, NOT APPROVED"):
         assert needle in text, needle
     assert "%%" not in text and "{{" not in text and "None" not in text.replace("None of", "")

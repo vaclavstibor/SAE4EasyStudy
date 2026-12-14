@@ -57,8 +57,8 @@ def participant_journey(participation_id):
             "source": s["source"],
             "ts": s["time"].isoformat() if s["time"] else None,
             "ts_short": s["time"].strftime("%H:%M:%S") if s["time"] else "-",
-            "summary": "%s · %s%s%s" % (
-                steps.round_name(s) if s["block"] is not None else "-",
+            "summary": "%s%s%s%s" % (
+                (steps.round_name(s) + ", ") if s["block"] is not None and s["round"] is not None else "",   # "R1, " / "final, "
                 s["action"],
                 (": " + s["object"]) if s["object"] else "",
                 (" — " + s["value"]) if s["value"] else "",

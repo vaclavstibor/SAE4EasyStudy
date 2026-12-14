@@ -94,7 +94,7 @@ def test_the_participant_views_withhold_the_answers_while_open(study):
     assert all(r["answers"] == {} and r["answers_withheld"] for r in j["questionnaire_responses"])
     assert "e1_easy_to_use=" not in body and "know_author" not in body and "25-34" not in body
     assert [t["summary"] for t in j["timeline"] if t["type"] == "final-questionnaire"] == [
-        "- · final page — answers shown when the study is closed"]
+        "final page — answers shown when the study is closed"]
     # the typed texts stay: the researcher who may open the study sees goals and requests
     assert "my goal C" in body and "more comedy" in body
     with app.app_context():
@@ -106,7 +106,7 @@ def test_the_participant_views_withhold_the_answers_while_open(study):
         assert "e1_easy_to_use" not in words and "25-34" not in words and "my goal C" in words
         q = [s for s in shown["steps"] if s["text"].startswith(("Questionnaire:", "Final questions:"))]
         assert len(q) == 4 and all(s["detail"] == "answers are shown here when the study is closed" for s in q)
-        assert q[1]["text"] == "Questionnaire: 3 answered · attention check failed"  # passed or not stays
+        assert q[1]["text"] == "Questionnaire: 3 answered; attention check failed"  # passed or not stays
         closed = json.dumps(participant_view.build(part, study_row, conf, answers_shown=True), default=str)
         assert "e1_easy_to_use 3" in closed and "overall: Examples 1st, Sliders 2nd, Text 3rd" in closed
     _set_active(False)
@@ -133,7 +133,7 @@ def test_the_participant_page_has_every_step_grouped_by_part(study):
                          "Part 3 of 3: Approach C = Text"]
         assert v1["status"]["text"] == "Finished" and v1["where"] is None
         assert v1["facts"]["order"] == "Examples → Sliders → Text"
-        assert v1["facts"]["labels"] == "A = Examples · B = Sliders · C = Text"
+        assert v1["facts"]["labels"] == "A = Examples; B = Sliders; C = Text"
         assert v1["facts"]["attention"] == "2 of 3 checks passed" and v1["facts"]["log"].endswith("complete")
         lists = [s for s in v1["steps"] if s["text"].startswith(("Round 1: list 1", "Final list shown"))]
         assert lists[0]["movies"]["count"] == 20 and len(lists[0]["movies"]["first"]) == 3
@@ -141,8 +141,8 @@ def test_the_participant_page_has_every_step_grouped_by_part(study):
         assert any(s["text"] == "Applied the text request “more comedy”" for s in v1["steps"])
         # participant 2 left inside T: the page says where they stopped (two hours ago: still "in the study")
         v2 = participant_view.build(db.session.get(Participation, p2), study_row, conf, answers_shown=False)
-        assert v2["steps"][-1]["kind"] == "stop" and v2["where"]["text"] == "Part 2 of 3 · Text · round 2"
-        assert v2["steps"][-1]["text"] == "In the study now: Part 2 of 3 · Text · round 2"
+        assert v2["steps"][-1]["kind"] == "stop" and v2["where"]["text"] == "Part 2 of 3, Text, round 2"
+        assert v2["steps"][-1]["text"] == "In the study now: Part 2 of 3, Text, round 2"
 
 
 # ---- the participant's download ---------------------------------------------------------------------------------
@@ -262,9 +262,9 @@ def test_in_the_study_right_now_lists_the_right_people_in_the_right_place(tmp_pa
     assert where == {
         "consent": ("Consent page", None),
         "picking": ("Picking movies", None),
-        "round 2": ("Part 2 of 3 · Sliders · round 2", 2),
-        "final list": ("Part 1 of 3 · Text · final list", 4),
-        "questionnaire": ("Part 3 of 3 · Examples · questionnaire", None),
+        "round 2": ("Part 2 of 3, Sliders, round 2", 2),
+        "final list": ("Part 1 of 3, Text, final list", 4),
+        "questionnaire": ("Part 3 of 3, Examples, questionnaire", None),
         "final questions": ("Final questions", None),
     }
     r = live[people["round 2"]]
@@ -281,9 +281,9 @@ def test_where_now_without_a_goal_page_and_without_block_questionnaires():
     conf = {"models": [{"id": "s", "steering_mode": "sliders"}, {"id": "t", "steering_mode": "text"}],
             "num_iterations": 3}
     ev = lambda *pairs: [{"type": t, "approach_index": i} for t, i in pairs]  # noqa: E731
-    assert where_now(ev(("approach-started", 0)), conf, [1, 0])["text"] == "Part 1 of 2 · Text · first list"
+    assert where_now(ev(("approach-started", 0)), conf, [1, 0])["text"] == "Part 1 of 2, Text, first list"
     assert where_now(ev(("approach-started", 0), ("approach-complete", 0)), conf, [1, 0])["text"] == \
-        "Part 2 of 2 · Sliders · first list"
+        "Part 2 of 2, Sliders, first list"
     assert where_now(ev(("approach-started", 1), ("approach-complete", 1)), conf, [1, 0])["text"] == "Final questions"
 
 

@@ -116,7 +116,7 @@ def _thumb(title: str, url: str, tag: str = "") -> str:
         if url.startswith(("http://", "https://", "/"))
         else ""
     )
-    caption = ("%s \u00b7 %s" % (html.escape(tag), shown)) if tag else shown
+    caption = ("%s: %s" % (html.escape(tag), shown)) if tag else shown
     return '<div class="recall-thumb" title="%s">%s<div>%s</div></div>' % (
         ("%s: %s" % (html.escape(tag), shown)) if tag else shown, img, caption)
 

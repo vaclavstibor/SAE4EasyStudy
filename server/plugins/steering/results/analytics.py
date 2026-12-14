@@ -647,7 +647,7 @@ def _questionnaire_monitor(user_study_id: int, config_models: list[dict] | None 
         fields = group.pop("_fields")
         summary = {name: _summarize_field(values) for name, values in fields.items()}
         if approach_id is None:
-            display_key = f"{file_label} · Final"
+            display_key = f"{file_label}: Final"
             for crit, per in sorted((ranks or {}).items()):
                 for aid in sorted(per, key=lambda a: order.get(a, 99)):
                     r = per[aid]
@@ -655,7 +655,7 @@ def _questionnaire_monitor(user_study_id: int, config_models: list[dict] | None 
                         "kind": "rank", "n": r["n"], "mean": r["mean_rank"], "ranked_first": r["ranked_first"],
                     }
         else:
-            display_key = f"{file_label} · {group['approach_name'] or approach_id}"
+            display_key = f"{file_label}: {group['approach_name'] or approach_id}"
         group["fields"] = summary
         monitor[display_key] = group
     return monitor

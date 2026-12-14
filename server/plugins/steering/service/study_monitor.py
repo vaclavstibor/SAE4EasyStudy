@@ -96,7 +96,7 @@ def where_now(events: List[dict], conf: dict, order: Optional[List[int]]) -> dic
         return {"stage": stage, "part": idx + 1, "parts": n_parts, "condition": name,
                 "round": lists if stage == "round" else None,
                 "lists_on": lists if stage in ("round", "final-list") else None, "lists_total": rounds + 1,
-                "text": "Part %d of %d · %s · %s" % (idx + 1, n_parts, name, word)}
+                "text": "Part %d of %d, %s, %s" % (idx + 1, n_parts, name, word)}
 
     def plain(stage: str, text: str) -> dict:
         return {"stage": stage, "part": None, "parts": n_parts, "condition": None, "round": None,

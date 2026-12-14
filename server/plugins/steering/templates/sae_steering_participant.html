@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Participant {{ view.code }} · {{ title }}</title>
+    <title>Participant {{ view.code }}, {{ title }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
 <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"> {# the researcher pages' own rules, after study.css #}
@@ -60,10 +60,10 @@
                     {% if it.detail %}<div class="d">{{ it.detail }}</div>{% endif %}
                     {% if it.movies %}
                         {% if it.movies.rest %}
-                        <details class="d movies"><summary>{{ it.movies.count }} movies: {{ it.movies.first | join(' · ') }} <span class="more">and {{ it.movies.rest | length }} more</span></summary>
-                            <div class="all">{{ (it.movies.first + it.movies.rest) | join(' · ') }}</div></details>
+                        <details class="d movies"><summary>{{ it.movies.count }} movies: {{ it.movies.first | join('; ') }} <span class="more">and {{ it.movies.rest | length }} more</span></summary>
+                            <div class="all">{{ (it.movies.first + it.movies.rest) | join('; ') }}</div></details>
                         {% else %}
-                        <div class="d">{{ it.movies.first | join(' · ') }}</div>
+                        <div class="d">{{ it.movies.first | join('; ') }}</div>
                         {% endif %}
                     {% endif %}
                 </li>

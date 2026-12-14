@@ -331,5 +331,5 @@ def test_the_foot_status_and_the_round_text_say_only_what_is_true():
                                     roundStatus('Part 1 of 2', 2, 3, false), roundStatus('Part 1 of 2', 4, 3, true), roundStatus('', 1, 3, false)]));"""
     got = _node(script)
     assert got[:5] == ["2 movies selected", "1 movie selected", "No changes yet", "1 change ready to apply", "3 changes ready to apply"]
-    assert got[5] == {"text": "Part 1 of 2 \u00b7 Round 2 of 3", "pct": 50}
-    assert got[6] == {"text": "Part 1 of 2 \u00b7 Final list", "pct": 100} and got[7]["text"] == "Round 1 of 3"
+    assert got[5] == {"text": "Part 1 of 2, round 2 of 3", "pct": 50}
+    assert got[6] == {"text": "Part 1 of 2, final list", "pct": 100} and got[7]["text"] == "Round 1 of 3"

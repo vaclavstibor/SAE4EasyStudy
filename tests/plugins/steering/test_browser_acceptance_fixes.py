@@ -39,10 +39,10 @@ def test_recalled_movies_have_room_for_their_titles():
     assert "anywhere" not in _body("\n.recall-thumb div {")
 
 
-def test_the_elicitation_card_shows_the_year_under_the_title_and_one_short_way_on():
+def test_the_elicitation_card_shows_the_title_without_a_year_and_one_short_way_on():
     page = (ROOT / "server" / "platform" / "participant_flow" / "templates" / "preference_elicitation.html").read_text()
     assert '<div class="movie-title">[[ item.displayName || item.displayTitle ]]</div>' in page
-    assert '<div v-if="item.displayYear" class="movie-year">[[ item.displayYear ]]</div>' in page
+    assert "movie-year" not in page and ":data-year=\"item.displayYear || ''\"" in page   # the year is in the plot over the poster
     assert ':disabled="disableNextStep || selected.length < 5"' in page      # no dead click before five movies are selected
     import json
     en = json.loads((ROOT / "server" / "platform" / "participant_flow" / "static" / "languages" / "en" / "en.json").read_text())
@@ -58,3 +58,11 @@ def test_a_slider_moved_in_the_search_results_stays_on_screen_when_the_results_c
     body = page[page.index("function keepMovedResultsInSight()"):].split("\n        }\n", 1)[0]
     assert "sliderCardHtml(fid, featureLabelMap[fid], featureDescMap[fid], featureAdjustments[fid]" in body
     assert "wireFeatureControl(fid)" in body and "fitSliderRows()" in body
+
+
+def test_an_elicitation_title_without_a_year_does_not_show_its_genres():
+    """Seen on the rendered page, 2026-12-14: "Ready Player One Action|Sci-Fi|Thriller genre_action|..." as a card title.
+    42 catalogue titles have no year; their title ends where the genre list of the search text starts."""
+    js = (ROOT / "server" / "platform" / "participant_flow" / "static" / "preference_elicitation.js").read_text()
+    assert 'const at = displayTitle.lastIndexOf(suffix);' in js and "if (!yearMatch && at > 0) {" in js
+    assert "displayTitle.endsWith(suffix)" not in js

@@ -70,7 +70,7 @@ def test_the_results_page_head_and_the_list_of_studies_carry_the_lines(tmp_path)
 
     src = (Path(__file__).resolve().parents[3] / "server/plugins/steering/templates/sae_steering_results.html").read_text(
         encoding="utf-8")
-    assert "study.setup_lines | join" in src
+    assert "{% for line in study.setup_lines %}<span>{{ line }}</span>{% endfor %}" in src
     admin = (Path(__file__).resolve().parents[3] / "server/platform/web/templates/administration.html").read_text(
         encoding="utf-8")
-    assert "study.setup_lines.join" in admin
+    assert 'v-for="line in study.setup_lines"' in admin

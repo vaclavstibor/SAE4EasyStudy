@@ -493,27 +493,27 @@ def test_journey_lists_every_step_in_order(study):
     assert (blocks["t"]["text_applied"], blocks["t"]["text_found_nothing"], blocks["t"]["requests_removed"]) == (2, 1, 1)
     summaries = [t["summary"] for t in j["timeline"]]
     head = summaries[:12]
-    assert head[0].startswith("- · joined")
-    assert head[1].startswith("- · order assigned: approaches [2, 0, 1]")
-    assert head[2].startswith("- · finished movie picking: [100301, 100303, 100305]")
-    assert head[3].startswith("- · block started: c (examples)")
-    assert head[4] == "R1 · stated goal: 'my goal C'"
-    assert head[5].startswith("R1 · list shown: list 1 — [100000, 100001,")
-    assert head[6] == "R1 · selected movie: 100000 — place 1 in the list"
-    assert head[8] == "R1 · confirmed selection: [100000, 100001] — 2 selected in the block"
-    assert head[9] == "R1 · marked movie: more like this: 100002 — place 3; was 0; 1 marks now"
-    assert any(s.startswith("final · list shown: final list") for s in summaries)
-    assert any(s.startswith("R1 · Get Recommendations — slider changes sent cluster_1 +0.50, cluster_2 -0.25") for s in summaries)
-    assert any(s.startswith("R1 · text request applied (button): 'more comedy' — clauses + 'more comedy'; SAE code "
+    assert head[0].startswith("joined")
+    assert head[1].startswith("order assigned: approaches [2, 0, 1]")
+    assert head[2].startswith("finished movie picking: [100301, 100303, 100305]")
+    assert head[3].startswith("block started: c (examples)")
+    assert head[4] == "R1, stated goal: 'my goal C'"
+    assert head[5].startswith("R1, list shown: list 1 — [100000, 100001,")
+    assert head[6] == "R1, selected movie: 100000 — place 1 in the list"
+    assert head[8] == "R1, confirmed selection: [100000, 100001] — 2 selected in the block"
+    assert head[9] == "R1, marked movie: more like this: 100002 — place 3; was 0; 1 marks now"
+    assert any(s.startswith("final, list shown: final list") for s in summaries)
+    assert any(s.startswith("R1, Get Recommendations — slider changes sent cluster_1 +0.50, cluster_2 -0.25") for s in summaries)
+    assert any(s.startswith("R1, text request applied (button): 'more comedy' — clauses + 'more comedy'; SAE code "
                             "{unit_3 'Concept 3' 0.8000") for s in summaries)
-    assert "R1 · text request found nothing (enter): 'please' — the request in force stays" in summaries
-    assert "R2 · text request removed (remove)" in summaries
+    assert "R1, text request found nothing (enter): 'please' — the request in force stays" in summaries
+    assert "R2, text request removed (remove)" in summaries
     seqs = [t["seq"] for t in j["timeline"]]
     assert seqs == sorted(seqs)  # server events only here: the time order is the sequence order
     j2 = _get(app, "/sae_steering/journey/%d" % p2)
     assert j2["summary"]["finished"] is False
     assert [a["finished"] for a in j2["summary"]["approaches"]] == [True, False]
-    assert j2["timeline"][-1]["summary"].startswith("R2 · list shown: list 2")
+    assert j2["timeline"][-1]["summary"].startswith("R2, list shown: list 2")
 
 
 # ---- the event log carries what the journey needs (additions of 2026-11-28) ----------------------------------------

@@ -33,7 +33,7 @@
                 <label class="choice" data-design="{{ thesis.id }}">
                     <input type="radio" name="study-design" value="{{ thesis.id }}" checked>
                     <div class="row1"><span class="radio"></span><span class="ti">Interface comparison</span><span class="tag">Recommended</span></div>
-                    <div class="de">{% for model in thesis.config.models %}{{ interface_names.get(model.steering_mode, model.steering_mode) }}{% if not loop.last %} &middot; {% endif %}{% endfor %}. The thesis configuration.</div>
+                    <div class="de">{% for model in thesis.config.models %}{{ interface_names.get(model.steering_mode, model.steering_mode) }}{% if not loop.last %}, {% endif %}{% endfor %}. The thesis configuration.</div>
                 </label>
                 {% endif %}
                 <label class="choice" data-design="custom">
@@ -704,11 +704,11 @@
             return Number(n || 0).toLocaleString('en-US');
         }
 
-        // "Sliders · Text · Examples": the interfaces of a config, in its order.
+        // "Sliders, Text, Examples": the interfaces of a config, in its order.
         function interfaceWords(config) {
             const models = (config && config.models) || [];
             const modes = models.length ? models.map(m => m.steering_mode || config.steering_mode) : [(config && config.steering_mode) || 'sliders'];
-            return modes.map(mode => INTERFACE_NAMES[mode] || String(mode)).join(' · ');
+            return modes.map(mode => INTERFACE_NAMES[mode] || String(mode)).join(', ');
         }
 
         // The configuration summary: the values a participant's session is built from, as [label, value] rows, read from
@@ -766,12 +766,12 @@
                 : final === QUESTIONNAIRES.twoWay ? 'a comparison of the two approaches at the end'
                 : final === QUESTIONNAIRES.final ? 'the general final questionnaire at the end'
                 : final ? 'your own questionnaire at the end' : 'no questionnaire at the end';
-            return `${after} · ${end}`;
+            return `${after}, ${end}`;
         }
 
         // The one line under the summary: the interfaces, the questionnaires, the time.
         function summaryNote(config, info) {
-            return [interfaceWords(config), questionnaireWords(config, info), config.time_estimate].filter(Boolean).join(' · ');
+            return [interfaceWords(config), questionnaireWords(config, info), config.time_estimate].filter(Boolean).join('; ');
         }
 
         // The header line of each collapsed group, from the config that is posted.
@@ -781,14 +781,14 @@
                 config.prolific_code ? 'Prolific code set' : 'no Prolific code',
                 config.time_estimate || 'no time estimate',
                 `window of at least ${config.min_resolution_width || 1280} × ${config.min_resolution_height || 720}`,
-            ].join(' · ');
+            ].join(', ');
         }
 
         function advancedWords(config) {
             const text = ((config.models || []).find(m => isTextControl(m.steering_mode)) || {}).text_evidence;
             const goal = { none: 'no goal step', study: 'goal asked once', block: 'goal before each approach' }[goalOf(config)];
             return [STRATEGY_NAMES[config.reranking_strategy] || config.reranking_strategy, text ? TEXT_METHOD_NAMES[text] || text : '', goal]
-                .filter(Boolean).join(' · ');
+                .filter(Boolean).join(', ');
         }
 
         function legacyWords(config, sizes, earlierDesign) {
@@ -796,7 +796,7 @@
             const parts = [];
             if (earlierDesign) parts.push('two-interface study');
             if (words.legacy) parts.push(words.title.replace('Legacy catalogue: ', ''));
-            return parts.length ? capitalize(parts.join(' · ')) : 'Not used';
+            return parts.length ? capitalize(parts.join(', ')) : 'Not used';
         }
 
         // Two configs are the same study when everything but the recruitment fields is equal.
@@ -817,12 +817,12 @@
             return stableJson(strip(a)) === stableJson(strip(b));
         }
 
-        // The line beside the button: "Three approaches · about 30 to 35 minutes per participant".
+        // The line beside the button: "Three approaches, about 30 to 35 minutes per participant".
         const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
         function summaryLine(count, time) {
             const word = capitalize(NUMBER_WORDS[count] || String(count));
-            return `${word} approach${count === 1 ? '' : 'es'}${time ? ` · ${time} per participant` : ''}`;
+            return `${word} approach${count === 1 ? '' : 'es'}${time ? `, ${time} per participant` : ''}`;
         }
 
         // ---- the page ------------------------------------------------------------------------------------------------
@@ -1038,9 +1038,9 @@
 
         function ownNote(file) {
             const info = ownInfo[file];
-            if (!info) return file ? `your own file · ${escapeHtml(file.replace(/^[A-Za-z0-9_-]{22}_/, ''))}` : '';
+            if (!info) return file ? `your own file: ${escapeHtml(file.replace(/^[A-Za-z0-9_-]{22}_/, ''))}` : '';
             const kb = info.bytes >= 1024 ? `${(info.bytes / 1024).toFixed(1)} kB` : `${info.bytes} B`;
-            return `${info.kind} · ${kb} · ${info.statements} statement${info.statements === 1 ? '' : 's'}`;
+            return `${info.kind}, ${kb}, ${info.statements} statement${info.statements === 1 ? '' : 's'}`;
         }
 
         // one row: [letter] title, the choice, Upload a file, Paste HTML (key: "shared", an approach's index, "final")

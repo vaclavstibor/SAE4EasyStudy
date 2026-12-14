@@ -97,7 +97,7 @@ class _Words:
         return {"count": len(ids), "first": titles[:FIRST_MOVIES], "rest": titles[FIRST_MOVIES:], "ids": ids}
 
     def answers_line(self, answers: dict) -> str:
-        return " · ".join("%s %s" % (k, v) for k, v in sorted((answers or {}).items()))
+        return "; ".join("%s %s" % (k, v) for k, v in sorted((answers or {}).items()))
 
     def __call__(self, s: dict, start: Optional[datetime.datetime]) -> Optional[dict]:
         t, p = s["type"], s.get("payload") or {}
@@ -110,7 +110,7 @@ class _Words:
                 self.names[i] if i < len(self.names) else str(i) for i in order)
             pairs = sorted((self.labels[i], self.names[i]) for i in range(min(len(self.labels), len(self.names)))
                            if self.labels[i])
-            detail = " · ".join("%s = %s" % pair for pair in pairs) or None
+            detail = "; ".join("%s = %s" % pair for pair in pairs) or None
         elif t == "consent-given":
             text = "Gave consent"
         elif t == "elicitation-search":
@@ -148,9 +148,9 @@ class _Words:
                 text, detail = "No slider on screen", "the final list hides the steering panel"
             else:
                 text = "%d slider%s offered" % (len(rows), "" if len(rows) == 1 else "s")
-                parts = [" · ".join(_named(c) for c in grid)] if grid else []
+                parts = ["; ".join(_named(c) for c in grid)] if grid else []
                 if kept:
-                    parts.append("kept in Previous adjustments: " + " · ".join(_named(c) for c in kept))
+                    parts.append("kept in Previous adjustments: " + "; ".join(_named(c) for c in kept))
                 detail = "; ".join(parts) or None
         elif t == "movie-feedback":
             rank = p.get("rank")
@@ -183,7 +183,7 @@ class _Words:
         elif t == "feature-search":
             labels = [_named(h) if h.get("label") else h.get("id") for h in p.get("hits") or [] if isinstance(h, dict)]
             text = "Searched the concepts for %s" % _q(p.get("query"))
-            detail = "%s found%s" % (p.get("result_count"), (": " + " · ".join(str(x) for x in labels[:5])) if labels else "")
+            detail = "%s found%s" % (p.get("result_count"), (": " + "; ".join(str(x) for x in labels[:5])) if labels else "")
         elif t == "feature-adjustment":
             text = "Get Recommendations"
             labels = {str(d.get("cluster_id")): d.get("label") for d in p.get("cluster_details") or [] if isinstance(d, dict)}
@@ -202,7 +202,7 @@ class _Words:
                 parts.append("text clauses acting: %s" % acted)
             if p.get("steering_changed") is False:
                 parts.append("nothing changed: the next list followed the same settings")
-            detail = " · ".join(parts) or None
+            detail = "; ".join(parts) or None
         elif t == "text-steering-parsed":
             if p.get("changed") is False:
                 text, detail = "Text request found nothing: %s" % _q(p.get("query")), "the request in force stays"
@@ -211,9 +211,9 @@ class _Words:
                 bars = [b for b in p.get("shown") or [] if isinstance(b, dict)]
                 tb = p.get("text_bridge") if isinstance(p.get("text_bridge"), dict) else {}
                 if bars:
-                    detail = " · ".join("%s %s" % (_named(b), _num(b.get("coef"))) for b in bars)
+                    detail = "; ".join("%s %s" % (_named(b), _num(b.get("coef"))) for b in bars)
                 elif tb.get("code"):
-                    detail = " · ".join("%s %s" % (_named(c), _num(c.get("coef"))) for c in tb["code"][:6])
+                    detail = "; ".join("%s %s" % (_named(c), _num(c.get("coef"))) for c in tb["code"][:6])
         elif t == "text-clause-removed":
             text = "Removed a text clause"
             detail = "acts with the next list: %s" % ((p.get("requests") or {}).get("acting_text") or "no clause left")
@@ -225,7 +225,7 @@ class _Words:
             text = {1: "Marked %s: more like this" % title, -1: "Marked %s: less like this" % title}.get(
                 d, "Removed the mark on %s" % title)
             rank = p.get("rank")
-            detail = "%s%s marks in this round" % (("place %d · " % int(rank)) if isinstance(rank, (int, float)) else "",
+            detail = "%s%s marks in this round" % (("place %d; " % int(rank)) if isinstance(rank, (int, float)) else "",
                                                    p.get("marks_in_round"))
         elif t == "example-steering-applied":
             more, less = p.get("more_movie_ids") or [], p.get("less_movie_ids") or []
@@ -242,24 +242,24 @@ class _Words:
                     bits.append("less like: " + ", ".join(self.title(m) for m in less))
                 bars = [b for b in p.get("shown") or [] if isinstance(b, dict)]
                 if bars:
-                    bits.append(" · ".join("%s %s" % (_named(b), _num(b.get("coef"))) for b in bars))
-                detail = " · ".join(bits)
+                    bits.append("; ".join("%s %s" % (_named(b), _num(b.get("coef"))) for b in bars))
+                detail = "; ".join(bits)
         elif t == "block-finished-early":
             text = "Finished the part early with the list on screen (round %s of %s)" % (p.get("round"), p.get("max_rounds"))
-            detail = "%s list request(s) sent · %s" % (p.get("rounds_used"), (
+            detail = "%s list request(s) sent; %s" % (p.get("rounds_used"), (
                 "changes that were waiting were dropped" if p.get("pending_changes") else "nothing was waiting"))
         elif t == "approach-complete":
             text = "Finished the part" + (" (finished early)" if p.get("finished_early") else "")
         elif t == "approach-questionnaire":
             n = p.get("answer_count", len(p.get("answers") or {}))
             att = p.get("attention_check_passed")
-            check = " · attention check %s" % ("passed" if att else "failed") if att is not None else ""
+            check = "; attention check %s" % ("passed" if att else "failed") if att is not None else ""
             text = "Questionnaire: %s answered%s" % (n, check)
             detail = self.answers_line(p.get("answers")) if self.answers_shown else "answers are shown here when the study is closed"
         elif t == "final-questionnaire":
             n = p.get("answer_count", len(p.get("answers") or {}))
             ranks = p.get("rank_conditions") if isinstance(p.get("rank_conditions"), dict) else {}
-            text = "Final questions: %s answered%s" % (n, " · %d rankings given" % len(ranks) if ranks else "")
+            text = "Final questions: %s answered%s" % (n, "; %d rankings given" % len(ranks) if ranks else "")
             if self.answers_shown:
                 bits = []
                 ids = {str(m.get("id")): self.names[i] for i, m in enumerate(self.models)}
@@ -271,7 +271,7 @@ class _Words:
                          if not any(k.startswith(c + "_") for c in ranks)}
                 if other:
                     bits.append(self.answers_line(other))
-                detail = " · ".join(bits) or None
+                detail = "; ".join(bits) or None
             else:
                 detail = "answers are shown here when the study is closed"
         elif t == "study-complete":
@@ -298,7 +298,7 @@ class _Words:
             text, detail = "Error on the page", str(p.get("message"))
         else:
             text = s.get("action") or t
-            detail = " · ".join(x for x in (s.get("object"), s.get("value")) if x) or None
+            detail = "; ".join(x for x in (s.get("object"), s.get("value")) if x) or None
         if text is None:
             return None
         return {"text": text, "detail": detail, "movies": movies}
@@ -417,7 +417,7 @@ def build(participation: Participation, study, conf: dict, answers_shown: bool, 
             "started": _iso(start),
             "duration": duration,
             "order": " → ".join(names[i] for i in order if i < len(names)) or "not assigned yet",
-            "labels": " · ".join("%s = %s" % pair for pair in letter_pairs) or None,
+            "labels": "; ".join("%s = %s" % pair for pair in letter_pairs) or None,
             "attention": ("%d of %d checks passed" % (att_passed, att_total)) if att_total else "no check answered yet",
             "log": log,
             "log_missing": list(check.missing or []) if (check is not None and finished and not check.complete) else [],

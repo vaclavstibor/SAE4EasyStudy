@@ -151,7 +151,7 @@ def test_the_create_bar_is_part_of_the_page_and_the_list_of_studies_fits():
     assert 'class="panel studies-panel"' in STUDIES_PAGE
     assert re.search(r"\.r-page \.panel\.studies-panel \{[^}]*overflow-x: auto", ADMIN_CSS)
     # the set-up lines have a row of their own, so the columns of a study never grow with them
-    assert '<tr class="setup-row"' in STUDIES_PAGE and "study.setup_lines.join(' · ')" in STUDIES_PAGE
+    assert '<tr class="setup-row"' in STUDIES_PAGE and '<span v-for="line in study.setup_lines">[[ line ]]</span>' in STUDIES_PAGE
     assert re.search(r"\.r-page \.r-table td\.study-cell \{[^}]*white-space: normal", ADMIN_CSS)
     assert 'id="new-steering-study"' in STUDIES_PAGE and ">Create study</a>" in re.sub(r"\s+<", "<", STUDIES_PAGE)
 
@@ -170,12 +170,12 @@ def test_the_default_page_posts_the_thesis_file_and_shows_its_values():
     assert got["config"] == THREE_WAY
     assert got["rows"] == [["Steering rounds", "3"], ["Movies per list", "20"], ["Recommendation rows", "2"],
                            ["Visible sliders", "16"], ["Approach order", "Balanced"], ["Participants", "No target"]]
-    assert got["note"] == ("Sliders · Text · Examples · 13 statements after each approach · best and worst approach on "
-                           "4 criteria at the end · " + THREE_WAY["time_estimate"])
+    assert got["note"] == ("Sliders, Text, Examples; 13 statements after each approach, best and worst approach on "
+                           "4 criteria at the end; " + THREE_WAY["time_estimate"])
     assert got["same"] is True and got["legacy"] == "Not used"
-    assert got["advanced"] == "SAE feature step · text bridge · no goal step"
-    assert got["recruitment"] == "No name · no Prolific code · %s · window of at least 1280 × 600" % THREE_WAY["time_estimate"]
-    assert got["line"] == "Three approaches · %s per participant" % THREE_WAY["time_estimate"]
+    assert got["advanced"] == "SAE feature step, text bridge, no goal step"
+    assert got["recruitment"] == "No name, no Prolific code, %s, window of at least 1280 × 600" % THREE_WAY["time_estimate"]
+    assert got["line"] == "Three approaches, %s per participant" % THREE_WAY["time_estimate"]
 
 
 @needs_node
@@ -190,7 +190,7 @@ def test_the_recruitment_fields_are_stored_and_do_not_make_it_another_study():
             experimental: sameStudy(studyConfigOf('three-way-study', preset, BASE, on, r), BASE) }))""")
     assert got["config"] == dict(THREE_WAY, prolific_code="C123", study_name="Pilot", participants_needed=60)
     assert got["rows"][-1] == ["Participants", "60"] and got["same"] is True
-    assert got["recruitment"].startswith("“Pilot” · Prolific code set · ")
+    assert got["recruitment"].startswith("“Pilot”, Prolific code set, ")
     assert got["experimental"] is False  # the switch is a different study: the tag says so
 
 
@@ -226,9 +226,9 @@ def test_a_setting_the_base_does_not_hold_is_stored_only_when_changed():
     assert (got["once"]["require_goal"], got["once"]["goal_scope"]) == (True, "study")
     changed = {k for k in set(got["goal"]) | set(THREE_WAY) if got["goal"].get(k) != THREE_WAY.get(k)}
     assert changed <= {"require_goal", "goal_scope"}
-    assert got["words"] == ["Centroid step · text bridge · goal before each approach",
-                            "SAE feature step · text bridge · goal before each approach",
-                            "SAE feature step · text bridge · goal asked once"]
+    assert got["words"] == ["Centroid step, text bridge, goal before each approach",
+                            "SAE feature step, text bridge, goal before each approach",
+                            "SAE feature step, text bridge, goal asked once"]
 
 
 @needs_node
@@ -243,7 +243,7 @@ def test_the_summary_follows_a_custom_study():
                        % json.dumps(INFO))
     assert got["rows"] == [["Steering rounds", "5"], ["Movies per list", "20"], ["Recommendation rows", "2"],
                            ["Visible sliders", "8"], ["Approach order", "As listed"], ["Participants", "12"]]
-    assert got["note"].startswith("Sliders · Text · 13 statements after each approach · a comparison of the two approaches")
+    assert got["note"].startswith("Sliders, Text; 13 statements after each approach, a comparison of the two approaches")
     assert got["same"] is False
     # a study without sliders shows no slider count; one approach has no order
     assert got["one"][3] == ["Visible sliders", "None"] and got["one"][4] == ["Approach order", "One approach"]

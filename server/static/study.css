@@ -257,16 +257,15 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .movie-poster-frame > img, img.movie-poster { display: block; width: 100%; height: 100%; object-fit: cover; }
 img.movie-poster.is-broken { visibility: hidden; }
 .movie-hover-info { position: static; padding: 0; background: none; opacity: 1; transform: none; color: var(--ink);
-    flex: 1 0 auto; display: flex; flex-direction: column; }   /* fills the card, so the year can stand on its bottom line */
+    flex: 1 0 auto; display: flex; flex-direction: column; }
 /* the title of a movie card, the same on every page (the recommendation card repeats these values in section 11b): whole,
-   wrapped between words (no hyphenation, nothing cut; only a single word wider than the card is broken), with the year
-   as small grey text without parentheses on the bottom line of the card: the cards of a row are equally high, so their
-   years stand on one line whatever the number of title lines */
+   wrapped between words (no hyphenation, nothing cut; only a single word wider than the card is broken). The card shows
+   no year (author, 2026-12-14): the year is part of the description, i.e. the plot over the poster here (below) and the
+   title line of the plot popover on the steering page */
 .movie-title {
     display: block; min-width: 0; margin-top: 7px; font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink);
     white-space: normal; overflow: visible; overflow-wrap: break-word; hyphens: manual;
 }
-.movie-year { display: block; margin-top: auto; padding-top: 1px; font-size: 11px; line-height: 1.3; font-weight: 450; color: var(--muted); }
 /* the tick of a selected movie (the element keeps its word "Selected", which the event log reads; only the tick shows) */
 .selected-badge {
     position: absolute; z-index: 6; top: 10px; right: 10px; width: 22px; height: 22px; border-radius: 50%;
@@ -293,6 +292,7 @@ img.movie-poster.is-broken { visibility: hidden; }
     overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--plot-lines, 8);
     text-overflow: ellipsis; opacity: 0; pointer-events: none; transition: opacity 150ms ease;
 }
+.movie-poster-frame[data-year]:not([data-year=""])[data-overview]:not([data-overview=""])::after { content: "(" attr(data-year) ") " attr(data-overview); }
 .movie-card:hover .movie-poster-frame::before, .movie-card:hover .movie-poster-frame::after, .movie-card:hover .movie-genres,
 .movie-card:focus-visible .movie-poster-frame::before, .movie-card:focus-visible .movie-poster-frame::after,
 .movie-card:focus-visible .movie-genres { opacity: 1; transition-delay: 300ms; }
@@ -320,7 +320,7 @@ body:has(.sticky-foot) { padding-bottom: 68px; }
 .prog { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--ink); }
 .prog .pb { width: 160px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: none; }
 .prog .pb i { display: block; height: 100%; background: var(--ok); transition: width 150ms ease; }
-.prog .actions-copy { color: var(--muted); }
+.prog .actions-copy { color: var(--muted); margin-left: 8px; }
 html:has(.sticky-foot) { scroll-padding-bottom: 96px; }
 html:has(.steer-head) { scroll-padding-top: 64px; }   /* the sticky top bar (52px) never covers a scrolled-to target */
 
@@ -418,17 +418,16 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 }
 .rec-poster > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; }
 .rec-poster:empty, .rec-poster.sk-nopic { background-image: repeating-linear-gradient(135deg, rgba(93, 102, 115, 0.12) 0 2px, transparent 2px 9px); }
-/* the title and the year: the values of the elicitation card (section 8) */
+/* the title: the values of the elicitation card (section 8) */
 .rec-title {
-    position: relative; display: block; min-width: 0; margin-top: 6px; padding-bottom: 16px;   /* the room of the year line */
+    position: relative; display: block; min-width: 0; margin-top: 6px;
     font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink);
     white-space: normal; overflow: visible; overflow-wrap: break-word; hyphens: manual;
 }
 .rec-title .sk-t, .rec-title .sk-tl { display: inline; }
-/* the year: the card's text keeps "(1994)" (the click log reads it); only the digits are drawn. It stands on the bottom
-   line of the title cell, which is as high as the longest title of the row: the years of a row are on one line */
-.rec-title .sk-y { display: block; position: absolute; left: 0; right: 0; bottom: 0; font-size: 0; line-height: 1.3; font-weight: 450; color: var(--muted); }
-.rec-title .sk-y i { font-style: normal; font-size: 11px; }
+/* the year: the card's text keeps "(1994)" (the click log and a screen reader read it) but the card draws no year
+   (author, 2026-12-14); a sighted participant finds it in the title line of the plot popover */
+.rec-title .sk-y { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .rec-title:empty::before { content: "Untitled"; }
 /* selected: the green ring and the tick of the elicitation page (the badge element keeps its word, which the click log reads) */
 .rec-card.selected .rec-poster { box-shadow: 0 0 0 2px var(--ok); }

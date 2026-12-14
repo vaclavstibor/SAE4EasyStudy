@@ -46,6 +46,9 @@ body.r-page { background: var(--bg); }
 .r-page .r-table tr.study-row.has-setup td { border-bottom: 0; padding-bottom: 4px; }
 .r-page .r-table tr.setup-row td { padding-top: 0; padding-bottom: 12px; white-space: normal; }
 .r-page .r-table tr.setup-row .sub { margin-top: 0; }
+/* a study's settings in one line: each one its own phrase, set apart by space (no separator sign) */
+.r-page .setup-lines > span { display: inline-block; margin-right: 18px; }
+.r-page .setup-lines > span:last-child { margin-right: 0; }
 .r-page .studies-table .actions.confirming { flex-wrap: wrap; width: 200px; margin-left: auto; }
 .r-page .studies-table .confirm-text { white-space: normal; flex-basis: 100%; text-align: right; font-size: 12.5px; }
 .r-page .panel.studies-panel { overflow-x: auto; }

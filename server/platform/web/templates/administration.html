@@ -90,7 +90,7 @@
                 </td>
               </tr>
               <tr class="setup-row" v-if="(study.setup_lines || []).length" :key="'setup-' + study.id">
-                <td colspan="6"><div class="sub setup-lines">[[ study.setup_lines.join(' · ') ]]</div></td>
+                <td colspan="6"><div class="sub setup-lines"><span v-for="line in study.setup_lines">[[ line ]]</span></div></td>
               </tr>
               </template>
             </tbody>
@@ -102,7 +102,7 @@
           <div class="section-title">Other study templates of the framework</div>
           <div class="panel" id="templates-section">
             <div class="tmpl" v-for="template in otherTemplates" :key="template.plugin_name">
-              <div><b>[[ template.plugin_name ]]</b> <span class="muted">· [[ templateLine(template) ]]</span></div>
+              <div><b>[[ template.plugin_name ]]</b> <span class="muted">[[ templateLine(template) ]]</span></div>
               <a class="btn small" :href="template.create_url">New study</a>
             </div>
           </div>

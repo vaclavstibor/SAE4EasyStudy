@@ -57,7 +57,7 @@ def test_the_page_of_round_1_is_a_select_step_like_every_other_list():
     """Decision D1: the starting list has the select step too (selection_scope every_list); the frame says it is round 1."""
     raw, page = _page(1)
     assert 'data-step="select"' in page and "Select the movies you would like to watch." in page
-    assert "Round 1 of 3" in page and "Starting list" not in page and "is-starting" not in page
+    assert "round 1 of 3" in page.lower() and "Starting list" not in page and "is-starting" not in page
     assert "let startingList = true;" in raw
     # the control is there, dimmed and inert, until the selection is confirmed
     assert 'id="steering-panel"' in page and " inert" in page.split('id="steering-panel"', 1)[1].split(">", 1)[0]

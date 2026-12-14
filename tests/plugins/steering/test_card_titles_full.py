@@ -1,5 +1,6 @@
 """A movie's title is always shown whole under its poster (author, 2026-12-12): no ellipsis, no line clamp, no hidden
-overflow on the title of a recommendation card, an elicitation card or a recalled movie; the year is shown under it."""
+overflow on the title of a recommendation card, an elicitation card or a recalled movie. The card shows no year
+(author, 2026-12-14): the year is part of the description (the plot over the poster, the plot popover)."""
 import pathlib
 import re
 
@@ -8,7 +9,8 @@ CSS = (pathlib.Path(__file__).resolve().parents[3] / "server" / "static" / "stud
 
 def _rules(selector):
     pat = re.compile(r"(^|\n)\s*([^{}\n]*" + re.escape(selector) + r"[^{}]*)\{([^}]*)\}")
-    return [m.group(3) for m in pat.finditer(CSS)]
+    # the year inside the title is hidden on purpose (its own rule); a question about the title does not ask about it
+    return [m.group(3) for m in pat.finditer(CSS) if ".sk-y" in selector or ".sk-y" not in m.group(2)]
 
 
 def test_titles_are_never_cut():
@@ -22,9 +24,11 @@ def test_titles_are_never_cut():
             assert "overflow: hidden" not in body, sel
 
 
-def test_after_colon_part_and_year_are_shown():
+def test_the_part_after_a_colon_is_shown_and_the_year_is_not_drawn():
     assert re.search(r"\.rec-title \.sk-t, \.rec-title \.sk-tl \{ display: inline; \}", CSS)
-    assert re.search(r"\.rec-title \.sk-y \{ display: block;", CSS)
+    # the card's text keeps "(1994)" (the click log and a screen reader read it); nothing of it is drawn
+    assert re.search(r"\.rec-title \.sk-y \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);", CSS)
+    assert ".rec-title .sk-y i" not in CSS and "display: none" not in _rules(".rec-title .sk-y")[0]
 
 
 def test_cards_of_a_row_share_the_poster_text_and_control_tracks():
@@ -40,24 +44,26 @@ def test_cards_of_a_row_share_the_poster_text_and_control_tracks():
         assert "max-height" not in body and re.search(r"(^|[^-])height:", body) is None
 
 
-def test_titles_wrap_between_words_and_the_year_is_small_grey_text_without_parentheses():
+def test_titles_wrap_between_words():
     for sel in ("\n.movie-title {", "\n.rec-title {"):
         body = CSS[CSS.index(sel):].split("}", 1)[0]
         assert "hyphens: manual" in body and "overflow-wrap: break-word" in body and "font-size: 12px" in body
     assert "hyphens: auto" not in CSS
-    assert re.search(r"\.movie-year \{[^}]*font-size: 11px[^}]*color: var\(--muted\)", CSS)
-    # the recommendation card's text keeps "(1994)" for the click log; only the digits are drawn
-    assert re.search(r"\.rec-title \.sk-y \{ display: block;[^}]*font-size: 0;[^}]*color: var\(--muted\)", CSS)
-    assert ".rec-title .sk-y i { font-style: normal; font-size: 11px; }" in CSS
 
 
-def test_the_years_of_a_row_stand_on_one_line():
-    """Author, 2026-12-13: "release years aligned consistently". The title cell fills the row's shared title track and
-    the year stands on its bottom line; the elicitation card puts the year on the bottom line of the card."""
+def test_the_card_shows_no_year_and_the_description_carries_it():
+    """Author, 2026-12-14: "remove the release year from the item cards; it can go to the plot / description". The
+    title cell still fills the row's shared title track (cards of a row stay equal); it keeps no room for a year."""
+    root = pathlib.Path(__file__).resolve().parents[3]
     assert ".rec-card > .rec-title { grid-row: 2; align-self: stretch; }" in CSS
     title = CSS[CSS.index("\n.rec-title {"):].split("}", 1)[0]
-    assert "position: relative" in title and "padding-bottom: 16px" in title
-    assert re.search(r"\.rec-title \.sk-y \{ display: block; position: absolute;[^}]*bottom: 0;", CSS)
+    assert "padding-bottom" not in title
+    assert ".movie-year" not in CSS
+    # elicitation: no year element on the card; the plot over the poster starts with it, "(1994) plot"
+    page = (root / "server" / "platform" / "participant_flow" / "templates" / "preference_elicitation.html").read_text()
+    assert "movie-year" not in page and ":data-year=\"item.displayYear || ''\"" in page
+    assert '[data-year]:not([data-year=""])[data-overview]:not([data-overview=""])::after { content: "(" attr(data-year) ") " attr(data-overview); }' in CSS
+    # steering page: the plot popover's title line is the natural title, which keeps the year ("The Lion King (1994)")
+    steer = (root / "server" / "plugins" / "steering" / "templates" / "steering_interface.html").read_text()
+    assert "pop.querySelector('.movie-popover-title').textContent = naturalTitle(card.dataset.title || '');" in steer
     assert re.search(r"\.movie-card \{\s*position: relative; display: flex; flex-direction: column;", CSS)
-    assert re.search(r"\.movie-hover-info \{[^}]*flex: 1 0 auto; display: flex; flex-direction: column;", CSS)
-    assert re.search(r"\.movie-year \{[^}]*margin-top: auto;", CSS)

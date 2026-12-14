@@ -93,9 +93,12 @@ window.app = new Vue({
                 if (yearMatch) {
                     displayTitle = yearMatch[1];
                 }
+                // a title without a year ("Ready Player One", 42 movies): the search text goes on with the genres and
+                // their tokens ("... Action|Sci-Fi|Thriller genre_action|..."), so the title ends where the genres start
                 const suffix = " " + genres.join("|");
-                if (displayTitle.endsWith(suffix)) {
-                    displayTitle = displayTitle.slice(0, displayTitle.length - suffix.length);
+                const at = displayTitle.lastIndexOf(suffix);
+                if (!yearMatch && at > 0) {
+                    displayTitle = displayTitle.slice(0, at);
                 }
             }
 

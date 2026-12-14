@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ title }} · Results</title>
+    <title>{{ title }}: results</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='study.css') }}"> {# the one design system: linked last #}
@@ -27,8 +27,8 @@
             <div class="head-text">
                 <h1><span class="study-title">{{ title }}</span>
                     <span class="status {{ study.status.cls }}" id="study-status">{{ study.status.text }}</span></h1>
-                <p>{% if named %}{{ study.design }} · {% endif %}created <time data-format="date" datetime="{{ study.created }}">{{ (study.created or '')[:10] }}</time>{% if study.ready %} · link <a class="link-code" href="{{ study.join_url }}" target="_blank" rel="noopener" title="Open the participant link: {{ study.join_url }}">…/join?guid={{ study.guid[:8] }}…{{ study.guid[-4:] }}</a>{% endif %}</p>
-                <p class="setup-lines" id="study-setup">{{ study.setup_lines | join(' · ') }}</p>
+                <p>{% if named %}{{ study.design }}, {% endif %}created <time data-format="date" datetime="{{ study.created }}">{{ (study.created or '')[:10] }}</time>{% if study.ready %}, link <a class="link-code" href="{{ study.join_url }}" target="_blank" rel="noopener" title="Open the participant link: {{ study.join_url }}">…/join?guid={{ study.guid[:8] }}…{{ study.guid[-4:] }}</a>{% endif %}</p>
+                <p class="setup-lines" id="study-setup">{% for line in study.setup_lines %}<span>{{ line }}</span>{% endfor %}</p>
                 {% if study.status.key == 'error' %}<p class="err">The set-up failed: {{ study.error_line }}</p>{% endif %}
             </div>
             <div class="head-actions">
@@ -391,14 +391,14 @@
             const cards = (STUDY.conditions || []).map(cond => {
                 const c = conditions[cond.id] || {};
                 const enabled = breakdown[cond.id]?.modalities_enabled || [];
-                const lists = c.lists_per_finished_block == null ? "" : ` · ${num(c.lists_per_finished_block, 1)} lists each`;
+                const lists = c.lists_per_finished_block == null ? "" : `, ${num(c.lists_per_finished_block, 1)} lists each`;
                 const rows = controlRows(cond.mode, c, enabled).map(([k, v, t, key]) => `<dt title="${esc(t)}">${esc(k)}</dt><dd data-k="${key}">${esc(v)}</dd>`).join("");
                 return `<div class="use" data-approach="${esc(cond.id)}">
                     <h3>${esc(cond.name)}</h3>
-                    <div class="sub" data-started="${num(c.started || 0)}" data-finished="${num(c.finished || 0)}" title="Lists per finished block: the first list, one after each round and the final list (${c.expected_lists_per_block || STUDY.rounds + 1} expected)">${num(c.started || 0)} started · ${num(c.finished || 0)} finished parts${lists}</div>
+                    <div class="sub" data-started="${num(c.started || 0)}" data-finished="${num(c.finished || 0)}" title="Lists per finished block: the first list, one after each round and the final list (${c.expected_lists_per_block || STUDY.rounds + 1} expected)">${num(c.started || 0)} started, ${num(c.finished || 0)} finished parts${lists}</div>
                     <dl>${rows}<div class="sep"></div>
                         <dt title="Selected per list: movies selected on a list and confirmed, per list">Movies selected per list</dt><dd data-k="selected_per_list">${num(c.selected_per_list)}</dd>
-                        <dt title="Finished early: parts the participant ended with the list on screen (from round 2 on) instead of running every round. List requests per part: how many times Get Recommendations was sent in a finished part">Finished early</dt><dd data-k="early_finished">${c.finished ? `${num(c.early_finished)} of ${num(c.finished)} · ${num(c.rounds_used_per_finished_block, 1)} requests per part` : "–"}</dd>
+                        <dt title="Finished early: parts the participant ended with the list on screen (from round 2 on) instead of running every round. List requests per part: how many times Get Recommendations was sent in a finished part">Finished early</dt><dd data-k="early_finished">${c.finished ? `${num(c.early_finished)} of ${num(c.finished)}, ${num(c.rounds_used_per_finished_block, 1)} requests per part` : "–"}</dd>
                         <dt title="Rounds without change: rounds whose Get Recommendations changed nothing that acts (the next list says so)">Rounds without any change</dt><dd data-k="rounds_without_change">${c.rounds ? `${num(c.rounds_without_change)} of ${num(c.rounds)}` : "–"}</dd>
                         <dt title="Minutes per finished block: from the first list to the last confirmation, finished parts only">Minutes per part</dt><dd data-k="minutes_per_finished_block">${num(c.minutes_per_finished_block, 1)}</dd>
                     </dl></div>`;
@@ -555,7 +555,7 @@
             const preview = state.monitor?.preview || [];
             const line = document.getElementById("preview-line");
             line.hidden = !preview.length || !STUDY.ready;
-            line.innerHTML = `Try the study yourself (marked as a test): ` + preview.map(p => `<a target="_blank" rel="noopener" href="${esc(p.url)}">${esc(NAME_OF[p.id] || p.name || p.id)} first</a>`).join(" · ");
+            line.innerHTML = `Try the study yourself (marked as a test): ` + preview.map(p => `<a target="_blank" rel="noopener" href="${esc(p.url)}">${esc(NAME_OF[p.id] || p.name || p.id)} first</a>`).join(", ");
         }
         document.getElementById("participants-body").addEventListener("click", async event => {
             const b = event.target.closest("button");
@@ -610,7 +610,7 @@
         function summaryCell(s) {
             if (!s) return '<span class="muted">–</span>';
             if (s.kind === "likert" || s.kind === "numeric") return `<b>${num(s.mean)}</b> <span class="muted">n ${s.n}</span>`;
-            if (s.kind === "categorical") return Object.entries(s.counts || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(" · ");
+            if (s.kind === "categorical") return Object.entries(s.counts || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(", ");
             if (s.kind === "text") return `<span class="muted">${s.n} comments</span>`;
             return '<span class="muted">–</span>';
         }
@@ -654,7 +654,7 @@
             }));
             if (comments.length) {
                 html += `<div class="h2row"><h2>Free comments</h2><span>the first ten of each question</span></div>` + comments.map(([where, k, s]) =>
-                    `<div class="panel comments"><div class="concept-head"><b>${esc(where)}</b><span><code class="field">${esc(k)}</code> · ${s.n} comments</span></div>
+                    `<div class="panel comments"><div class="concept-head"><b>${esc(where)}</b><span><code class="field">${esc(k)}</code>, ${s.n} comments</span></div>
                     <ul>${s.samples.map(t => `<li>\u201c${esc(t)}\u201d</li>`).join("")}</ul></div>`).join("");
             }
             return html || '<p class="muted empty-answers">No answers yet.</p>';
