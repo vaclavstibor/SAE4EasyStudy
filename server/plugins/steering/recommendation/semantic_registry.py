@@ -51,8 +51,7 @@ def feature_trace(feature_names, unit, on_slider=False) -> dict:
     ``feature`` (the integer), ``label`` (the exact string the page shows; "Feature n (no name)" for an unnamed
     feature), ``name`` (the plain intervention-aware name, None when unnamed) and ``name_status``. Empty when the
     catalogue has no feature names (the earlier catalogues group features into concepts). ``on_slider``: the row is
-    about a slider, whose text carries the example movie of every feature; a read-only bar shows it only beside a
-    shared name."""
+    about a slider, whose text carries the example movie of the feature; a read-only bar shows the name alone."""
     if not feature_names:
         return {}
     info = feature_names.get(int(unit))
@@ -197,10 +196,12 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
     # movies ("Label · e.g. Movie"; the file's "example") whenever the file gives one: since 2026-12-14 it does for
     # every feature (the supervisor's feedback: the example on every slider), and a feature that shares its label must
     # have one, so that two controls never look the same on the page. The name written by the naming model stays in
-    # "name". "rule_text" is the text as it was shown before that date (the movie only where the label is shared). The
-    # word rule that picks the sliders of a screen (features.py) reads it, so the same sliders are offered as before,
-    # and the read-only bars of a text or example step show it (the author, 2026-12-14: the example on sliders only):
-    # ``feature_names`` keeps it as "label" and the slider's own text as "slider_label" (the log of a slider step).
+    # "name". "rule_text" is the text as it was shown before that date (the movie only where the label is shared): the
+    # word rule that picks the sliders of a screen (features.py) reads it, so the same sliders are offered as before.
+    # The read-only bars of a text or example step show the name alone (the author, 2026-12-14: the example on sliders
+    # only, and never beside some bars and not others; a bar can name any of the 1,023 named features and only these
+    # 456 have an example): ``feature_names`` keeps the name as "label" and the slider's own text as "slider_label"
+    # (the log of a slider step). Two bars of one request can therefore carry the same name.
     label_count = {}
     for r in rows:
         label_count[r["label"].lower()] = label_count.get(r["label"].lower(), 0) + 1
@@ -232,7 +233,7 @@ def load_intervention_aware_catalogue(model_id: str = None) -> dict:
         )
         cluster_map[cid] = [unit]
         neuron_to_cluster[unit] = cid
-        feature_names[unit] = {"label": rule_text, "slider_label": shown, "name": r["label"],
+        feature_names[unit] = {"label": r["label"], "slider_label": shown, "name": r["label"],
                                "description": r.get("description", ""), "in_catalogue": True, "evidence": EVIDENCE_SELECTED}
     for unit, r in (raw.get("other_names") or {}).items():
         unit = int(unit)

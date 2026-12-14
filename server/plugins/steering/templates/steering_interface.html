@@ -987,7 +987,8 @@
         }
 
         // Read-only signed bars of the concepts a step moved: the text bridge (T) and the marks (C) draw the same.
-        // A bar shows the name only. A name outside the study catalogue carried a sign and a note line until 2026-12-14
+        // A bar shows the name only: no example movie (the study's sliders have one each; the server sends a bar's name
+        // without it) and no mark. A name outside the study catalogue carried a sign and a note line until 2026-12-14
         // (the author: it reads oddly to a participant); the log still records the status of every name (name_status).
         function conceptBarsHtml(shownAtoms, ariaLabel) {
             const atoms = Array.isArray(shownAtoms) ? shownAtoms : [];
