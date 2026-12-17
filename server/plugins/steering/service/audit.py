@@ -1587,6 +1587,54 @@ def record_movie_feedback(
 
 
 @transactional
+def record_selection_prefilled(
+    *,
+    participation_id: int,
+    approach_index: int,
+    iteration: int,
+    source_approach_index: int,
+    movies: list,
+    not_on_list: list,
+    list_id: str = "recs-single",
+) -> SaeSteeringEvent:
+    """The starting list of a second or later block opened with an earlier starting selection filled in
+    (service/selections.py). One ``selection-prefilled`` event says which movies and from which block; each movie also
+    gets a ``movie-feedback`` event (action like, ``prefilled`` true, with its rank), so that everything that reads the
+    selections of a list (the recall aid, the block summary, the counts) sees a filled-in movie as selected, and the
+    analysis can still tell it from a click. ``movies``: ``[{"movie_id", "rank"}]`` in the list's order."""
+    movie_ids = [int(m["movie_id"]) for m in movies]
+    rec_set_id = lookup_recommendation_set_id(
+        participation_id=participation_id, approach_index=approach_index, list_id=list_id)
+    event = record_event(
+        "selection-prefilled",
+        participation_id=participation_id,
+        approach_index=approach_index,
+        iteration=iteration,
+        modality="movie-feedback",
+        source="prefill",
+        raw_payload={
+            "list_number": 1,
+            "selection_scope": "starting",
+            "source_approach_index": int(source_approach_index),
+            "movie_ids": movie_ids,
+            "n_prefilled": len(movie_ids),
+            "not_on_list": [int(m) for m in not_on_list or []],
+            **({"recommendation_set_id": rec_set_id} if rec_set_id is not None else {}),
+        },
+    )
+    for movie in movies:
+        record_movie_feedback(
+            {"movie_id": int(movie["movie_id"]), "action": "like", "rank": movie.get("rank"), "list_id": list_id,
+             "iteration": iteration},
+            participation_id=participation_id,
+            approach_index=approach_index,
+            iteration=iteration,
+            extra={"list_number": 1, "selection_scope": "starting", "prefilled": True},
+        )
+    return event
+
+
+@transactional
 def complete_approach_run(
     approach_index: int, *, participation_id: int, summary: dict
 ) -> SaeApproachRun:

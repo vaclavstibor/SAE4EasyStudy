@@ -376,6 +376,15 @@ register(
           doc="'starting' (the confirmation on the starting list) or 'monitoring' (on a later list). A monitoring selection "
           "has exactly zero steering weight. Added 2026-12-11."),
         F("n_selected", "int", required=False, doc="Movies selected at the confirmation."),
+        F("prefilled_movie_ids", "list", required=False,
+          doc="Starting list of a second or later block: the movies the page had filled in (selection-prefilled). Absent "
+          "when nothing was filled in. Added 2026-12-17."),
+        F("prefill_source_approach_index", "int", required=False,
+          doc="The earlier block whose confirmed starting selection was filled in. Added 2026-12-17."),
+        F("prefill_removed", "list", required=False,
+          doc="Filled-in movies the participant unselected before confirming. Added 2026-12-17."),
+        F("prefill_added", "list", required=False,
+          doc="Movies confirmed that were not filled in (the participant added them). Added 2026-12-17."),
     ],
     description="The participant approved the current selection.",
     group="steering",
@@ -470,8 +479,32 @@ register(
           doc="The list the click was made on (1 = the starting list ... num_iterations + 1 = the final list). Added 2026-12-11."),
         F("selection_scope", "str", required=False,
           doc="'starting' (starting list) or 'monitoring' (later list): a selection never changes the recommender. Added 2026-12-11."),
+        F("prefilled", "bool", required=False,
+          doc="True when the page filled the selection in (the starting list of a second or later block, from the "
+          "selection confirmed on an earlier block's starting list): not a click of the participant. Absent for a click. "
+          "Added 2026-12-17."),
     ],
-    description="The participant selected or unselected a movie.",
+    description="The participant selected or unselected a movie (or, with prefilled, the page filled a selection in).",
+    group="lists",
+)
+register(
+    "selection-prefilled",
+    [
+        F("list_number", "int", doc="Always 1: only a starting list is filled in."),
+        F("selection_scope", "str", doc="Always 'starting'."),
+        F("source_approach_index", "int",
+          doc="The earlier block (position in the participant's order) whose confirmed starting selection was used: the "
+          "latest one that confirmed its starting list."),
+        F("movie_ids", "list", doc="The movies filled in, in the order of the list on screen."),
+        F("n_prefilled", "int"),
+        F("not_on_list", "list", required=False,
+          doc="Movies of the earlier selection that are not on this list (not filled in; normally empty: the starting "
+          "list is the same in every block)."),
+        F("recommendation_set_id", "int", required=False),
+    ],
+    description="The starting list of a second or later block opened with an earlier starting selection filled in "
+    "(study option prefill_starting_selection). The participant can change it before confirming; each filled-in movie "
+    "also has a movie-feedback event with prefilled true. Added 2026-12-17.",
     group="lists",
 )
 
@@ -532,14 +565,15 @@ register(
         # named 2026-11-28 so an anonymised export keeps the concept a slider change names (an unnamed extra string is
         # withheld); before / after stay free text: a text undo carries the participant's requests
         F("feature_id", "any", required=False,
-          doc="slider-change / undo: the concept id moved (or, for a mark, the movie id)."),
-        F("label", "str", required=False, doc="slider-change: the concept's label on screen."),
+          doc="slider-change / undo: the concept id moved (or, for a mark, the movie id). slider-info (2026-12-17): the "
+          "concept whose description panel (the (i) after a slider's name) was opened."),
+        F("label", "str", required=False, doc="slider-change / slider-info: the concept's label on screen."),
         F("trigger", "str", required=False,
           doc="slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle, remove "
           "(the Remove button of a concept in Previous adjustments: back to 0)."),
         F("place", "str", required=False,
           doc="slider-change: where the slider was: grid (the concept grid) or history (Previous adjustments, "
-          "2026-12-11); absent in earlier exports."),
+          "2026-12-11); absent in earlier exports. slider-info: grid, history or search (the search results)."),
         F("before", "any", required=False, free_text=True,
           doc="slider-change / undo: the value before (a number for a slider or a mark; a text undo's request is "
           "free text)."),

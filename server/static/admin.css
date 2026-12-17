@@ -298,6 +298,20 @@ body.r-page { background: var(--bg); }
 .r-page .r-table.small-table td { padding: 7px 16px; font-size: 13px; white-space: normal; }
 .r-page .r-table.small-table td:not(:first-child), .r-page .r-table.small-table th:not(:first-child) { text-align: right; width: 1%; white-space: nowrap; }
 .r-page .r-table.folded tr.more-row { display: none; }
+/* a sentence above a table that says what the table counts */
+.r-page .table-lead { font-size: 13px; line-height: 1.5; color: var(--muted); padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.r-page .table-lead b { color: var(--ink); font-weight: 600; }
+/* the planned analysis (Questionnaires tab): compact tables in the layout of the thesis */
+.r-page .plan-h { font-size: 13px; font-weight: 600; color: var(--muted); margin: 18px 0 8px; }
+.r-page .plan-note { margin-bottom: 4px; }
+.r-page .plan-none { font-size: 13.5px; }
+.r-page .panel.plan-panel { overflow-x: auto; }
+.r-page .r-table.plan-table th { padding: 8px 12px; white-space: nowrap; }
+.r-page .r-table.plan-table td { padding: 7px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.r-page .r-table.plan-table td.wrap { white-space: normal; }
+.r-page .r-table.plan-table tr.strong td:not(.wrap) { font-weight: 600; }
+.r-page .r-table.plan-table tr.sep td { border-top: 1px solid var(--line-strong); }
+.r-page .plan-foot { font-size: 12.5px; line-height: 1.5; color: var(--muted); padding: 8px 12px 10px; border-top: 1px solid var(--line); }
 .r-page .concept-panel .more-btn { margin: 4px 8px 8px; }
 .r-page .chart-panel { padding: 16px; }
 .r-page .chart-wrap { position: relative; height: 260px; }
@@ -343,6 +357,7 @@ body.r-page { background: var(--bg); }
 .r-page .tl li::before { content: ""; position: absolute; left: -21px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); box-sizing: content-box; margin: -2px 0 0 -2px; }
 .r-page .tl li.part { font-weight: 650; padding-top: 6px; }
 .r-page .tl li.part::before { border-color: var(--accent); background: var(--accent); top: 12px; }
+.r-page .tl li.grp.part { padding-top: 0; }
 .r-page .tl li.stop { font-weight: 600; color: var(--less); }
 .r-page .tl li.stop::before { border-color: var(--less); background: var(--less-tint); }
 .r-page .tl .tm { font-size: 12px; color: var(--faint); margin-right: 10px; font-variant-numeric: tabular-nums; font-weight: 400; }
@@ -353,6 +368,44 @@ body.r-page { background: var(--bg); }
 .r-page .tl details.movies .more { color: var(--accent); }
 .r-page .tl details.movies[open] .more { display: none; }
 .r-page .tl details.movies .all { margin-top: 4px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-s); }
+/* the outline (2026-12-17): groups of steps as <details> (Start, a part, a round, Select / Steer, the questionnaire, the
+   final page), each with a summary line; page events and pre-fill records fold into one quiet line */
+.r-page .tl-tools { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 0 0 10px; font-size: 12.5px; }
+.r-page .tl-tools .muted { margin-right: auto; }
+.r-page .tl li.grp { font-weight: 400; padding: 0 0 12px; }
+.r-page .tl li.grp > details > summary { cursor: pointer; list-style: none; }
+.r-page .tl li.grp > details > summary::-webkit-details-marker { display: none; }
+.r-page .tl li.grp > details > summary .tx { font-weight: 600; }
+.r-page .tl li.grp > details > summary .tx::after { content: "\25B8"; color: var(--muted); margin-left: 6px; font-weight: 400; }
+.r-page .tl li.grp > details[open] > summary .tx::after { content: "\25BE"; }
+.r-page .tl li.grp > details > summary:hover .tx { color: var(--accent); }
+.r-page .tl li.grp > details > summary .sm { font-size: 13px; color: var(--muted); margin-left: 10px; }
+.r-page .tl li.grp.part > details > summary .tx { font-weight: 650; }
+.r-page .tl li.grp.part::before { top: 6px; }
+.r-page .tl li.grp.start::before, .r-page .tl li.grp.final-page::before { border-color: var(--accent); }
+.r-page .tl li.grp.round::before, .r-page .tl li.grp.final-list::before, .r-page .tl li.grp.questionnaire::before { border-color: var(--ink); }
+.r-page .tl li.grp.quiet, .r-page .tl li.grp.prefill { padding-bottom: 8px; }
+.r-page .tl li.grp.quiet > details > summary .tx, .r-page .tl li.grp.prefill > details > summary .tx { font-weight: 400; font-size: 13px; color: var(--muted); }
+.r-page .tl li.grp.quiet::before, .r-page .tl li.grp.prefill::before { width: 5px; height: 5px; left: -19px; top: 8px; border-color: var(--line-strong); }
+.r-page .tl.sub { margin-top: 10px; }
+.r-page .tl.sub > li:last-child { padding-bottom: 2px; }
+/* what the log holds for a step: a collapsed block with facts and compact tables */
+.r-page .tl details.rec > summary { cursor: pointer; list-style: none; display: inline-block; font-size: 12.5px; color: var(--accent); }
+.r-page .tl details.rec > summary::-webkit-details-marker { display: none; }
+.r-page .tl details.rec > summary::before { content: "\25B8\00a0"; }
+.r-page .tl details.rec[open] > summary::before { content: "\25BE\00a0"; }
+.r-page .tl details.rec .all { margin-top: 4px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-s); color: var(--ink); }
+.r-page .tl .recfacts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; margin: 0; font-size: 12.5px; }
+.r-page .tl .recfacts dt { color: var(--muted); font-weight: 400; }
+.r-page .tl .recfacts dd { margin: 0; overflow-wrap: anywhere; }
+.r-page .tl .rectitle { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+.r-page .tl .rectitle:first-child { margin-top: 0; }
+.r-page .tl .recwrap { overflow-x: auto; }
+.r-page .tl .rectable { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.r-page .tl .rectable th { text-align: left; font-weight: 600; color: var(--muted); padding: 3px 12px 3px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.r-page .tl .rectable td { padding: 3px 12px 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: normal; }
+.r-page .tl .rectable tr:last-child td { border-bottom: 0; }
+.r-page .tl .recnote { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 @media (max-width: 1100px) {
     .r-page .page, .r-page .form { padding-left: 20px; padding-right: 20px; }

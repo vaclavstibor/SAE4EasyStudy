@@ -381,11 +381,20 @@ body.steer-page { background: var(--bg); color: var(--ink); }
 .control-bar { display: flex; gap: 8px; padding: 8px 14px 12px; border-top: 1px solid var(--line); }
 .control-bar .btn { width: auto; }
 /* the step: dimming is opacity only (a dimmed part still reads; `inert` keeps the keyboard out of it) */
-.steering-panel, .prev-adjustments, .recs-panel { transition: opacity 150ms ease; }
+.steering-panel, .prev-adjustments, .recs-panel { transition: opacity 150ms ease, filter 120ms ease; }
 #steer-app[data-step="select"] .steering-panel, #steer-app[data-step="select"] .prev-adjustments { opacity: 0.45; }
 #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel { opacity: 0.6; }
 #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel:hover, #steer-app[data-step="steer"]:not([data-kind="C"]) .recs-panel:focus-within { opacity: 0.9; }
-body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
+body.is-busy .steering-panel, body.is-busy .recs-panel, body.is-busy .prev-adjustments { pointer-events: none; }
+/* a request is running (a mark, Apply, Update, Continue, a reset, an undo): the list and the control grey out and the
+   pointer shows the wait, so that the participant sees that the page works and when it is ready again (the author,
+   2026-12-17). The grey comes after a short delay, so a quick answer does not flicker; it goes at once. */
+body.is-busy { cursor: progress; }
+/* the button of the open step does nothing while a request runs (the page's guard): it reads so */
+body.is-busy #approve-preferences-btn:not(:disabled), body.is-busy #apply-btn:not(:disabled) { opacity: 0.55; pointer-events: none; transition: opacity 150ms ease 120ms; }
+body.is-busy .steering-panel, body.is-busy .recs-panel, body.is-busy .prev-adjustments {
+    filter: grayscale(1) opacity(0.5); transition: opacity 150ms ease, filter 150ms ease 120ms;
+}
 
 /* 11b the list and its card: two complete rows. One card for all three interfaces: the poster at 2:3, the text (the title,
    wrapped, at most two lines) and the controls (only the example-based interface has any). The cards of a row share these
@@ -406,7 +415,7 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
     position: relative; min-width: 0; margin: 0; padding: 0; border: 0; background: none; text-align: left; cursor: default; border-radius: var(--r-s);
     display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0;
 }
-#steer-app[data-kind="C"] .recommendations-scroll { row-gap: 16px; }   /* the buttons of a row belong to the row above them */
+#steer-app[data-kind="C"][data-step="steer"] .recommendations-scroll { row-gap: 16px; }   /* the buttons of a row belong to the row above them */
 .rec-card > .rec-poster { grid-row: 1; }
 .rec-card > .rec-title { grid-row: 2; align-self: stretch; }
 .rec-card > .rec-mark-bar { grid-row: 3; align-self: end; }
@@ -447,9 +456,10 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 /* C: the two marks are on the cards in the steer step only (the card's own click selects nothing then). They stand one
    under the other, each as wide as the card, so each shows its whole phrase, "More like this" and "Less like this"
    (author, 2026-12-14: the button keeps describing its effect, small, and nothing of it is cut). The phrase takes one
-   line at the study's window sizes; in a narrower card it wraps and the button grows, it is never cut */
+   line at the study's window sizes; in a narrower card it wraps and the button grows, it is never cut.
+   In the select step they take no room: the list looks as in S and T, and the marks appear with the steer step
+   (the author, 2026-12-17; before, their room was kept empty under every row) */
 .rec-mark-bar { display: none; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 7px; }
-#steer-app[data-step="select"] .rec-mark-bar { display: grid; visibility: hidden; }   /* the room is kept: the list does not grow when the steer step opens */
 #steer-app[data-step="steer"] .rec-mark-bar { display: grid; }
 .mark-btn {
     display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 24px; height: auto; min-width: 0; padding: 1px 0; width: auto;
@@ -461,6 +471,17 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
     background: linear-gradient(currentColor, currentColor) center / 10px 1.7px no-repeat, linear-gradient(currentColor, currentColor) center / 1.7px 10px no-repeat;
 }
 .mark-btn.mark-less::before { background: linear-gradient(currentColor, currentColor) center / 10px 1.7px no-repeat; }
+/* the two buttons inside C's instruction: drawn as on a card, greyer, and they cannot be pressed (plain text in a box) */
+.mark-sample {
+    display: inline-flex; align-items: center; gap: 4px; height: 22px; margin: 0 1px; padding: 0 7px; vertical-align: 2px;
+    border: 1px solid var(--line-strong); border-radius: var(--r-s); background: var(--bg); color: var(--muted);
+    font: 650 11px/1 var(--font); letter-spacing: 0; white-space: nowrap; cursor: default; user-select: none;
+}
+.mark-sample::before {
+    content: ""; flex: none; width: 9px; height: 9px;
+    background: linear-gradient(currentColor, currentColor) center / 9px 1.6px no-repeat, linear-gradient(currentColor, currentColor) center / 1.6px 9px no-repeat;
+}
+.mark-sample.mark-less::before { background: linear-gradient(currentColor, currentColor) center / 9px 1.6px no-repeat; }
 .mark-btn.mark-more:hover:not(:disabled) { background: var(--more-tint); border-color: var(--more); color: var(--more); }
 .mark-btn.mark-less:hover:not(:disabled) { background: var(--less-tint); border-color: var(--less); color: var(--less); }
 .mark-btn.mark-more.active { background: var(--more); border-color: var(--more); color: #fff; }
@@ -573,17 +594,37 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 #sliders-section.is-searching #feature-search-results { display: grid; }
 #sliders-section.is-searching #sliders-container { display: none; }
 .slider-section-header { display: none; }
-.search-shown-note { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.search-shown-note { flex: none; margin-left: 3px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .search-show-more { grid-column: 1 / -1; }
 .slider-card { position: relative; min-width: 0; margin: 0; padding: 0; background: none; border: 0; user-select: none; }
 .slider-card:focus-within .slider-label { color: var(--accent); }
-.slider-label { margin-bottom: -4px; padding-right: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; line-height: 18px; color: var(--ink); }   /* the thumb has 5 px of free room above the track: the name sits in it */
+.slider-label { display: flex; flex-wrap: wrap; align-items: center; column-gap: 5px; margin-bottom: -4px; padding-right: 96px; overflow: hidden; white-space: nowrap; font-size: 14px; font-weight: 600; line-height: 18px; color: var(--ink); }   /* the thumb has 5 px of free room above the track: the name sits in it */
+.slider-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* a long name is cut, the (i) after it always shows */
+/* the (i) after the name: a small ring with an "i"; it opens what the slider does (.info-tip). It has no text of its own. */
+.info-btn {
+    position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin: 0; padding: 0;
+    border: 1.2px solid var(--tick); border-radius: 50%; background: none; color: var(--muted); cursor: help;
+    transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+}
+/* the letter is drawn (a dot over a stem), like the plus and the minus of the marks: the stylesheet holds no wording */
+.info-btn::before {
+    content: ""; width: 1.6px; height: 8px;
+    background: linear-gradient(currentColor, currentColor) top / 1.6px 1.8px no-repeat, linear-gradient(currentColor, currentColor) bottom / 1.6px 4.8px no-repeat;
+}
+.info-btn::after { content: ""; position: absolute; inset: -3px -5px; }   /* a larger target, without moving the layout */
+.info-btn:hover, .info-btn:focus-visible, .info-btn[aria-describedby] { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
+.info-tip {
+    position: fixed; left: 0; top: 0; z-index: 60; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; border-radius: var(--r-s);
+    background: var(--ink); color: #fff; font-size: 13px; font-weight: 500; line-height: 1.4; box-shadow: var(--sh-3);
+    opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 120ms ease;
+}
+.info-tip.show { opacity: 1; visibility: visible; }
 /* the mark after a name with limited evidence, and the note under the control that explains it */
-.name-mark { margin-left: 2px; font-weight: 400; color: var(--muted); cursor: help; }
+.name-mark { flex: none; margin-left: -3px; font-weight: 400; color: var(--muted); cursor: help; }
 .evidence-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 /* the example movie of a feature: a line of its own under the name, in italics and the lighter grey of small text, so that
    the name of the control and the name of the movie are told apart at a glance (the author, 2026-12-14) */
-.slider-cue { display: block; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; font-style: italic; color: var(--faint); }
+.slider-cue { display: block; flex: 0 0 100%; min-width: 0; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; font-style: italic; color: var(--faint); }
 /* the word of a moved slider, in the corner of its row (nothing at "No change") */
 .slider-card::before { content: attr(data-word); position: absolute; right: 0; top: 0; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--muted); }
 .slider-card.active-boost::before { color: var(--more); }
@@ -618,18 +659,37 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .toggle-control-stack { display: flex; gap: 6px; margin: 2px 0 6px; }
 .toggle-control.active { background: var(--accent-tint) !important; border-color: var(--accent) !important; color: var(--accent) !important; }
 
-/* T: one box, its label and Apply; what the text changes as read-only bars under them */
-.text-steering { display: flex; flex-direction: column; gap: 8px; }
+/* T and C: one card whose content is a centred column of 640px (the author's mockup, 2026-12-17). T: the label, a
+   one-line box (40px) with Apply beside it at the same height, and what the text changes as read-only bars. C: the same
+   with a read-only line in the place of the box (.request-box), which names the movies marked. */
+.text-steering, .example-steering { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 640px; margin: 0 auto; }
 .ctl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ctl-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .ctl-count:empty { display: none; }
 .ctl-count.text-danger { color: var(--danger); }
-.ctl-input { display: flex; align-items: flex-start; gap: 8px; }
-/* the request box is as wide as the bars under it: Apply stands beside the text, not at the far edge of the panel */
-.text-steering > .ctl-head, .text-steering > .ctl-input { max-width: 640px; }
-.ctl-input textarea#text-input { flex: 1; min-width: 0; height: auto; min-height: 56px; max-height: 120px; resize: none; padding: 8px 10px; font-size: 14px; line-height: 1.45; }
-.ctl-input textarea#text-input:disabled { opacity: 0.7; }
-.ctl-input .btn { flex: none; }
+.ctl-input { display: flex; align-items: stretch; gap: 8px; }
+.ctl-input input#text-input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; font-size: 14px; }
+.ctl-input input#text-input:disabled { opacity: 0.7; }
+.ctl-input .btn { flex: none; height: 40px; }
+/* the hint under the request box of T, as wide as the box: the box and Apply share a row, the hint has the box's column */
+.text-steering .ctl-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 5px; }
+.ctl-hint { grid-column: 1; margin: 0; font-size: 12.5px; line-height: 1.35; font-style: italic; color: var(--muted); }
+/* C: the request as one read-only line on a light grey ground. A request that does not fit stays on one line and
+   scrolls sideways; its scrollbar is drawn by the page, so it shows on a Mac too (a system scrollbar hides there). */
+.request-box {
+    flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 20px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: var(--r-s); background: var(--bg); color: var(--ink); font-size: 14px;
+    white-space: nowrap; overflow-x: auto; overflow-y: hidden;
+}
+.request-box::-webkit-scrollbar { height: 7px; }
+.request-box::-webkit-scrollbar-track { background: transparent; }
+.request-box::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--tick); }
+@supports not selector(::-webkit-scrollbar) { .request-box { scrollbar-width: thin; scrollbar-color: var(--tick) transparent; } }
+.request-part { display: inline-flex; flex: none; align-items: center; gap: 5px; }
+.request-part b { font-weight: 600; }
+.request-part.more b, .request-part.more .tri { color: var(--more); }
+.request-part.less b, .request-part.less .tri { color: var(--less); }
+.request-empty { color: var(--faint); }
 .text-reading { display: none; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--muted); }
 .text-reading.show { display: flex; }
 .text-reading .spinner { width: 12px; height: 12px; }
@@ -663,7 +723,6 @@ body.is-busy .steering-panel, body.is-busy .recs-panel { pointer-events: none; }
 .text-bridge-legend span:nth-child(2) { color: var(--less); }
 .tri { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid currentColor; }
 .tri.down { border-bottom: 0; border-top: 7px solid currentColor; }
-.example-steering { display: flex; flex-direction: column; gap: 8px; }
 
 /* Previous adjustments (a collapsed <details>, the same place in S, T and C): the count is data-count (the summary's text never changes) */
 .prev-adjustments > summary::before { content: attr(data-count); order: 1; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--bg); font-size: 12px; font-weight: 600; text-align: center; color: var(--muted); }
@@ -776,7 +835,8 @@ html .q-wrap .recall-aid { margin-top: 16px; }
 .recall-thumbs { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px 10px; margin-top: 12px; }   /* 8 across: a caption's words fit its column */
 .recall-thumb { min-width: 0; font-size: 11px; line-height: 1.3; color: var(--muted); }
 .recall-thumb img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; background: var(--line); }
-.recall-thumb div { margin-top: 4px; overflow-wrap: break-word; hyphens: manual; }
+/* a caption ("Round 1: Title") takes at most three lines; a longer one ends in an ellipsis and is whole in the tooltip (the author, 2026-12-17) */
+.recall-thumb div { margin-top: 4px; overflow-wrap: break-word; hyphens: manual; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 /* the rankings: a row per approach, three places, no ties (the page's own rule) */
 html .q-wrap .ranking-question { padding: 16px 0 6px; }
 html .q-wrap .ranking-table { width: auto; border-collapse: separate; border-spacing: 0 8px; margin: 2px 0 -8px; }
@@ -796,6 +856,7 @@ html .q-wrap .ranking-question.ranking-invalid .ranking-table { outline: 2px sol
 .error-page .error-alert { margin-top: 20px; }
 
 /* ---- 14 the end page and the error pages ------------------------------------------------------------------------ */
+.p-col .finish-code-note { margin: 6px 0 12px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }   /* what the participant code is for */
 .finish-close-note { margin: 12px 0 0; font-size: 15px; color: var(--ink); }
 .finish-body { margin-top: 20px; }
 .finish-table { width: 100%; border-collapse: collapse; font-size: 14px; }

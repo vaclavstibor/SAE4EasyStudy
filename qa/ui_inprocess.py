@@ -11,7 +11,9 @@ The recommender is stubbed as in qa/simulate_study.py --fake-recommender (no tor
 real app so the pages can be judged:
 - the real MovieLens catalogue (titles, genres, plots, local posters from server/static/datasets/.../img);
 - recommendations: 20 popular movies with a poster, never repeated within a run (the real app never repeats
-  a movie in a block either); they do NOT follow the steering (the real ones do);
+  a movie in a block either); they do NOT follow the steering (the real ones do). The starting list of a block is
+  the same 20 movies in every block, as in the real app (it follows the liked movies alone), so that the selection
+  filled in from an earlier block shows (2026-12-17);
 - S: the first slider screen = the 16 global top concepts of the study's slider pool (real labels and
   descriptions; the real app picks 16 personalised ones), and the screen does not change between rounds;
 - T: the read-only bars show real concept labels picked by word overlap with the request (a stand-in for the
@@ -468,7 +470,7 @@ def realistic(app, real_load, real_clusters):
     with_img = {int(p.stem) for p in img_dir.glob("*.jpg") if p.stem.isdigit()}
     popular = [int(m) for m in counts.index if int(m) in with_img][:2500]
     random.Random(7).shuffle(popular)
-    cursor = {"i": 0}
+    cursor = {"i": 20}   # the first 20 are the starting list of every block (first_list below)
 
     def recs(loader_=None, selected_movies=(), feature_adjustments=None, model_config=None, k=20, **kw):
         taken = {int(m) for m in selected_movies or ()}
@@ -488,9 +490,20 @@ def realistic(app, real_load, real_clusters):
                         "overview": loader.get_plot(idx)})
         return {"recommendations": out, "debug": {}}
 
-    for mod in (sc, ic):
-        mod.generate_steered_recommendations_for_model = recs
-        mod.generate_steered_recommendations = lambda *a, **kw: recs(*a, **kw)["recommendations"]
+    def first_list(loader_=None, selected_movies=(), feature_adjustments=None, model_config=None, k=20, **kw):
+        # what the page builds when it opens: the best movies not yet shown in the block. At the start of a block
+        # nothing is shown, so every block opens with the same list (the real app: the list of the liked movies alone)
+        saved = cursor["i"]
+        cursor["i"] = 0
+        try:
+            return recs(loader_, selected_movies, feature_adjustments, model_config, k, **kw)
+        finally:
+            cursor["i"] = saved
+
+    sc.generate_steered_recommendations_for_model = first_list
+    sc.generate_steered_recommendations = lambda *a, **kw: first_list(*a, **kw)["recommendations"]
+    ic.generate_steered_recommendations_for_model = recs
+    ic.generate_steered_recommendations = lambda *a, **kw: recs(*a, **kw)["recommendations"]
 
     def first_screen(selected_movies=None, conf=None, active_model_cfg=None, num_sliders=16):
         pool = slider_pool_of(conf, active_model_cfg)
@@ -1673,7 +1686,9 @@ def dashboard_walk(args):
             journey(pid)
             w.shoot(name)
             check_journey(page, api, pid, name)
-            if name == "journey_finisher":  # a long list of movies opens on a click
+            if name == "journey_finisher":  # a long list of movies opens on a click (the outline's groups first: 2026-12-17)
+                page.click("#open-all")
+                page.wait_for_timeout(200)
                 page.click("#timeline details.movies >> nth=0")
                 page.wait_for_timeout(200)
                 w.shoot("journey_finisher_movies_open", widths=(1440,), viewport_only=True)

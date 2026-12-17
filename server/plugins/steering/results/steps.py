@@ -205,6 +205,28 @@ def _bars(shown) -> str:
                               for b in shown or [])
 
 
+def _count(v) -> Optional[int]:
+    """How many: the length of a list, or a number as it is; None for anything else."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (list, tuple)):
+        return len(v)
+    if isinstance(v, (int, float)):
+        return int(v)
+    return None
+
+
+def prefill_words(p: dict) -> str:
+    """``kept 7 of the 9 filled in, added 1`` for a confirmation that followed a pre-filled selection (the payload's
+    ``prefilled_movie_ids``, ``prefill_removed``, ``prefill_added``: lists of movie ids or counts); empty when the
+    confirmation carries no pre-fill."""
+    filled = _count(p.get("prefilled_movie_ids"))
+    if not filled:
+        return ""
+    removed, added = _count(p.get("prefill_removed")) or 0, _count(p.get("prefill_added")) or 0
+    return "kept %d of the %d filled in, added %d" % (max(0, filled - removed), filled, added)
+
+
 def _answers(ans) -> str:
     return ", ".join("%s=%s" % (k, v) for k, v in sorted((ans or {}).items()))
 
@@ -260,13 +282,24 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
         if kept:
             value += "; kept in Previous adjustments %s" % _ids(kept)
         return "sliders offered", "%d (%s)" % (len(rows), p.get("screen")), value
+    if t == "selection-prefilled":
+        # the selection of an earlier block was filled in for this list (2026-12-17); the participant may change it
+        src = p.get("source_approach_index")
+        n = _count(p.get("n_prefilled"))
+        n = n if n is not None else len(p.get("movie_ids") or [])
+        missing = _count(p.get("not_on_list"))
+        return "selection filled in", "from block %s" % (src + 1 if isinstance(src, int) and not isinstance(src, bool) else "?"), \
+            "%d movies %s%s" % (n, _ids(p.get("movie_ids")), ("; %d not on this list" % missing) if missing else "")
     if t == "movie-feedback":
         verb = "selected movie" if p.get("action") == "like" else "unselected movie"
         rank = p.get("rank")
-        return verb, str(p.get("movie_id")), "place %s in the list" % (int(rank) if isinstance(rank, (int, float)) else rank)
+        where = "place %s in the list" % (int(rank) if isinstance(rank, (int, float)) else rank)
+        return verb, str(p.get("movie_id")), where + ("; filled in, not a click" if p.get("prefilled") is True else "")
     if t == "preferences-approved":
         what = "confirmed final selection" if p.get("is_final_confirmation") else "confirmed selection"
-        return what, _ids(p.get("liked_movies")), "%d selected in the block" % len(p.get("liked_movies") or [])
+        kept = prefill_words(p)
+        return what, _ids(p.get("liked_movies")), "%d selected in the block%s" % (
+            len(p.get("liked_movies") or []), ("; " + kept) if kept else "")
     if t == "ui-event":
         act = p.get("action")
         if act == "slider-change":

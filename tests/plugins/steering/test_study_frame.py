@@ -66,11 +66,16 @@ def test_the_regions_come_in_the_order_of_the_page_and_of_the_tab_key(kind, step
 
 @pytest.mark.parametrize("kind,sentence", [("S", "Move a slider to say what you want more or less of, then update."),
                                            ("T", "Describe what you want more or less of, then update."),
-                                           ("C", "Press + on movies you want more like and - on movies you want fewer like, then update.")])
+                                           ("C", "Press More like this or Less like this on movies, then update.")])
 def test_one_instruction_sentence_per_step_and_no_other_in_the_control(kind, sentence):
     page = _page(kind)
     assert page.count('id="instruction"') == 1 and page.count('id="steer-instruction"') == 1 and page.count("<h2") == 2
-    assert page.count("Select the movies you would like to watch.") == 1 and page.count(sentence) == 1
+    line2 = re.search(r'<h2 class="steer-instruction" id="steer-instruction">(.*?)</h2>', page, re.S).group(1)
+    assert page.count("Select the movies you would like to watch.") == 1 and re.sub(r"<[^>]+>", "", line2) == sentence
+    # C names its two buttons by showing them (the author, 2026-12-17): drawn as on a card, greyer, not to be pressed
+    samples = re.findall(r'<span class="mark-sample (mark-more|mark-less)">([^<]+)</span>', line2)
+    assert samples == ([("mark-more", "More like this"), ("mark-less", "Less like this")] if kind == "C" else [])
+    assert "<button" not in line2
     assert 'data-n="1"' in page and 'data-n="2"' in page       # the numbers of the two steps
     for old in ("steering-instructions", "list-basis", "coach", "approval-card", "step2-label", "lock-hint", "in-force",
                 "no-change-note", "final-note", "steering-lock-message", "control-state", "micro-line"):
@@ -82,7 +87,8 @@ def test_every_step_has_its_sentence_and_the_page_table_has_no_other():
     for sentence in ("Select the movies you would like to watch.",
                      "Move a slider to say what you want more or less of, then update.",
                      "Describe what you want more or less of, then update.",
-                     "Press + on movies you want more like and - on movies you want fewer like, then update.",
+                     "Press More like this or Less like this on movies, then update.",
+                     "Your earlier selection on this list is filled in. Change it if you like, then continue.",
                      "Press the button to get your next list.",
                      "This is your final list. Select the movies you would like to watch, then continue.",
                      "This is your final list. Look through it, then continue."):
@@ -293,13 +299,22 @@ def _budget(kind, step, **extra):
 # goal, the two step lines with a number, a sentence, a status and a button each, the list, the empty history slot). It was 22
 # with one instruction and the bar at the bottom; the second line with its sentence and the two numbers brought it to 26.
 FRAME_LIMIT = 26
+# C shows its two buttons inside the sentence of line 2 (the author, 2026-12-17): two elements more while that line shows
+C_SAMPLES = 2
+
+
+def _frame_size(kind, step):
+    counted = _budget(kind, step)
+    samples = [c for c in counted if "mark-sample" in (c[2] or "")]
+    assert len(samples) == (C_SAMPLES if kind == "C" and step != "final" else 0), (kind, step, samples)
+    return len(counted) - len(samples)
 
 
 @pytest.mark.parametrize("kind", ["S", "T", "C"])
 @pytest.mark.parametrize("step", ["select", "steer", "final"])
 def test_the_element_budget_outside_the_control_and_the_cards(kind, step):
     counted = _budget(kind, step)
-    assert len(counted) <= FRAME_LIMIT, (kind, step, len(counted), counted)
+    assert _frame_size(kind, step) <= FRAME_LIMIT, (kind, step, len(counted), counted)
     ids = [i for _, i, _ in counted if i]
     assert len(ids) == len(set(ids))
     # one main button per line on the page: both lines before the final list (one of the two buttons is disabled or hidden)
@@ -309,7 +324,7 @@ def test_the_element_budget_outside_the_control_and_the_cards(kind, step):
 
 def test_the_budget_is_the_same_for_the_three_interfaces():
     for step in ("select", "steer", "final"):
-        sizes = {k: len(_budget(k, step)) for k in KINDS}
+        sizes = {k: _frame_size(k, step) for k in KINDS}   # C's two sample buttons aside
         assert len(set(sizes.values())) == 1, (step, sizes)
 
 
@@ -352,6 +367,34 @@ def test_step_and_instruction_are_pure_functions_of_the_state():
     got = _node(script)
     assert got["steps"] == ["select", "steer", "final", "final", "steer"]
     assert got["keys"] == ["select", "steer_S", "steer_T", "steer_C", "steer_N", "final", "final_done"]
+
+
+PREFILLED_SENTENCE = "Your earlier selection on this list is filled in. Change it if you like, then continue."
+
+
+@pytest.mark.parametrize("kind", ["S", "T", "C"])
+def test_a_starting_list_that_opens_filled_in_says_so_in_line_1(kind):
+    """2026-12-17: from the second block on the starting list opens with the earlier selection ticked (the server fills it
+    in). Line 1 says so, in the place of the select sentence, until the block's first list request."""
+    filled = {"prefilled_selection": [5, 7], "selection_state": {"ids": [5, 7], "list_number": 1, "confirmed": False}}
+    page = _page(kind, **filled)
+    line1 = re.search(r'<h2 class="steer-instruction" id="instruction"[^>]*>(.*?)</h2>', page, re.S).group(1)
+    assert line1 == PREFILLED_SENTENCE and "Select the movies you would like to watch." not in page
+    raw = _page(kind, raw=True, **filled)
+    assert "const PREFILLED = [5, 7];" in raw and "const RESTORED_SELECTION = [5, 7];" in raw   # the ticks are the server's
+    # nothing filled in (the first block), a later list, the final list: the usual sentences
+    assert PREFILLED_SENTENCE not in _page(kind) and "const PREFILLED = [];" in _page(kind, raw=True)
+    assert PREFILLED_SENTENCE not in _page(kind, iteration=2, **filled)
+    assert PREFILLED_SENTENCE not in _page(kind, "final", **filled)
+
+
+@needs_node
+def test_the_select_sentence_of_a_filled_in_list_is_a_pure_rule():
+    got = _node(_function_source("selectSentenceKey") + """
+        console.log(JSON.stringify([selectSentenceKey('select', 3, true), selectSentenceKey('select', 0, true),
+                                    selectSentenceKey('select', 3, false), selectSentenceKey('final', 3, true),
+                                    selectSentenceKey('steer_S', 3, true)]));""")
+    assert got == ["select_prefilled", "select", "select", "final", "steer_S"]
 
 
 @needs_node

@@ -56,6 +56,7 @@ How the study was shown, as the app acted on it. No participant data.
 | `final_comparison_format` | `best_worst`: the final comparison asks best and worst per criterion; `ranking`: the ranking grid. |
 | `goal_scope` | `study`: one goal for the whole study; `block`: one goal before each block. Read it only when `require_goal` is true. |
 | `grid_rows` | Rows of the recommendation list on a desktop screen (columns = list size / rows). |
+| `prefill_starting_selection` | Whether the starting list of the second and later blocks opened with the selection the participant had confirmed on the starting list of an earlier block (default true; absent in exports before 2026-12-17, where no list was filled in). The events selection-prefilled, movie-feedback (prefilled) and preferences-approved (prefilled_movie_ids, prefill_removed, prefill_added) say what was filled in and what the participant changed. Added 2026-12-17. |
 | `require_goal` | Whether participants were asked to state a goal (default false). False: no goal page, no goal line, no item g1_goal_met in the questionnaire after a block, no goal event. Added 2026-12-13. |
 | `selection_scope` | `every_list`: every list, the starting list too, opens with a monitoring selection (weight 0); `legacy`: no selection on the starting list. |
 | `slider_pool` | The slider catalogue of the study: `intervention_aware` (456 SAE features, one per slider), `intervention_aware_all` (all 1,023 named features), `not_mixed` (224 grouped concepts) or `all` (668 grouped concepts). The catalogue file and its SHA-256 are in the events study-started and approach-started. Added 2026-12-13. |
@@ -428,6 +429,10 @@ The participant approved the current selection.
 | `list_number` | int | no |  | The list the selection was made on (1 = the starting list, num_iterations + 1 = the final list). Added 2026-12-11. |
 | `selection_scope` | str | no |  | 'starting' (the confirmation on the starting list) or 'monitoring' (on a later list). A monitoring selection has exactly zero steering weight. Added 2026-12-11. |
 | `n_selected` | int | no |  | Movies selected at the confirmation. |
+| `prefilled_movie_ids` | list | no |  | Starting list of a second or later block: the movies the page had filled in (selection-prefilled). Absent when nothing was filled in. Added 2026-12-17. |
+| `prefill_source_approach_index` | int | no |  | The earlier block whose confirmed starting selection was filled in. Added 2026-12-17. |
+| `prefill_removed` | list | no |  | Filled-in movies the participant unselected before confirming. Added 2026-12-17. |
+| `prefill_added` | list | no |  | Movies confirmed that were not filled in (the participant added them). Added 2026-12-17. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `text-clause-removed`  (source: server, schema v1, contains free text)
@@ -468,7 +473,7 @@ A text request was parsed into concept adjustments (text bridge: into this round
 
 #### `movie-feedback`  (source: server, schema v1)
 
-The participant selected or unselected a movie.
+The participant selected or unselected a movie (or, with prefilled, the page filled a selection in).
 
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
@@ -479,6 +484,7 @@ The participant selected or unselected a movie.
 | `recommendation_set_id` | int | yes |  |  |
 | `list_number` | int | no |  | The list the click was made on (1 = the starting list ... num_iterations + 1 = the final list). Added 2026-12-11. |
 | `selection_scope` | str | no |  | 'starting' (starting list) or 'monitoring' (later list): a selection never changes the recommender. Added 2026-12-11. |
+| `prefilled` | bool | no |  | True when the page filled the selection in (the starting list of a second or later block, from the selection confirmed on an earlier block's starting list): not a click of the participant. Absent for a click. Added 2026-12-17. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `recommendations-shown`  (source: server, schema v1)
@@ -497,6 +503,21 @@ A recommendation list was shown to the participant.
 | `list_without_step` | list | no |  | R11: the movie ids of that list without this round's change, in rank order (the list itself when no_steering is true). |
 | `debug` | dict | no |  | Strategy, beta, matcher and other run details; for the latent operators the record `unit_effect` (what the step did to the participant's SAE reading, see the section on it above), from 2026-12-09. |
 | `list_number` | int | no |  | Which list of the block this is (1 = the first list; the number of rounds + 1 = the final list). The event's iteration is the round of the request that produced the list (the first list and the list after round 1 both have iteration 1). Added 2026-11-28. |
+| `refs` | dict | no |  | Ids of derived-table rows written with this event. |
+
+#### `selection-prefilled`  (source: server, schema v1)
+
+The starting list of a second or later block opened with an earlier starting selection filled in (study option prefill_starting_selection). The participant can change it before confirming; each filled-in movie also has a movie-feedback event with prefilled true. Added 2026-12-17.
+
+| Field | Type | Required | Free text | Meaning |
+|---|---|---|---|---|
+| `list_number` | int | yes |  | Always 1: only a starting list is filled in. |
+| `selection_scope` | str | yes |  | Always 'starting'. |
+| `source_approach_index` | int | yes |  | The earlier block (position in the participant's order) whose confirmed starting selection was used: the latest one that confirmed its starting list. |
+| `movie_ids` | list | yes |  | The movies filled in, in the order of the list on screen. |
+| `n_prefilled` | int | yes |  |  |
+| `not_on_list` | list | no |  | Movies of the earlier selection that are not on this list (not filled in; normally empty: the starting list is the same in every block). |
+| `recommendation_set_id` | int | no |  |  |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 #### `sliders-shown`  (source: server, schema v1)
@@ -658,10 +679,10 @@ Open-ended interface event (extra fields allowed, e.g. suggestion clicks).
 | `source` | str | no |  |  |
 | `found_via_query` | str | no | **yes** |  |
 | `suggestions` | list | no |  |  |
-| `feature_id` | any | no |  | slider-change / undo: the concept id moved (or, for a mark, the movie id). |
-| `label` | str | no |  | slider-change: the concept's label on screen. |
+| `feature_id` | any | no |  | slider-change / undo: the concept id moved (or, for a mark, the movie id). slider-info (2026-12-17): the concept whose description panel (the (i) after a slider's name) was opened. |
+| `label` | str | no |  | slider-change / slider-info: the concept's label on screen. |
 | `trigger` | str | no |  | slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle, remove (the Remove button of a concept in Previous adjustments: back to 0). |
-| `place` | str | no |  | slider-change: where the slider was: grid (the concept grid) or history (Previous adjustments, 2026-12-11); absent in earlier exports. |
+| `place` | str | no |  | slider-change: where the slider was: grid (the concept grid) or history (Previous adjustments, 2026-12-11); absent in earlier exports. slider-info: grid, history or search (the search results). |
 | `before` | any | no | **yes** | slider-change / undo: the value before (a number for a slider or a mark; a text undo's request is free text). |
 | `after` | any | no | **yes** | slider-change / undo: the value after. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |

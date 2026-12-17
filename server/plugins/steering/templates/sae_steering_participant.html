@@ -9,7 +9,53 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"> {# the researcher pages' own rules, after study.css #}
 </head>
 {# One participant (rebuild of 2026-11-28 to docs/plan-2026-11-26/ui_mockups/journey_1440x900.png): every step from the
-   event log in plain words (results/participant_view.py on results/steps.py), grouped by part. #}
+   event log in plain words (results/participant_view.py on results/steps.py). Since 2026-12-17 the steps are an outline
+   (results/step_tree.py: Start, each part with its rounds, the questionnaire, the final page; every group is a
+   <details> with a summary line) and a steering step or a list carries a collapsed record of what the log holds
+   (results/step_records.py). Every step keeps its row and its data-seq, in the order of the log. #}
+{% macro record_block(rec) %}
+                    <details class="d rec"><summary>{{ rec.label }}</summary>
+                        <div class="all">
+                            {% if rec.facts %}<dl class="recfacts">{% for f in rec.facts %}<dt>{{ f[0] }}</dt><dd>{{ f[1] }}</dd>{% endfor %}</dl>{% endif %}
+                            {% for t in rec.tables %}
+                            <div class="rectitle">{{ t.title }}</div>
+                            <div class="recwrap"><table class="rectable">
+                                <thead><tr>{% for c in t.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+                                <tbody>{% for r in t.rows %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+                            </table></div>
+                            {% if t.note %}<div class="recnote">{{ t.note }}</div>{% endif %}
+                            {% endfor %}
+                        </div>
+                    </details>
+{% endmacro %}
+{% macro step_row(it) %}
+                <li class="{{ it.kind }}"{% if it.seq is not none %} data-seq="{{ it.seq }}"{% endif %}>
+                    <time class="tm" data-format="time" datetime="{{ it.time or '' }}">{{ (it.time or '')[11:19] }}</time><span class="tx">{{ it.label or it.text }}</span>
+                    {% if it.ago_s is defined and it.ago_s is not none %}<span class="ago" data-ago="{{ it.ago_s }}"></span>{% endif %}
+                    {% if it.detail %}<div class="d">{{ it.detail }}</div>{% endif %}
+                    {% if it.movies %}
+                        {% if it.movies.rest %}
+                        <details class="d movies"><summary>{{ it.movies.count }} movies: {{ it.movies.first | join('; ') }} <span class="more">and {{ it.movies.rest | length }} more</span></summary>
+                            <div class="all">{{ (it.movies.first + it.movies.rest) | join('; ') }}</div></details>
+                        {% else %}
+                        <div class="d">{{ it.movies.first | join('; ') }}</div>
+                        {% endif %}
+                    {% endif %}
+                    {% if it.record %}{{ record_block(it.record) }}{% endif %}
+                </li>
+{% endmacro %}
+{% macro outline(nodes) %}
+                {% for n in nodes %}
+                {% if n.kind == 'group' %}
+                <li class="grp {{ n.level }}"{% if n.seq is not none %} data-seq="{{ n.seq }}"{% endif %}>
+                    <details{% if n.open %} open{% endif %}>
+                        <summary><time class="tm" data-format="time" datetime="{{ n.time or '' }}">{{ (n.time or '')[11:19] }}</time><span class="tx">{{ n.title }}</span>{% if n.summary %}<span class="sm">{{ n.summary }}</span>{% endif %}</summary>
+                        <ol class="tl sub">{{ outline(n.children) }}</ol>
+                    </details>
+                </li>
+                {% else %}{{ step_row(n) }}{% endif %}
+                {% endfor %}
+{% endmacro %}
 <body class="r-page results-page participant-page">
     <header class="top">
         <a class="brand" href="{{ url_for('main.administration') }}">EasyStudy</a>
@@ -52,25 +98,16 @@
                 </dl>
                 {% if not view.answers_shown %}<p class="facts-note">Questionnaire answers are shown here when the study is closed; the downloads hold them at any time.</p>{% endif %}
             </div>
-            <ol class="tl" id="timeline">
-                {% for it in view.steps %}
-                <li class="{{ it.kind }}"{% if it.seq is not none %} data-seq="{{ it.seq }}"{% endif %}>
-                    <time class="tm" data-format="time" datetime="{{ it.time or '' }}">{{ (it.time or '')[11:19] }}</time><span class="tx">{{ it.text }}</span>
-                    {% if it.ago_s is defined and it.ago_s is not none %}<span class="ago" data-ago="{{ it.ago_s }}"></span>{% endif %}
-                    {% if it.detail %}<div class="d">{{ it.detail }}</div>{% endif %}
-                    {% if it.movies %}
-                        {% if it.movies.rest %}
-                        <details class="d movies"><summary>{{ it.movies.count }} movies: {{ it.movies.first | join('; ') }} <span class="more">and {{ it.movies.rest | length }} more</span></summary>
-                            <div class="all">{{ (it.movies.first + it.movies.rest) | join('; ') }}</div></details>
-                        {% else %}
-                        <div class="d">{{ it.movies.first | join('; ') }}</div>
-                        {% endif %}
-                    {% endif %}
-                </li>
-                {% else %}
+            <div class="tl-col">
+                {% if view.tree %}<div class="tl-tools"><span class="muted">Click a line with an arrow to open it.</span>
+                    <button type="button" class="btn small quiet" id="open-all">Open all</button>
+                    <button type="button" class="btn small quiet" id="close-all">Close all</button></div>{% endif %}
+                <ol class="tl" id="timeline">
+                {% if view.tree %}{{ outline(view.tree) }}{% else %}
                 <li class="stop"><span class="tx">No step recorded yet.</span></li>
-                {% endfor %}
-            </ol>
+                {% endif %}
+                </ol>
+            </div>
         </div>
     </main>
     <script>
@@ -90,6 +127,10 @@
             const sec = Number(s.dataset.ago);
             s.textContent = sec < 60 ? ` (${sec} s ago)` : sec < 3600 ? ` (${Math.floor(sec / 60)} min ago)` : ` (${Math.floor(sec / 3600)} h ago)`;
         });
+        // the outline: open or close every group at once (the records and the movie lists keep their own state)
+        const groups = () => document.querySelectorAll("#timeline li.grp > details");
+        document.getElementById("open-all")?.addEventListener("click", () => groups().forEach(d => { d.open = true; }));
+        document.getElementById("close-all")?.addEventListener("click", () => groups().forEach(d => { d.open = false; }));
         // Mark as test / withdrawn: confirmed in place, then the page reloads with the new status
         const actions = document.getElementById("actions");
         const original = actions.innerHTML;

@@ -40,7 +40,10 @@ def test_the_c_page_has_bars_no_sliders_no_text_box_and_the_shared_bar():
     page = _c_page()
     assert 'id="example-steering"' in page and 'id="example-bars"' in page and 'id="example-marks-count"' in page
     # one instruction per step, written by the frame (the h2, from the page's table); the control holds no sentence of its own
-    assert "Press + on movies you want more like and - on movies you want fewer like, then update." in _c_page(raw=True)
+    assert "Press More like this or Less like this on movies, then update." in _c_page(raw=True)
+    # the control is T's card with a read-only line in the place of the box (2026-12-17): a heading, a counter, the line
+    assert '<span class="ctl-label" id="example-request-label">Your request</span>' in page
+    assert 'id="example-request"' in page and '<span class="request-empty">No movies marked yet.</span>' in page
     assert "steering-instructions" not in page
     assert 'id="sliders-container"' not in page and 'type="range"' not in page and 'id="text-input"' not in page
     assert 'id="feature-search-input"' not in page
@@ -53,7 +56,10 @@ def test_the_c_page_has_bars_no_sliders_no_text_box_and_the_shared_bar():
 def test_t_and_c_draw_the_same_bars():
     apply_text = _function_source("applyTextSteering")
     assert "conceptBarsHtml(data.text_bridge_shown" in apply_text and "text-bridge-row" not in apply_text
-    assert "conceptBarsHtml(shown" in _function_source("renderExampleBars")
+    draw = _function_source("renderExampleBars")
+    assert "conceptBarsHtml(exampleShown" in draw
+    # C's bars have their heading and show only while a mark is in force
+    assert "What your picks change" in draw and "rows.length ? conceptBarsHtml(" in draw
 
 
 def test_the_marks_are_separate_from_the_selection_and_reach_the_server():
@@ -80,15 +86,39 @@ def test_mark_rules_payload_and_count():
         console.log(JSON.stringify({
             again: markAfterClick(1, 1), other: markAfterClick(1, -1), fresh: markAfterClick(0, -1),
             payload: exampleMarksPayload({"7": 1, "9": -1, "11": 0}),
-            none: marksCountText({}), two: marksCountText({"7": 1, "9": -1, "12": 1}),
+            none: marksCountText(0), one: marksCountText(1), three: marksCountText(3),
         }));"""
     got = _node(script)
     assert (got["again"], got["other"], got["fresh"]) == (0, -1, -1)
     assert got["payload"] == [{"movie_id": 7, "direction": 1}, {"movie_id": 9, "direction": -1}]
-    # one line for the marks on the list on screen; the earlier marks are in Previous adjustments, not in this line
-    assert got["none"] == "More: 0, Less: 0"
-    assert got["two"] == "More: 2, Less: 1"
-    assert "marksCountText(exampleMarks)" in _function_source("renderExampleBars")
+    # the counter at the right of "Your request": the movies in the request; nothing before the first mark
+    assert (got["none"], got["one"], got["three"]) == ("", "1 movie", "3 movies")
+    assert "marksCountText(rows.length)" in _function_source("renderExampleBars")
+
+
+@needs_node
+def test_the_request_line_names_every_mark_in_force():
+    """2026-12-17: the read-only line of C says the request as T's box does: the movies marked, more first, then less, with
+    the triangles of the bars. It lists what the bars are computed from: the marks of the earlier requests of the block
+    and the marks on the list on screen."""
+    script = "\n".join(_function_source(n) for n in (
+        "escapeText", "naturalTitle", "exampleMarksPayload", "marksInForce", "titleWithoutYear", "requestLineHtml")) + """
+        const history = [{round: 1, movie_id: 7, title: 'Matrix, The (1999)', direction: 1},
+                         {round: 1, movie_id: 9, title: '<i>Alien</i> (1979)', direction: -1}];
+        const rows = marksInForce(history, {"12": 1, "15": -1, "20": 0}, {"12": "Heat (1995)"});
+        console.log(JSON.stringify({rows, line: requestLineHtml(rows), empty: requestLineHtml([]),
+                                    onlyLess: requestLineHtml([{movie_id: 1, title: 'Up (2009)', direction: -1}])}));"""
+    got = _node(script)
+    assert [(r["movie_id"], r["direction"]) for r in got["rows"]] == [(7, 1), (9, -1), (12, 1), (15, -1)]
+    assert got["rows"][3]["title"] == "Movie 15"                                    # a movie without a card on screen
+    line = got["line"]
+    assert '<span class="request-part more"><i class="tri up" aria-hidden="true"></i><b>More like</b> The Matrix, Heat</span>' in line
+    assert '<b>Less like</b> &lt;i&gt;Alien&lt;/i&gt;, Movie 15</span>' in line and "<i>Alien" not in line
+    # more first, then less; room and the triangles set them apart, no separator dot (the author's rule of 2026-12-14)
+    assert line.index("request-part more") < line.index("request-part less") and "\u00b7" not in line and "request-sep" not in line
+    assert "(1999)" not in line                                                     # as a card shows the title: no year
+    assert got["empty"] == '<span class="request-empty">No movies marked yet.</span>'
+    assert got["onlyLess"].count("request-part") == 1 and "More like" not in got["onlyLess"]
 
 
 @needs_node

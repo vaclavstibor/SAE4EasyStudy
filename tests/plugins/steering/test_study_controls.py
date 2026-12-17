@@ -41,7 +41,7 @@ CARD = ("const SLIDER_CENTER = 200, SLIDER_MAX = 400, SLIDER_SCALE = 200; const 
         + "".join(_function_source(n) for n in (
             "escapeText", "labelText", "snapAdjustmentValue", "sliderRawFromAdjustment", "adjustmentFromSliderRaw", "formatAdjustmentValue",
             "sliderWord", "valueHtml", "toggleControlsHtml", "sliderControlHtml", "sliderTrackHtml", "evidenceMarkHtml",
-            "sliderLabelHtml", "sliderCardHtml")))
+            "labelName", "infoButtonHtml", "sliderLabelHtml", "sliderCardHtml")))
 
 
 # ---- frozen: the value range and the steps ------------------------------------------------------------------------------------
@@ -101,10 +101,19 @@ def test_a_concept_row_has_its_name_first_the_track_with_five_ticks_and_the_hidd
     got = _node(CARD + """
         console.log(JSON.stringify([sliderCardHtml('cluster_7', 'Rock & <b>Roll</b>', 'Loud "music"', 0.65, false, 'prev-slider'),
                                     sliderCardHtml('cluster_8', 'Quiet', '', 0, true, ''),
-                                    sliderCardHtml('feature_9', "Heist \u00b7 e.g. Ocean's <Eleven>", '', 0, false, '')]));""")
-    moved, quiet, cued = got
+                                    sliderCardHtml('feature_9', "Heist \u00b7 e.g. Ocean's <Eleven>", 'Heist', 0, false, ''),
+                                    infoButtonHtml('feature_3', 'Space \u00b7 e.g. Alien', 'Movies set in space', 'search-slider-info-')]));""")
+    moved, quiet, cued, in_search = got
     assert moved.index('class="slider-label"') < moved.index('class="slider-track"') < moved.index('class="slider-ticks"') < moved.index("slider-value")
-    assert '<div class="slider-label">Rock &amp; &lt;b&gt;Roll&lt;/b&gt;</div>' in moved               # the name is text, not markup
+    assert '<div class="slider-label"><span class="slider-name">Rock &amp; &lt;b&gt;Roll&lt;/b&gt;</span>' in moved   # the name is text, not markup
+    # after the name: the (i) that opens what the slider does (the author, 2026-12-17). It has no text of its own, the
+    # description is escaped, and the card has no tooltip of its own any more
+    assert ('</span><button type="button" class="info-btn" id="slider-info-cluster_7" data-info-for="cluster_7" '
+            'data-info="Loud &quot;music&quot;" aria-label="About Rock &amp; &lt;b&gt;Roll&lt;/b&gt;"></button></div>') in moved
+    assert "title=" not in moved and "info-btn" not in quiet                                          # no description: no (i)
+    assert "info-btn" not in cued                                                                     # a description that only repeats the name
+    assert in_search == ('<button type="button" class="info-btn" id="search-slider-info-feature_3" data-info-for="feature_3" '
+                         'data-info="Movies set in space" aria-label="About Space"></button>')
     assert 'id="slider-card-cluster_7"' in moved and 'id="slider-cluster_7"' in moved and 'value="330"' in moved
     assert 'aria-valuetext="More"' in moved and 'data-word="More"' in moved and "active-boost" in moved and "prev-slider" in moved
     assert moved.count("<i>") + moved.count('<i class="mid">') == 5 and moved.count('<i class="mid">') == 1
@@ -112,7 +121,7 @@ def test_a_concept_row_has_its_name_first_the_track_with_five_ticks_and_the_hidd
     assert 'hidden>+0.65</div>' in moved
     # a name shared by several features: the example movie goes on a line of its own, as text
     # (feature_9 is listed with limited evidence in this extraction: its mark follows the name, before the cue)
-    assert ('<div class="slider-label">Heist<span class="name-mark" title="This name is less certain.">\u00b0</span>'
+    assert ('<div class="slider-label"><span class="slider-name">Heist</span><span class="name-mark" title="This name is less certain.">\u00b0</span>'
             '<span class="slider-cue">e.g. Ocean&#39;s &lt;Eleven&gt;</span></div>') in cued
     assert "name-mark" not in moved and "name-mark" not in quiet
 
@@ -144,7 +153,8 @@ def test_the_stylesheet_lays_the_rows_out_in_two_columns_with_the_scale_over_the
     # narrow windows: one column
     assert "@media (max-width: 899.98px)" in CONTROLS and ".sliders-grid { grid-auto-flow: row; grid-template-rows: none; }" in CONTROLS
     # the control has no height of its own, no inner scroll and no second token set
-    assert "overflow: auto" not in CONTROLS and "--sk-" not in CONTROLS and "max-height" not in CONTROLS.split(".ctl-input textarea")[0]
+    # (C's read-only request line is the one place that scrolls, sideways: checked in the test of C below)
+    assert "overflow: auto" not in CONTROLS and "--sk-" not in CONTROLS and "max-height" not in CONTROLS
 
 
 def test_the_search_is_one_field_one_button_and_a_way_back():
@@ -170,8 +180,22 @@ def test_t_is_one_box_a_label_and_apply():
     assert 'placeholder="Type what you want more or less of"' in page and 'maxlength="200"' in page
     for gone in ("Examples:", "Press Enter to apply", "Not sure what to write", "text-requests", "sk-ghost", "Mark a movie and the concepts"):
         assert gone not in page, gone
-    # Enter applies (Shift+Enter is a new line), as before
-    assert "event.key === 'Enter' && !event.shiftKey" in SRC
+    # one line (2026-12-17): a text input of 40px with Apply beside it at the same height; Enter applies
+    tag = re.search(r'<input\s[^>]*id="text-input"[^>]*>', page).group(0)
+    assert 'type="text"' in tag and 'autocomplete="off"' in tag and "<textarea" not in page
+    assert ".ctl-input input#text-input { flex: 1; min-width: 0; height: 40px;" in CONTROLS and ".ctl-input .btn { flex: none; height: 40px; }" in CONTROLS
+    assert "event.key === 'Enter' && !event.isComposing" in SRC
+    # the content of the card is a centred column of 640px, in T and in C
+    assert ".text-steering, .example-steering { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 640px; margin: 0 auto; }" in CONTROLS
+    # what to write (the author, 2026-12-17): one grey italic line under the box and as wide as it, with one example; the
+    # box names it as its description
+    hint = '<p class="ctl-hint" id="text-input-hint">What kind of movie? A genre, mood or theme, e.g. “more feel-good comedies, less romance”.</p>'
+    assert page.count(hint) == 1 and page.count("ctl-hint") == 1 and 'aria-describedby="text-input-hint"' in tag
+    box = page[page.index('<div class="ctl-input">'):page.index('id="text-reading"')]
+    assert box.index('id="text-input"') < box.index('id="parse-text-btn"') < box.index('id="text-input-hint"')
+    assert ".text-steering .ctl-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 5px; }" in CONTROLS
+    assert ".ctl-hint { grid-column: 1; margin: 0; font-size: 12.5px; line-height: 1.35; font-style: italic; color: var(--muted); }" in CONTROLS
+    assert "ctl-hint" not in _page("C") and "ctl-hint" not in _page("S")                             # the text interface only
     # nothing in the counter before the first character; the box keeps its limit
     assert "length ? `${length} / ${TEXT_STEERING_MAX_CHARS}` : ''" in SRC and 'class="ctl-count"></span>' in page
     assert ".ctl-count:empty { display: none; }" in CONTROLS and ".detected-tags:empty { display: none; }" in CONTROLS
@@ -179,21 +203,35 @@ def test_t_is_one_box_a_label_and_apply():
     assert "Nothing found for “${query}”, so nothing changed." in SRC
 
 
-def test_c_is_one_line_of_counts_and_the_marks_are_on_the_cards():
+def test_c_is_the_card_of_t_with_a_read_only_line_and_the_marks_are_on_the_cards():
+    """2026-12-17 (the author's mockup): the same component as T. A heading "Your request" with a counter of movies at its
+    right, and in the place of the box a read-only line of 40px on a light grey ground that names the movies marked."""
     page = _page("C")
-    assert page.count('id="example-marks-count"') == 1 and ">More: 0, Less: 0</p>" in page
+    assert page.count('id="example-marks-count"') == 1 and page.count('id="example-request"') == 1
+    assert '<span class="ctl-label" id="example-request-label">Your request</span><span id="example-marks-count" class="ctl-count" role="status"></span>' in page
+    assert ('<div class="request-box" id="example-request" role="group" aria-labelledby="example-request-label" tabindex="0">'
+            '<span class="request-empty">No movies marked yet.</span></div>') in page
+    assert "More: 0, Less: 0" not in page
     box = page[page.index('id="example-steering"'):page.index("</section>", page.index('id="example-steering"'))]
     assert len(re.findall(r"<(?:button|input|select|textarea|a)\b", box)) == 0                    # nothing to press there
     assert 'id="sliders-container"' not in page and 'id="text-input"' not in page and 'type="range"' not in page
     for gone in ("example-stats", "sk-stat", "sk-ghost"):
         assert gone not in page
+    # the line: 40px, light grey, one line that scrolls sideways with a scrollbar the page draws (a Mac hides its own)
+    rule = CONTROLS[CONTROLS.index(".request-box {"):][:420]
+    for part in ("height: 40px;", "background: var(--bg);", "white-space: nowrap;", "overflow-x: auto;"):
+        assert part in rule, part
+    assert ".request-box::-webkit-scrollbar { height: 7px; }" in CONTROLS and ".request-box::-webkit-scrollbar-thumb" in CONTROLS
+    # the colours of the two parts are the colours of the bars
+    assert ".request-part.more b, .request-part.more .tri { color: var(--more); }" in CONTROLS
+    assert ".request-part.less b, .request-part.less .tri { color: var(--less); }" in CONTROLS
 
 
 @needs_node
-def test_the_count_line_of_c_counts_the_marks_on_the_list_on_screen():
-    got = _node(_function_source("exampleMarksPayload") + _function_source("marksCountText") + """
-        console.log(JSON.stringify([marksCountText({}), marksCountText({5: 1, 7: 1, 9: -1, 11: 0})]));""")
-    assert got == ["More: 0, Less: 0", "More: 2, Less: 1"]
+def test_the_counter_of_c_counts_the_movies_in_the_request():
+    got = _node(_function_source("marksCountText") + """
+        console.log(JSON.stringify([marksCountText(0), marksCountText(1), marksCountText(9)]));""")
+    assert got == ["", "1 movie", "9 movies"]
 
 
 # ---- Previous adjustments: one slot, three bodies -----------------------------------------------------------------------------
@@ -320,9 +358,11 @@ def _control(kind):
     return p
 
 
-@pytest.mark.parametrize("kind,limit", [("S", 22), ("T", 12), ("C", 6)])
+@pytest.mark.parametrize("kind,limit", [("S", 22), ("T", 13), ("C", 10)])
 def test_the_control_stays_small(kind, limit):
-    """S: the search box, the scale and the two columns (the 16 concepts are tiles); T: label, box, Apply; C: one line."""
+    """S: the search box, the scale and the two columns (the 16 concepts are tiles); T: label, box, Apply and one line
+    that says what to write (12 elements before that line, 2026-12-17); C: the same card with a read-only line in the
+    place of the box (6 elements before 2026-12-17, when it was one line of counts)."""
     p = _control(kind)
     assert len(p.counted) <= limit, (kind, len(p.counted), p.counted)
     if kind == "S":

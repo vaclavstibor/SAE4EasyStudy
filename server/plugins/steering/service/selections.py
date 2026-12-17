@@ -3,8 +3,15 @@
 Three kinds of interaction are kept apart: the initial preference elicitation (builds the starting profile), the
 MONITORING selections here (a click on a poster of the list on screen: zero steering weight, never a model update) and the
 explicit steering actions of S, T and C. This module holds (a) the ticks of the list on screen, so a reload restores them,
-(b) the label of a selection (``starting`` on the starting list, ``monitoring`` on a later one) and (c) what the event log
-says was selected, per block and per list (the recall aid and the block summary read it). Keep free of heavy imports.
+(b) the label of a selection (``starting`` on the starting list, ``monitoring`` on a later one), (c) what the event log
+says was selected, per block and per list (the recall aid and the block summary read it) and (d) the pre-fill of a later
+block's starting list (2026-12-17). Keep free of heavy imports.
+
+The pre-fill: the starting list is built from the liked movies alone, so it is the same list in every block, and the
+participant was asked to select from it again in each block. From the second block on its ticks open filled in with the
+selection confirmed on the starting list of the latest earlier block (study option ``prefill_starting_selection``,
+default on); the participant changes them or confirms them as they are. A selection has no steering weight, so nothing
+about the recommendations changes; the log says what was filled in and what the participant changed.
 """
 
 from __future__ import annotations
@@ -17,6 +24,7 @@ from ..persistence.models import SaeSteeringEvent
 from .steering_state import block_scope
 
 SESSION_KEY = "list_selection"
+PREFILL_KEY = "list_selection_prefill"
 STARTING = "starting"
 MONITORING = "monitoring"
 
@@ -83,6 +91,81 @@ def page_state() -> dict:
         "ids": current_ids(),
         "list_number": list_number(),
         "confirmed": bool(session.get("iteration_preferences_approved", False)),
+    }
+
+
+# -- the pre-fill of a later block's starting list ---------------------------------------------------------------
+
+def prefill_state() -> Optional[dict]:
+    """The pre-fill of the block on screen, ``{"scope", "source", "ids", "not_on_list"}``, or None when this block's
+    starting list was not looked at for a pre-fill yet. ``ids`` is empty when there was nothing to fill in."""
+    raw = session.get(PREFILL_KEY)
+    if not isinstance(raw, dict) or raw.get("scope") != block_scope():
+        return None
+    return raw
+
+
+def prefilled_ids() -> List[int]:
+    """The movies filled in on the starting list of the block on screen (empty: none, or another list is on screen)."""
+    if list_number() != 1:
+        return []
+    return [int(m) for m in (prefill_state() or {}).get("ids", [])]
+
+
+def earlier_starting_selection(participation_id: int, approach_index: int) -> Optional[tuple]:
+    """``(block, ids)`` of the latest earlier block that confirmed its starting list, or None."""
+    for block in range(int(approach_index) - 1, -1, -1):
+        ids = starting_confirmation(participation_id, block)
+        if ids is not None:
+            return block, ids
+    return None
+
+
+def prefill_starting_list(participation_id: int, approach_index: int, on_list) -> Optional[dict]:
+    """Fill the ticks of the starting list on screen in, once per block: the movies of the latest earlier block's
+    confirmed starting selection that are on this list, in the list's order. Returns ``{"source", "ids", "not_on_list"}``
+    when ticks were filled in now (the caller logs it), else None: the first block, another list, done already for this
+    block (a reload keeps what the participant made of it), a selection already started or confirmed, no earlier
+    confirmation, or nothing of it on this list."""
+    if int(approach_index) < 1 or list_number() != 1 or prefill_state() is not None:
+        return None
+    if session.get("iteration_preferences_approved") or current_ids():
+        return None
+    found = earlier_starting_selection(participation_id, approach_index)
+    if found is None:
+        return None
+    source, ids = found
+    wanted = set(ids)
+    shown = []
+    for movie in on_list or []:
+        try:
+            value = int(movie)
+        except (TypeError, ValueError):
+            continue
+        if value not in shown:
+            shown.append(value)
+    keep = [m for m in shown if m in wanted]
+    missing = sorted(wanted - set(shown))
+    session[PREFILL_KEY] = {"scope": block_scope(), "source": int(source), "ids": keep, "not_on_list": missing}
+    if not keep:
+        return None
+    _save(keep)
+    return {"source": int(source), "ids": keep, "not_on_list": missing}
+
+
+def prefill_changes(confirmed) -> Optional[dict]:
+    """For the confirmation on a starting list that was filled in: the additive fields of ``preferences-approved``
+    (what was filled in, what the participant took out, what they added). None when nothing was filled in."""
+    state = prefill_state()
+    if state is None or not state.get("ids") or list_number() != 1:
+        return None
+    filled = [int(m) for m in state["ids"]]
+    chosen = {int(m) for m in confirmed or []}
+    return {
+        "prefilled_movie_ids": filled,
+        "prefill_source_approach_index": int(state.get("source", 0)),
+        "prefill_removed": sorted(set(filled) - chosen),
+        "prefill_added": sorted(chosen - set(filled)),
     }
 
 

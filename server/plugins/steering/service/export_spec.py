@@ -48,6 +48,13 @@ register_manifest_setting(
     "click_history_editable", lambda value: True if value is None else bool(value),
     "Whether earlier marks of the click condition could be taken out in Previous adjustments (default true).",
 )
+register_manifest_setting(
+    "prefill_starting_selection", lambda value: True if value is None else bool(value),
+    "Whether the starting list of the second and later blocks opened with the selection the participant had confirmed "
+    "on the starting list of an earlier block (default true; absent in exports before 2026-12-17, where no list was "
+    "filled in). The events selection-prefilled, movie-feedback (prefilled) and preferences-approved (prefilled_movie_ids, "
+    "prefill_removed, prefill_added) say what was filled in and what the participant changed. Added 2026-12-17.",
+)
 
 
 def _app_identity():

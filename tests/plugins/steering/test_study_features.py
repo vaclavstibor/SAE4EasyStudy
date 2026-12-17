@@ -166,7 +166,7 @@ def test_run_busy_blocks_a_second_submit_while_the_first_runs():
 def test_wiring_undo_enter_remove_and_the_busy_guard():
     assert "addEventListener('click', () => runBusy(fetchAndRender))" in SRC
     assert "addEventListener('click', () => runBusy(undoLastChange))" in SRC
-    assert "event.key === 'Enter' && !event.shiftKey" in SRC
+    assert "event.key === 'Enter' && !event.isComposing" in SRC     # the box is one line since 2026-12-17
     assert "removeRequestInForce('remove', true)" in SRC
     body = _function_source("fetchAndRender")
     assert "controlHistory.length = 0" in body  # undo works within a round

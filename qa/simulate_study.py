@@ -162,7 +162,7 @@ def patch_fakes():
         mod.generate_steered_recommendations_for_model = recs
         mod.generate_steered_recommendations = lambda *a, **kw: recs(*a, **kw)["recommendations"]
     sc.select_slider_features = first_screen
-    sc.load_semantic_clusters = lambda model_id=None: clusters
+    sc.load_semantic_clusters = lambda model_id=None, catalogue=None: clusters
     ic.load_ml_dataset = lambda *a, **kw: Loader()
     ic.update_elsa_seed_with_likes = lambda *a, **kw: None
     ic._with_text_vector = lambda params, conf, model_cfg, query, clauses=None: params

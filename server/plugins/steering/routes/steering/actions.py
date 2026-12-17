@@ -762,6 +762,8 @@ def approve_preferences():
                 "list_number": list_number,
                 "selection_scope": scope_label,
                 "n_selected": len(selections.current_ids()),  # the movies ticked on this list, not the block's total
+                # additive (2026-12-17): a starting list that opened filled in, and what the participant made of it
+                **(selections.prefill_changes(selections.current_ids()) or {}),
             },
         )
     return jsonify({"status": "ok", "approved": True, "list_number": list_number, "selection_scope": scope_label,

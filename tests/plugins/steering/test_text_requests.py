@@ -324,7 +324,7 @@ def test_the_page_restores_the_chips_the_draft_and_the_bars_from_the_server_stat
              "acting": [dict(C("space", 1, 2), key="space", new=False), dict(C("action", -1), key="action", new=True)],
              "draft_text": "less action", "shown": [{"id": "u", "label": "Space", "coef": 2.0, "atoms": []}]}
     page = _page(text_requests_state=state)
-    assert ">less action</textarea>" in page.replace("\n", "")  # the box holds the applied draft
+    assert 'id="text-input"' in page and 'value="less action"' in page  # the box (one line) holds the applied draft
     assert 'id="prev-adjustments-body"' in page               # the chips are written into this one slot by the script
     from tests.plugins.steering.test_interface_js_logic import _function_source
     from tests.plugins.steering.test_study_features import _render

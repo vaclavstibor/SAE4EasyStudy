@@ -92,6 +92,16 @@ def test_slider_values_raise_and_remove_clusters():
     np.testing.assert_allclose(removed / removed.sum(), state.z[neurons] / state.z[neurons].sum())
 
 
+def test_the_example_under_the_text_box_is_read_as_it_is_meant():
+    """The grey line under the text box of the study page shows one example request (2026-12-17). A participant may
+    type it as it stands, so the parser must read it as two parts with the signs it names."""
+    from pathlib import Path
+
+    page = Path(__file__).resolve().parents[3] / "server/plugins/steering/templates/steering_interface.html"
+    example = re.search(r'id="text-input-hint">[^<]*“([^”]+)”', page.read_text(encoding="utf-8")).group(1)
+    assert ls.parse_request(example) == [('more feel-good comedies', 1), ('less romance', -1)]
+
+
 def test_parse_request_signs():
     parsed = ls.parse_request("less romance and violence, more action and comedy but no horror")
     assert parsed == [

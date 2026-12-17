@@ -10,6 +10,12 @@ The researcher who may open the study sees the texts the participant typed (goal
 page reads the live database, not the anonymised export. What the participant ANSWERED in the questionnaires is
 shown only once the study is closed (results/dashboard.py); before, a questionnaire step says how many questions
 were answered and whether the attention check passed.
+
+Since 2026-12-17 the page shows the steps as an outline (``tree``, results/step_tree.py: Start, each part with its
+rounds, the questionnaire, the final page; every group collapsible, with a summary line) and every steering step and
+every list carries a collapsed record of what the log holds for it (``record``, results/step_records.py: feature
+numbers, name status, coefficients, the movies of a list). ``steps`` stays the flat list in the order it happened; the
+outline holds exactly these items, in this order.
 """
 
 from __future__ import annotations
@@ -25,7 +31,7 @@ from server.plugins.steering.persistence.models import SaeQuestionnaireResponse,
 from ..service.assignment import DEFAULT_DROPOUT_TIMEOUT
 from ..service.channel import channel_of, extra_of
 from ..service.study_monitor import code_of, condition_names, flag_of, where_now
-from . import steps
+from . import step_records, step_tree, steps
 from .unit_line import unit_line
 
 #: how many titles a long list of movies shows before "and N more" (the rest open on a click)
@@ -153,15 +159,31 @@ class _Words:
                 if kept:
                     parts.append("kept in Previous adjustments: " + "; ".join(_named(c) for c in kept))
                 detail = "; ".join(parts) or None
+        elif t == "selection-prefilled":
+            # the selection of an earlier part, filled in for this list; the participant may change it before confirming
+            src = p.get("source_approach_index")
+            ids = p.get("movie_ids") if isinstance(p.get("movie_ids"), list) else []
+            n = steps._count(p.get("n_prefilled"))
+            n = len(ids) if n is None else n
+            text = "Selection filled in from part %s: %d movie%s" % (
+                src + 1 if isinstance(src, int) and not isinstance(src, bool) else "?", n, "" if n == 1 else "s")
+            movies = self.movies(ids)
+            missing = steps._count(p.get("not_on_list"))
+            detail = ("%d of them not on this list" % missing) if missing else None
         elif t == "movie-feedback":
             rank = p.get("rank")
             where = " (place %d)" % int(rank) if isinstance(rank, (int, float)) else ""
             verb = "Selected" if p.get("action") == "like" else "Unselected"
+            if p.get("prefilled") is True:  # written by the pre-fill, not a click
+                verb, detail = "Filled in", "written by the pre-fill, not a click"
             text = "%s %s%s" % (verb, self.title(p.get("movie_id")), where)
         elif t == "preferences-approved":
             liked = p.get("liked_movies") or []
             what = "Confirmed the final selection" if p.get("is_final_confirmation") else "Confirmed the selection"
             text = "%s: %d selected in this part" % (what, len(liked))
+            kept = steps.prefill_words(p)
+            if kept:
+                text += "; " + kept
             movies = self.movies(liked)
         elif t == "ui-event":
             act = p.get("action")
@@ -337,6 +359,36 @@ def _iso(ts) -> Optional[str]:
     return ts.isoformat(timespec="seconds") + "Z" if ts else None
 
 
+def display_items(step_list: List[dict], words: "_Words", start: Optional[datetime.datetime]) -> tuple:
+    """``(items, raw)``: one display item per step (a part's header for its ``approach-started``, a worded step with its
+    record of what the log holds otherwise) and, beside each, the raw step it was made from (the outline reads it)."""
+    items: List[dict] = []
+    raw: List[Optional[dict]] = []
+    seen_parts = set()
+    for s in step_list:
+        if s["type"] == "approach-started" and s["block"] is not None:
+            block = s["block"] - 1
+            if block in seen_parts:
+                continue
+            seen_parts.add(block)
+            name, letter = words.part_name(block)
+            items.append({"kind": "part", "time": _iso(s["time"]), "text": "Part %d of %d: %s%s" % (
+                block + 1, words.n_parts, ("Approach %s = " % letter) if letter else "", name),
+                "detail": None, "movies": None, "seq": s["seq"]})
+            raw.append(s)
+            continue
+        w = words(s, start)
+        if w is None:
+            continue
+        item = {"kind": "step", "time": _iso(s["time"]), "seq": s["seq"], **w}
+        record = step_records.record(s, words.title)
+        if record:
+            item["record"] = record
+        items.append(item)
+        raw.append(s)
+    return items, raw
+
+
 def build(participation: Participation, study, conf: dict, answers_shown: bool, now: Optional[datetime.datetime] = None) -> dict:
     """Everything the participant page shows (see the module docstring)."""
     now = now or datetime.datetime.utcnow()
@@ -360,23 +412,7 @@ def build(participation: Participation, study, conf: dict, answers_shown: bool, 
     step_list = steps.steps(events, rounds=rounds)
     words = _Words(conf, order, labels, channel, titles, answers_shown, conf.get("prolific_code"))
     start = participation.time_joined
-    items: List[dict] = []
-    seen_parts = set()
-    for s in step_list:
-        if s["type"] == "approach-started" and s["block"] is not None:
-            block = s["block"] - 1
-            if block in seen_parts:
-                continue
-            seen_parts.add(block)
-            name, letter = words.part_name(block)
-            items.append({"kind": "part", "time": _iso(s["time"]), "text": "Part %d of %d: %s%s" % (
-                block + 1, words.n_parts, ("Approach %s = " % letter) if letter else "", name),
-                "detail": None, "movies": None, "seq": s["seq"]})
-            continue
-        w = words(s, start)
-        if w is None:
-            continue
-        items.append({"kind": "step", "time": _iso(s["time"]), "seq": s["seq"], **w})
+    items, raw = display_items(step_list, words, start)
 
     status = status_of(participation, now)
     finished = participation.time_finished is not None
@@ -390,6 +426,15 @@ def build(participation: Participation, study, conf: dict, answers_shown: bool, 
         items.append({"kind": "stop", "time": _iso(last), "seq": None,
                       "text": ("In the study now: " if status["key"] == "in_progress" else "Stopped here: ") + where["text"],
                       "detail": None, "movies": None, "ago_s": ago})
+        raw.append(None)
+
+    def has_questionnaire(block_index: int) -> bool:
+        idx = order[block_index] if block_index < len(order) else block_index
+        model = models[idx] if 0 <= idx < len(models) else {}
+        return bool(model.get("phase_questionnaire_file") or conf.get("phase_questionnaire_file"))
+
+    tree = step_tree.build(items, raw, rounds=rounds, n_parts=words.n_parts, has_questionnaire=has_questionnaire,
+                           finished=finished)
 
     # the facts box
     study_run = SaeStudyRun.query.filter(SaeStudyRun.participation_id == participation.id).first()
@@ -434,5 +479,6 @@ def build(participation: Participation, study, conf: dict, answers_shown: bool, 
         },
         "where": where,
         "steps": items,
+        "tree": tree,
         "answers_shown": answers_shown,
     }

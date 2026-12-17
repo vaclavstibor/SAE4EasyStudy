@@ -521,7 +521,9 @@ def test_the_recommender_adds_identity_and_text_only_when_the_runtime_gave_a_rec
     class Recording(_StubLatentRuntime):
         def rank(self, *a, **k):
             out = super().rank(*a, **k)
-            out["unit_effect"] = {"version": 1}
+            # as the runtime's own record, which names its operator: the text is added only for an operator that takes a
+            # text step (with_context), so a record without one never gets it
+            out["unit_effect"] = {"version": 1, "operator": k.get("operator")}
             return out
 
     stub = Recording()
@@ -533,7 +535,8 @@ def test_the_recommender_adds_identity_and_text_only_when_the_runtime_gave_a_rec
         seed_embedding=np.array([1.0, 0.0], dtype=np.float32), reranking_strategy="latent-centroid",
         reranking_params={"text_acting": {"code": [[3, 0.5]], "clauses": [[1, 1]]}}, return_debug=True,
     )
-    assert payload["debug"]["unit_effect"] == {"version": 1, "identity": {"status": "pending"},
+    assert payload["debug"]["unit_effect"] == {"version": 1, "operator": "latent-centroid",
+                                               "identity": {"status": "pending"},
                                                "text": {"code": [[3, 0.5]], "clauses": [[1, 1]]}}
 
 

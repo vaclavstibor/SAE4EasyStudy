@@ -209,6 +209,9 @@ def test_the_final_page_shows_the_direct_participant_code(env):
     code = _extra(_parts()[0])["participant_code"]
     page = _finish_page(client)
     assert 'id="participant-code"' in page and code in page
+    # the page says what the code is for (the author, 2026-12-17): the consent text names it for a data-removal request
+    assert '<p class="finish-code-note" id="participant-code-note">Keep this code if you later want your data removed.</p>' in page
+    assert page.index('id="participant-code"') < page.index('id="participant-code-note"')
     assert "submissions/complete" not in page
 
 

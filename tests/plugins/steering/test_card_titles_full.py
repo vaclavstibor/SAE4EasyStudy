@@ -35,11 +35,17 @@ def test_a_shortened_title_is_whole_in_a_tooltip():
     assert '<div class="movie-hover-info" :title="item.displayName || item.displayTitle">' in page
 
 
-def test_a_recalled_title_is_never_cut():
+def test_a_recalled_title_takes_at_most_three_lines_and_is_whole_in_a_tooltip():
+    """The author, 2026-12-17: a title on the final comparison page takes three lines at most (before, it was never cut
+    and a long one made its row of posters uneven). The whole caption is the tooltip of the poster."""
     bodies = _rules(".recall-thumb div")
     assert bodies
     for body in bodies:
-        assert "ellipsis" not in body and "line-clamp" not in body and "nowrap" not in body and "overflow: hidden" not in body
+        assert "-webkit-line-clamp: 3;" in body and "overflow: hidden" in body and "nowrap" not in body
+    from server.plugins.steering.service import recall
+    long_title = "Dr. Strangelove or: How I Learned to Stop Worrying and Love the Bomb (1964)"
+    thumb = recall._thumb(long_title, "", "Round 1")
+    assert 'title="Round 1: %s"' % long_title in thumb and "<div>Round 1: %s</div>" % long_title in thumb
 
 
 def test_the_two_marks_show_their_whole_phrase():

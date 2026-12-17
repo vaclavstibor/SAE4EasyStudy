@@ -562,6 +562,9 @@ def normalize_study_config(conf):
     )
     conf["grid_rows"] = grid_rows_of(conf)
     conf["click_history_editable"] = bool(conf.get("click_history_editable", True))
+    # the starting list is the same in every block: from the second block on its selection opens filled in with what
+    # the participant confirmed on it before; they change it or confirm it (author and supervisor, 2026-12-17)
+    conf["prefill_starting_selection"] = bool(conf.get("prefill_starting_selection", True))
     conf["text_evidence"] = normalize_text_evidence(conf.get("text_evidence"))
     conf["text_centroid"] = normalize_text_centroid(conf.get("text_centroid"))
     conf["text_bridge"] = normalize_text_bridge(conf.get("text_bridge"))

@@ -287,6 +287,136 @@ def test_the_ticks_of_the_list_on_screen_survive_a_reload_and_a_new_list_starts_
         assert selections.page_state() == {"ids": [], "list_number": 2, "confirmed": False}
 
 
+# ---- the starting list of a later block opens with the earlier selection filled in (2026-12-17) ----------------------------
+
+def _build_starting_list(app, client, conf, phase, list_ids):
+    """What building the steering page does for the selection of block ``phase``'s starting list (the session of the
+    client goes in and its ticks come out again). Returns (page_state, the ids filled in)."""
+    from server.plugins.steering.service import session_controller as sc
+
+    keys = (selections.SESSION_KEY, selections.PREFILL_KEY)
+    with app.test_request_context("/"):
+        from flask import session
+
+        with client.session_transaction() as s:
+            session.update(dict(s))
+        sc._prefill_starting_selection(normalize_study_config(conf), phase, _rows(list_ids), {})
+        out = (selections.page_state(), selections.prefilled_ids())
+        kept = {k: session.get(k) for k in keys}
+    with client.session_transaction() as s:
+        for key, value in kept.items():
+            if value is None:
+                s.pop(key, None)
+            else:
+                s[key] = value
+    return out
+
+
+def test_the_starting_list_of_a_later_block_opens_with_the_earlier_selection_and_the_log_says_so(flow):
+    """The author and the supervisor, 2026-12-17: the starting list is the same in the three blocks, so the participant
+    selects on it once; in the second and third block it opens with that selection filled in, and they change it or
+    confirm it. The log says what was filled in (never as a click) and what the participant changed."""
+    app, pid, calls = flow
+    conf = _three_way()
+    first = CATALOGUE[:20]
+    a, b, c, d = CATALOGUE[1], CATALOGUE[4], CATALOGUE[7], CATALOGUE[9]
+
+    # block 1: nothing is filled in; the participant selects a, b, c
+    client = client_for(app, pid, phase=0, order=[0, 1, 2], iteration=1)
+    _unconfirmed(client, 1)
+    _record_list(app, pid, 0, 1, first)
+    assert _build_starting_list(app, client, conf, 0, first) == ({"ids": [], "list_number": 1, "confirmed": False}, [])
+    _select_step(client, [c, a, b])
+    assert not _events(pid, "selection-prefilled")
+
+    # block 2: the option off, or the earlier page (no selection on the starting list): nothing is filled in
+    client = client_for(app, pid, phase=1, order=[0, 1, 2], iteration=1)
+    _unconfirmed(client, 1)
+    _record_list(app, pid, 1, 1, first)
+    for off in ({"prefill_starting_selection": False}, {"selection_scope": "legacy"}):
+        assert _build_starting_list(app, client, _three_way(**off), 1, first)[0]["ids"] == []
+    assert not _events(pid, "selection-prefilled")
+
+    # block 2: the selection of block 1 is ticked, in the order of the list
+    state, filled = _build_starting_list(app, client, conf, 1, first)
+    assert state == {"ids": [a, b, c], "list_number": 1, "confirmed": False} and filled == [a, b, c]
+    (event,) = _events(pid, "selection-prefilled", 1)
+    assert event.iteration == 1 and event.payload["recommendation_set_id"] is not None
+    assert {k: v for k, v in event.payload.items() if k != "recommendation_set_id"} == {
+        "list_number": 1, "selection_scope": "starting", "source_approach_index": 0, "movie_ids": [a, b, c],
+        "n_prefilled": 3, "not_on_list": []}
+    feedback = [e.payload for e in _events(pid, "movie-feedback", 1)]
+    assert [(p["movie_id"], p["action"], p["rank"], p["prefilled"]) for p in feedback] == [
+        (a, "like", 2, True), (b, "like", 5, True), (c, "like", 8, True)]
+    assert {(p["list_number"], p["selection_scope"]) for p in feedback} == {(1, "starting")}
+
+    # a reload fills nothing in again, and keeps what the participant made of the selection
+    _click(client, b, 5, action="neutral")
+    _click(client, d, 10)
+    state, filled = _build_starting_list(app, client, conf, 1, first)
+    assert state["ids"] == [a, c, d] and filled == [a, b, c] and len(_events(pid, "selection-prefilled", 1)) == 1
+    clicks = [e.payload for e in _events(pid, "movie-feedback", 1)][3:]
+    assert [(p["movie_id"], p["action"]) for p in clicks] == [(b, "neutral"), (d, "like")]
+    assert all("prefilled" not in p for p in clicks)                               # a click is a click
+
+    # the confirmation says what was filled in, what was taken out and what was added
+    r = post(client, "/sae_steering/approve-preferences", {"liked_movies": [a, c, d], "selected_on_list": [a, c, d]})
+    assert r.status_code == 200
+    (approved,) = _events(pid, "preferences-approved", 1)
+    assert approved.payload == {
+        "liked_movies": [a, c, d], "is_final_confirmation": False, "list_number": 1, "selection_scope": "starting",
+        "n_selected": 3, "prefilled_movie_ids": [a, b, c], "prefill_source_approach_index": 0,
+        "prefill_removed": [b], "prefill_added": [d]}
+    # everything that reads the selections of a list (the recall aid, the block summary) sees the filled-in movies
+    assert [m["movie_id"] for m in selections.selected_by_list(pid, 1)[1]] == [a, c, d]
+    assert selections.starting_confirmation(pid, 1) == sorted([a, c, d])
+
+    # block 3: the latest earlier confirmation is filled in (block 2's); a movie that is not on the list is left out
+    client = client_for(app, pid, phase=2, order=[0, 1, 2], iteration=1)
+    _unconfirmed(client, 1)
+    shorter = [m for m in CATALOGUE[:21] if m != d]
+    _record_list(app, pid, 2, 1, shorter)
+    state, filled = _build_starting_list(app, client, conf, 2, shorter)
+    assert state["ids"] == filled == [a, c]
+    (event,) = _events(pid, "selection-prefilled", 2)
+    assert (event.payload["source_approach_index"], event.payload["movie_ids"], event.payload["not_on_list"]) == (1, [a, c], [d])
+    # confirmed as it is: nothing removed, nothing added
+    post(client, "/sae_steering/approve-preferences", {"liked_movies": [a, c], "selected_on_list": [a, c]})
+    (approved,) = _events(pid, "preferences-approved", 2)
+    assert (approved.payload["prefilled_movie_ids"], approved.payload["prefill_removed"], approved.payload["prefill_added"],
+            approved.payload["prefill_source_approach_index"]) == ([a, c], [], [], 1)
+    # a later list of the block is never filled in, and its confirmation carries no pre-fill fields
+    _unconfirmed(client, 2)
+    _record_list(app, pid, 2, 2, CATALOGUE[20:40])
+    assert _build_starting_list(app, client, conf, 2, CATALOGUE[20:40]) == ({"ids": [], "list_number": 2, "confirmed": False}, [])
+    post(client, "/sae_steering/approve-preferences", {"liked_movies": [a, c], "selected_on_list": []})
+    assert "prefilled_movie_ids" not in _events(pid, "preferences-approved", 2)[-1].payload
+
+
+def test_nothing_is_filled_in_when_the_earlier_block_selected_nothing_or_never_confirmed(flow):
+    app, pid, calls = flow
+    conf = _three_way()
+    first = CATALOGUE[:20]
+    # block 1 confirmed with zero movies (allowed): block 2 opens empty and logs no pre-fill
+    client = client_for(app, pid, phase=0, order=[0, 1, 2], iteration=1)
+    _unconfirmed(client, 1)
+    _record_list(app, pid, 0, 1, first)
+    _select_step(client, [])
+    client = client_for(app, pid, phase=1, order=[0, 1, 2], iteration=1)
+    _unconfirmed(client, 1)
+    _record_list(app, pid, 1, 1, first)
+    assert _build_starting_list(app, client, conf, 1, first) == ({"ids": [], "list_number": 1, "confirmed": False}, [])
+    assert not _events(pid, "selection-prefilled") and not _events(pid, "movie-feedback", 1)
+    r = post(client, "/sae_steering/approve-preferences", {"liked_movies": [CATALOGUE[3]], "selected_on_list": [CATALOGUE[3]]})
+    assert r.status_code == 200 and "prefilled_movie_ids" not in _events(pid, "preferences-approved", 1)[-1].payload
+
+
+def test_the_prefill_is_a_study_option_that_is_on_unless_switched_off():
+    assert normalize_study_config({})["prefill_starting_selection"] is True
+    assert normalize_study_config({"prefill_starting_selection": False})["prefill_starting_selection"] is False
+    assert normalize_study_config(NEW_FEATURE)["prefill_starting_selection"] is True
+
+
 def test_the_gate_asks_for_a_confirmed_selection_on_the_starting_list_with_every_list_only(tmp_path, monkeypatch):
     for scope, first_list_refused in (("every_list", True), ("legacy", False)):
         sub = tmp_path / scope

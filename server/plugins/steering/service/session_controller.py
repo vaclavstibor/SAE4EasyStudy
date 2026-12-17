@@ -104,6 +104,40 @@ def _record_slider_screen(conf, features, model, steering_mode, current_phase, m
         traceback.print_exc()
 
 
+def _prefill_starting_selection(conf, current_phase, initial_recs, active_model) -> None:
+    """From the second block on, the starting list opens with the selection the participant confirmed on the starting
+    list of an earlier block (service/selections.py; study option prefill_starting_selection, selection_scope
+    every_list). Once per block; logged (selection-prefilled and one movie-feedback per movie). Never fails the page."""
+    if not conf.get("prefill_starting_selection") or selection_scope_of(conf) != "every_list":
+        return
+    if session.get("iteration_locked_final") or not initial_recs:
+        return
+    participation_id = session.get("participation_id")
+    if not participation_id:
+        return
+    try:
+        ranks = {}
+        for position, row in enumerate(initial_recs, start=1):
+            if row.get("movie_idx") is not None:
+                ranks.setdefault(int(row["movie_idx"]), position)
+        filled = selections.prefill_starting_list(participation_id, current_phase, list(ranks))
+        if not filled:
+            return
+        audit.record_selection_prefilled(
+            participation_id=participation_id,
+            approach_index=current_phase,
+            iteration=int(session.get("iteration", 1) or 1),
+            source_approach_index=filled["source"],
+            movies=[{"movie_id": m, "rank": ranks[m]} for m in filled["ids"]],
+            not_on_list=filled["not_on_list"],
+        )
+    except Exception as exc:  # noqa: BLE001  (a convenience: without it the participant selects as in the first block)
+        print(f"[steering] Could not pre-fill the starting selection: {exc}")
+        traceback.print_exc()
+        session.pop(selections.PREFILL_KEY, None)
+        session.pop(selections.SESSION_KEY, None)
+
+
 def build_steering_page_context(get_min_resolution_settings, phase_questionnaire_exists):
     conf = (
         normalize_study_config(load_user_study_config(session.get("user_study_id")))
@@ -371,6 +405,9 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         print(f"[steering] Could not generate initial recs: {exc}")
         traceback.print_exc()
 
+    if is_sequential:
+        _prefill_starting_selection(conf, int(current_phase or 0), initial_recs, active_model)
+
     steering_mode, page_modalities = model_page_control(
         conf, active_model if is_sequential else active_model_cfg
     )
@@ -439,6 +476,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         "list_number": int(session.get("iteration", 1) or 1),
         "is_starting_list": int(session.get("iteration", 1) or 1) == 1,
         "selection_state": selections.page_state(),
+        # the movies filled in on this starting list from an earlier block's selection (empty: none)
+        "prefilled_selection": selections.prefilled_ids(),
         # the block's selections made on EARLIER lists (the page keeps the selection cumulative and sends it on approve; a
         # reload must not drop them, or final_liked_* would depend on whether the participant reloaded)
         "earlier_selection": sorted(

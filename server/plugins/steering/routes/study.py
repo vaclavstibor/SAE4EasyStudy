@@ -358,6 +358,7 @@ def show_features():
     session["goals_by_phase"] = {}
     session.pop(goals.SESSION_STUDY_KEY, None)
     session.pop(selections.SESSION_KEY, None)
+    session.pop(selections.PREFILL_KEY, None)
     session["iteration_preferences_approved"] = False
     session["iteration_locked_final"] = False
     # Fresh study start — drop any text-steering payload from a previous

@@ -10,6 +10,8 @@
 
         {% if participant_code is defined and participant_code %}
         <p class="code participant-code-box" id="participant-code-box">Your participant code: <strong id="participant-code">{{ participant_code }}</strong></p>
+        {# what the code is for (the author, 2026-12-17): the consent text names it as the way to ask for one's data to be removed #}
+        <p class="finish-code-note" id="participant-code-note">Keep this code if you later want your data removed.</p>
         {% if not (prolific_pid is defined and prolific_pid is not none) %}
         <p class="finish-close-note" id="finish-close-note">You can close this tab now.</p>
         {% endif %}

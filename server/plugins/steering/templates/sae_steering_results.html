@@ -100,10 +100,16 @@
             <div class="note answers-note" id="use-note" hidden></div>
             <div class="h2row"><h2>Concepts the participants moved</h2><span>per approach, from the event log</span></div>
             <div class="concepts" id="concepts"></div>
-            <div class="h2row"><h2>Features by where their name stands</h2><span>every feature an action used, per approach; &deg; = a named feature outside the study catalogue (limited naming evidence)</span></div>
+            <div class="h2row"><h2>SAE features the steering used, with and without a slider</h2><span>per approach, counted from the event log</span></div>
             <div class="panel">
+                <p class="table-lead" id="feature-status-lead"><b>What is counted:</b> one use each time a steering action used an SAE feature.
+                    Sliders: every slider moved in a list request (one feature per slider).
+                    Text: every feature that a clause of an applied request was translated into.
+                    Examples: every feature of the description logged with a list request (the request itself moves the recommender directly; the features describe it).
+                    <b>Why it matters:</b> only the features of the study catalogue<span id="feature-status-size"></span> have a slider, and only their names passed the full naming check.
+                    A name outside the catalogue (marked &deg; on this page) was not checked as strictly, so results that rest on such names are weaker evidence. Sliders cannot leave the catalogue; text and examples can.</p>
                 <table class="r-table" id="feature-status">
-                    <thead><tr><th>Approach</th><th title="Features of the study catalogue">Study catalogue</th><th title="Named features outside the study catalogue (limited naming evidence)">Outside the catalogue &deg;</th><th title="Features without a name">Unnamed</th><th title="Outside the catalogue and unnamed, as a share of all">Share outside</th></tr></thead>
+                    <thead><tr><th>Approach</th><th id="feature-status-in" title="Uses of features of the study catalogue: each has a slider and a fully checked name">Has a slider in the study</th><th title="Uses of named features outside the study catalogue: no slider, the name was not checked as strictly (marked &deg; in the lists above)">Named, but no slider &deg;</th><th title="Uses of features that have no name">No name</th><th title="Uses without a slider (named but no slider, and no name) as a share of all uses">Share without a slider</th></tr></thead>
                     <tbody id="feature-status-body"></tbody>
                 </table>
             </div>
@@ -165,6 +171,7 @@
                 </table>
                 <div class="empty-line" id="progress-empty" hidden>This design has no questionnaire.</div>
             </div>
+            <div id="planned"></div>
             <div id="answers"></div>
         </section>
     </main>
@@ -418,6 +425,9 @@
         // The feature trace: how many features the actions used, by where the name stands (study catalogue, outside it, unnamed).
         function renderFeatureStatus(d) {
             const conditions = d.approaches?.conditions || {};
+            const size = d.catalogue?.controls;   // the size of the study catalogue, as the log states it
+            document.getElementById("feature-status-in").textContent = `Has a slider in the study${size ? ` (${size})` : ""}`;
+            document.getElementById("feature-status-size").textContent = size ? ` (${size} features)` : "";
             document.getElementById("feature-status-body").innerHTML = (STUDY.conditions || []).map(cond => {
                 const c = conditions[cond.id] || {};
                 const inside = c.feature_uses_study || 0, outside = c.feature_uses_outside || 0, unnamed = c.feature_uses_unnamed || 0;
@@ -606,7 +616,74 @@
                 <td><div class="name">${r.kind === "final" ? "Final questions" : `After ${esc(r.name)}`}</div><div class="sub">${esc(r.questionnaire_file || "")}</div></td>
                 <td>${r.reached}</td><td>${r.answered}</td><td>${r.missing ? `<span class="bad">${r.missing}</span>` : 0}</td>
                 <td>${r.attention_total ? `${r.attention_passed} of ${r.attention_total}` : '<span class="muted">no check</span>'}</td></tr>`).join("");
+            document.getElementById("planned").innerHTML = plannedHtml(d.planned);
             document.getElementById("answers").innerHTML = d.answers_shown ? answersHtml(d) : "";
+        }
+        // ---- the planned analysis (results/planned_analysis.py): the thesis tables. A row without "values" (the study is
+        //      open) shows only how many participants it would use; nothing is computed here ------------------------------
+        function fx(value, digits = 2) {
+            return value === null || value === undefined || Number.isNaN(Number(value)) ? "–"
+                : Number(value).toFixed(digits).replace("-", "\u2212");  // a real minus sign, as in the differences
+        }
+        function pval(value) {
+            if (value === null || value === undefined) return "–";
+            return value < 0.001 ? "&lt;0.001" : Number(value).toFixed(3);
+        }
+        function plannedHtml(pl) {
+            if (!pl) return "";
+            const DASH = '<span class="muted">–</span>';
+            const nOnly = n => `<span class="muted">n ${n}</span>`;
+            let html = `<div class="h2row"><h2>Planned analysis, laid out as the thesis reports it</h2><span>${pl.applies ? "main sample: valid participants" : ""}</span></div>`;
+            if (!pl.applies) return html + `<p class="muted plan-none" id="plan-none">Not shown for this study: ${esc(pl.why)}.</p>`;
+            html += `<div class="note plan-note" id="plan-note">${esc(pl.source_note)}${pl.open_note ? ` <b>${esc(pl.open_note)}</b>` : ""}</div>`;
+            const C = pl.conditions || [];
+            // 1 participants and exclusions (who took part: shown at any time)
+            const P = pl.participants, nf = P.not_finished;
+            const inBlocks = (nf.in_block || []).reduce((a, b) => a + b, 0);
+            const prow = (label, count, rule, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td>${label}</td><td>${count}</td><td class="wrap muted">${rule || ""}</td></tr>`;
+            html += `<h3 class="plan-h">Participants and exclusions</h3><div class="panel plan-panel"><table class="r-table plan-table" id="plan-participants">
+                <thead><tr><th>Participants</th><th>Count</th><th>How it is decided</th></tr></thead><tbody>
+                ${prow("Started", P.started, "every participation that counts; test and withdrawn are left out")}
+                ${prow("Repeated entry", P.duplicates, "the same Prolific ID entered again; the first entry is kept")}
+                ${prow("Not finished: before the first part", nf.before_first_block, pl.open_note ? "while the study is open, the three rows of not finished also hold people who are still taking part" : "")}
+                ${prow("Not finished: in a part", inBlocks, (nf.in_block || []).map((n, i) => `part ${i + 1}: ${n}`).join(", "))}
+                ${prow("Not finished: on the final page", nf.final_page, "")}
+                ${prow("Finished, not a complete case", P.finished_incomplete, "a questionnaire or an order of the approaches is missing")}
+                ${prow("Completed", P.completers, "complete cases: the three questionnaires and the four best-and-worst answers", "strong")}
+                ${(P.excluded || []).map(r => prow(`Excluded: ${esc(r.label.toLowerCase())}`, r.first, esc(r.rule) + (r.any !== r.first ? `; ${r.any} meet this rule, the others are counted under an earlier one` : ""))).join("")}
+                ${prow("Valid", P.target ? `${P.valid} of ${P.target} planned` : P.valid, "the main sample of the tables below", "strong")}
+                </tbody></table><div class="plan-foot">Decided in the analysis, not here: ${(pl.not_here || []).map(esc).join("; ")}.</div></div>`;
+            // 2 the nine confirmatory tests and overall preference
+            html += `<h3 class="plan-h">Confirmatory results</h3><div class="panel plan-panel"><table class="r-table plan-table" id="plan-confirm">
+                <thead><tr><th></th><th>Criterion, pair</th><th>Share</th><th>Count</th><th>95 % interval</th><th><i>p</i></th><th>Holm <i>p</i></th><th>Decision</th></tr></thead><tbody>
+                ${(pl.confirmatory || []).map((r, i) => { const v = r.values; const sep = !r.id && i > 0 && pl.confirmatory[i - 1].id;
+                    return `<tr${sep ? ' class="sep"' : ""} data-row="${esc(r.id || r.label)}"><td>${esc(r.id)}</td><td>${esc(r.label)}</td>` + (v
+                        ? `<td><b>${fx(v.share)}</b></td><td>${v.k} of ${r.n}</td><td>${v.ci ? `${fx(v.ci[0])} to ${fx(v.ci[1])}` : "–"}</td><td>${pval(v.p)}</td><td>${r.family ? pval(v.p_holm) : DASH}</td><td>${esc(v.decision || "–")}</td>`
+                        : `<td>${DASH}</td><td>${nOnly(r.n)}</td><td>${DASH}</td><td>${DASH}</td><td>${DASH}</td><td>${r.family ? DASH : '<span class="muted">none (not corrected)</span>'}</td>`) + "</tr>"; }).join("")}
+                </tbody></table><div class="plan-foot">Share and count: valid participants who preferred the first-named interface, read from the best-and-worst answers of the final page. Interval: Wilson. <i>p</i>: exact two-sided sign test. Holm within the family: H1 to H3, and H4 to H9. Overall preference is not corrected.</div></div>`;
+            // 3 the rating indices
+            const diffHead = (pl.differences || []).map(k => k.split("-").map(x => x.toUpperCase()).join(" − "));
+            const signed = x => x === null || x === undefined ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(2);
+            html += `<h3 class="plan-h">Rating indices</h3><div class="panel plan-panel"><table class="r-table plan-table" id="plan-indices">
+                <thead><tr><th>Index</th>${C.map(c => `<th title="${esc(c.name || "")}">${esc(c.letter)}</th>`).join("")}${diffHead.map(h => `<th>${h}</th>`).join("")}<th title="Cronbach's alpha per interface">α (${C.map(c => esc(c.letter)).join(" / ")})</th></tr></thead><tbody>
+                ${(pl.indices || []).map(r => { const v = r.values;
+                    return `<tr data-row="${esc(r.key)}"><td>${esc(r.label)} <span class="muted">${esc(r.made_of)}</span></td>`
+                        + C.map(c => `<td>${v && r.n[c.id] ? `<b>${fx(v.mean[c.id])}</b> <span class="muted">(${fx(v.sd[c.id])}) n ${r.n[c.id]}</span>` : nOnly(r.n[c.id])}</td>`).join("")
+                        + (pl.differences || []).map(k => `<td>${v && r.n_pairs[k] ? `${signed(v.diff[k])} <span class="muted">n ${r.n_pairs[k]}</span>` : nOnly(r.n_pairs[k])}</td>`).join("")
+                        + `<td>${r.single_item ? '<span class="muted">single item</span>' : v ? C.map(c => fx(v.alpha ? v.alpha[c.id] : null)).join(" / ") : DASH}</td></tr>`; }).join("")}
+                </tbody></table><div class="plan-foot">Ratings are coded −3 to 3 (the answer 1 to 7 minus 4). Per interface: mean (standard deviation) and the number of participants. Differences: mean over the participants who have both. The bootstrap interval and the Wilcoxon test of each difference come from the analysis script.</div></div>`;
+            // 4 best and worst per criterion
+            html += `<h3 class="plan-h">Named best and worst</h3><div class="panel plan-panel"><table class="r-table plan-table" id="plan-bestworst">
+                <thead><tr><th>Criterion</th>${C.map(c => `<th title="${esc(c.name || "")}">${esc(c.letter)}: best / worst</th>`).join("")}<th>Participants</th></tr></thead><tbody>
+                ${(pl.best_worst || []).map(r => `<tr data-row="${esc(r.criterion)}"><td>${esc(r.label)}</td>${C.map(c => `<td>${r.values ? `${r.values.best[c.id]} / ${r.values.worst[c.id]}` : DASH}</td>`).join("")}<td>${nOnly(r.n)}</td></tr>`).join("")}
+                </tbody></table></div>`;
+            // 5 the nine shares in the five samples
+            const H = (pl.confirmatory || []).filter(r => r.id).map(r => r.id);
+            html += `<h3 class="plan-h">Sensitivity: the shares of H1 to H9 in five samples</h3><div class="panel plan-panel"><table class="r-table plan-table" id="plan-samples">
+                <thead><tr><th>Sample</th><th>Participants</th>${H.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>
+                ${(pl.samples || []).map(r => `<tr data-row="${esc(r.label)}"><td>${esc(r.label)} <span class="muted">${esc(r.rule)}</span></td><td>${r.n}</td>${H.map(h => `<td>${r.values ? fx(r.values.shares[h]) : DASH}</td>`).join("")}</tr>`).join("")}
+                </tbody></table></div>`;
+            return html;
         }
         function summaryCell(s) {
             if (!s) return '<span class="muted">–</span>';
