@@ -272,9 +272,12 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         session["seed_genres"] = list(seed_genres)
         session["cumulative_adjustments"] = {}
         session["feature_adjustments"] = {}
-        # This list is built without any steering: it is the baseline the next request is compared with,
-        # and condition C's marks start again (as the slider values do).
+        # This list is built without any steering: it is the baseline the next request is compared with. Whatever
+        # steered the block before the page was built again is dropped in every interface alike: the slider values
+        # (above), condition C's marks and condition T's requests. A request kept here would show its chip beside a
+        # list it did not make and would act again in the next round, which a slider or a mark does not.
         example_marks.clear()
+        text_requests.clear()
         steering_state.remember(steering_state.steering_state())
 
         empty_adj = {}
@@ -512,8 +515,8 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
             text_cfg.get("max_query_chars") or TEXT_STEERING_MAX_QUERY_CHARS
         ),
         "previous_text_query": previous_text_query,
-        # Text bridge (condition T): the block's requests add up; the page restores its chips, this round's draft and
-        # the bars from here after a reload (service/text_requests.py). None for the other text modes.
+        # Text bridge (condition T): the block's requests add up (service/text_requests.py). A page built again starts
+        # without them, as it starts without slider values and marks (see above). None for the other text modes.
         "text_requests_state": text_requests.page_state()
         if (active_model if is_sequential else active_model_cfg).get("text_evidence") == "text-bridge" else None,
         # Grounded text + steering suggestions belong to the latent backend; an approach can switch the

@@ -246,6 +246,23 @@ def test_a_page_built_again_is_logged_as_a_reload(flow, monkeypatch, catalogue):
     assert (final["screen"], final["panel_visible"], final["controls"], final["n_controls"]) == ("reload", False, [], 0)
 
 
+def test_a_page_built_again_drops_the_earlier_steering_of_every_interface_alike(flow, monkeypatch, catalogue):
+    """A reload shows a list built without steering. Slider values, example marks and text requests of the block are
+    all dropped, so that no interface keeps more of its earlier steering after a reload than another."""
+    app, pid = flow(_settings())
+    first = [_slider(c) for c in catalogue["clusters"][:16]]
+    before = {
+        "cumulative_adjustments": {str(first[0]["id"]): 1.0},
+        "example_marks": {"scope": "any", "rounds": [[{"movie_id": 100301, "direction": 1}]]},
+        "text_requests": {"scope": "any", "active": [{"query": "comedy", "sign": 1, "count": 1}],
+                          "draft": {"text": "less horror", "clauses": [{"query": "horror", "sign": -1}]}, "shown": [{"id": 1}]},
+    }
+    for phase in (0, 1, 2):
+        state = _open_page(app, pid, monkeypatch, first, phase=phase, extra=dict(before))
+        assert state["cumulative_adjustments"] == {} and state["feature_adjustments"] == {}
+        assert "example_marks" not in state and "text_requests" not in state
+
+
 # -- the later screens ------------------------------------------------------------------------------------------------------
 
 
