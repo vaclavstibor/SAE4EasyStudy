@@ -31,7 +31,7 @@ import copy
 import json
 import os
 import threading
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from typing import Dict, Iterable, List, Optional
 
 import numpy as np
@@ -100,6 +100,34 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 
 
 _ENCODER_LOCK = threading.RLock()  # serialises the sentence encoder across request threads
+EMBED_MEMORY_SIZE = 4096  # single texts whose embedding is kept (about 4 kB each); the oldest is dropped first
+
+
+def remember_single_texts(encode, size: int = EMBED_MEMORY_SIZE):
+    """``encode(texts)`` that computes the embedding of a text once and then returns the kept numbers.
+
+    A text request is embedded when it is parsed and again, as the same text, at every list request of its block
+    (the vector is a function of the text, so no vector is stored with the session). On the study server one
+    embedding took about 5 s, so a list request with text took 6 s alone and 12 s with five participants at once,
+    against 1 s for sliders (rehearsal of 2026-12-28). Only a call with exactly one text is kept or served from
+    memory: a batch may differ from a single call in the last digits, and a kept result must be what a single call
+    returned. The caller gets a copy, so a kept array cannot be changed."""
+    kept = OrderedDict()
+
+    def remembered(texts):
+        if len(texts) != 1:
+            return encode(texts)
+        key = texts[0]
+        if key in kept:
+            kept.move_to_end(key)
+            return kept[key].copy()
+        out = encode(texts)
+        kept[key] = np.array(out, copy=True)
+        if len(kept) > size:
+            kept.popitem(last=False)
+        return out
+
+    return remembered
 
 def text_map_cache_prefix(data_dir: str, model_id: str, dataset_variant: str, encoder) -> str:
     """Every part of a text map is cached as <prefix>_<part>.npz."""
@@ -331,11 +359,15 @@ class LatentRuntime:
                     kwargs = {"revision": revision} if revision else {}
                     model = SentenceTransformer(self.text_encoder, device="cpu", **kwargs)
 
-                    def _embed(texts, prefix, _model=model):
-                        with _ENCODER_LOCK:  # one tokenizer/model shared by gthread request threads
-                            return _model.encode(
-                                [prefix + t for t in texts], batch_size=64, normalize_embeddings=True
-                            )
+                    encode = remember_single_texts(
+                        lambda texts, _model=model: _model.encode(texts, batch_size=64, normalize_embeddings=True)
+                    )
+
+                    def _embed(texts, prefix, _encode=encode):
+                        # one tokenizer/model shared by gthread request threads; the memory is read under the same
+                        # lock, so a second thread with the same text waits and then takes the kept result
+                        with _ENCODER_LOCK:
+                            return _encode([prefix + t for t in texts])
 
                     _EMBED_FNS[key] = _embed
             self._embed_fn = _EMBED_FNS[key]

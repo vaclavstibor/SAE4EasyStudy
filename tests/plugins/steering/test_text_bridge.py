@@ -571,3 +571,68 @@ def test_conditional_pool_is_logged(monkeypatch):
     src = (Path(lr.__file__).resolve().parents[1] / "modalities" / "text_grounded.py").read_text(encoding="utf-8")
     assert '"conditional_pool": bool(out.get("conditional_pool", False))' in src
     assert '"pool": c.get("pool", "all")' in src
+
+
+# ---- 2026-12-28: a single text is embedded once per server start (rehearsal on the server: a list request with text
+# embedded the block's clauses again, about 5 s each) ---------------------------------------------------------------
+
+
+def _counting_encoder():
+    calls = []
+
+    def encode(texts):
+        calls.append(list(texts))
+        return np.array([[float(len(t)), float(sum(map(ord, t)) % 97)] for t in texts], dtype=np.float32)
+
+    return encode, calls
+
+
+def test_a_single_text_is_embedded_once_and_the_kept_numbers_are_the_first_call():
+    encode, calls = _counting_encoder()
+    remembered = lr.remember_single_texts(encode)
+    first = remembered(["more feel-good comedies"])
+    again = remembered(["more feel-good comedies"])
+    assert calls == [["more feel-good comedies"]]
+    assert again.dtype == first.dtype and again.shape == first.shape == (1, 2) and np.array_equal(again, first)
+    # the caller's array is its own: changing it changes neither the kept result nor the first caller's
+    again[0, 0] = -1.0
+    first[0, 1] = -2.0
+    assert np.array_equal(remembered(["more feel-good comedies"]), encode(["more feel-good comedies"]))
+    # another text, or the same text with another prefix, is another embedding
+    remembered(["query: more feel-good comedies"])
+    assert calls[-1] == ["query: more feel-good comedies"]
+
+
+def test_a_batch_is_neither_kept_nor_served_from_memory():
+    encode, calls = _counting_encoder()
+    remembered = lr.remember_single_texts(encode)
+    remembered(["a"])
+    out = remembered(["a", "b"])   # a batch goes to the encoder as it is, also when one of its texts is known
+    assert calls == [["a"], ["a", "b"]] and out.shape == (2, 2)
+    remembered(["b"])              # and a text seen only inside a batch was not kept
+    assert calls[-1] == ["b"] and len(calls) == 3
+    assert remembered([]).shape[0] == 0 and calls[-1] == []
+
+
+def test_the_memory_is_bounded_and_drops_the_text_used_longest_ago():
+    encode, calls = _counting_encoder()
+    remembered = lr.remember_single_texts(encode, size=2)
+    for text in ("a", "b", "a"):                                  # "a" was used last: "b" is the oldest
+        remembered([text])
+    remembered(["c"])                                            # over the size: "b" leaves
+    n = len(calls)
+    remembered(["a"])
+    remembered(["c"])
+    assert len(calls) == n
+    remembered(["b"])
+    assert len(calls) == n + 1
+
+
+def test_the_runtime_embeds_through_the_memory():
+    """The sentence encoder of the runtime is wrapped once, where it is built (the lock holds the lookup too)."""
+    src = Path(lr.__file__).read_text(encoding="utf-8")
+    body = src[src.index("    def _embedder(self):"):]
+    body = body[: body.index("\n    def ", 10)]
+    assert "encode = remember_single_texts(" in body
+    assert body.index("with _ENCODER_LOCK:\n                            return _encode(") > body.index("def _embed(")
+    assert "_model.encode(" in body and body.count("_model.encode(") == 1

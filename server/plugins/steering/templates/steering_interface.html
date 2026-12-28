@@ -371,6 +371,23 @@
         let searchShowAll = false;
         const ALL_CLUSTERS = {{ all_clusters_catalog | tojson }};
         const CSRF_TOKEN = '{{ csrf_token() }}';
+        // Requests that write this participant's server session leave the page one after another. On a slow server a
+        // movie click that was still being saved when Continue was pressed wrote its older copy of the session back and
+        // wiped the confirmation; the next list was then refused and the page had no way on (rehearsal on the server,
+        // 2026-12-28: two of six scripted participants). Each request waits for the one before it, failed or not, but
+        // never longer than SESSION_WRITE_WAIT_MS from the moment that one was sent: a request that hangs must not
+        // hold the page. (The wait is counted from sending, not from queuing, so a queue of slow requests keeps its order.)
+        const SESSION_WRITE_WAIT_MS = 20000;
+        let sessionWrites = Promise.resolve();   // never rejects
+        function inSessionOrder(send) {
+            const before = sessionWrites;
+            const sent = before.then(send);
+            sessionWrites = before.then(() => Promise.race([
+                sent.catch(() => {}),
+                new Promise(resolve => setTimeout(resolve, SESSION_WRITE_WAIT_MS))
+            ]));
+            return sent;
+        }
         const JSON_CSRF_HEADERS = {
             'Content-Type': 'application/json',
             'X-CSRFToken': CSRF_TOKEN,
@@ -706,7 +723,8 @@
             if (!refreshResolutionGate(true)) return;
             if (isStudyLocked || preferencesApproved) return;
             try {
-                const response = await fetch(ROUTES.approvePreferences, {
+                // sent after the clicks of this list are saved (inSessionOrder); the body is read at that moment
+                const response = await inSessionOrder(() => fetch(ROUTES.approvePreferences, {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: JSON_CSRF_HEADERS,
@@ -714,7 +732,7 @@
                         liked_movies: Object.keys(likedMovies).map(Number),   // the block's selection so far (final_liked_*)
                         selected_on_list: selectedOnList()                    // the ticks of the list on screen
                     })
-                });
+                }));
 
                 if (!response.ok) {
                     throw new Error(`Could not confirm selection (HTTP ${response.status}). Reload the page and try again.`);
@@ -1137,12 +1155,12 @@
             if (value) exampleMarks[movieId] = value; else delete exampleMarks[movieId];
             syncMarkUI(movieId);
             try {
-                const response = await fetch(ROUTES.exampleMark, {
-                    method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS,
-                    body: JSON.stringify({ movie_id: movieId, direction: value, previous: before, trigger,
-                        rank: context.rank ?? null, list_id: context.list_id ?? null,
-                        marks: exampleMarksPayload(exampleMarks) })
-                });
+                const markBody = JSON.stringify({ movie_id: movieId, direction: value, previous: before, trigger,
+                    rank: context.rank ?? null, list_id: context.list_id ?? null,
+                    marks: exampleMarksPayload(exampleMarks) });
+                const response = await inSessionOrder(() => fetch(ROUTES.exampleMark, {
+                    method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS, body: markBody
+                }));
                 const data = await response.json();
                 if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
                 if (record) pushControlChange({ kind: 'mark', id: movieId, before, after: value });
@@ -1671,22 +1689,23 @@
             try {
                 const { filteredAdjustments, suppressedFeatures, allExcluded, controlState, sentSnapshot } = buildAdjustmentPayload();
 
-                const response = await fetch('{{ url_for("sae_steering.adjust_features") }}', {
+                const listBody = JSON.stringify({
+                    adjustments: filteredAdjustments,
+                    interaction_mode: CONFIG.interactionMode,
+                    excluded_movies: allExcluded,
+                    suppressed_features: suppressedFeatures,
+                    liked_movies: Object.keys(likedMovies).map(Number),
+                    preferences_approved: canRequestList(),
+                    search_context: collectSearchContext(),
+                    control_state: controlState,
+                    example_marks: exampleMarksPayload(exampleMarks)
+                });
+                const response = await inSessionOrder(() => fetch('{{ url_for("sae_steering.adjust_features") }}', {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: JSON_CSRF_HEADERS,
-                    body: JSON.stringify({
-                        adjustments: filteredAdjustments,
-                        interaction_mode: CONFIG.interactionMode,
-                        excluded_movies: allExcluded,
-                        suppressed_features: suppressedFeatures,
-                        liked_movies: Object.keys(likedMovies).map(Number),
-                        preferences_approved: canRequestList(),
-                        search_context: collectSearchContext(),
-                        control_state: controlState,
-                        example_marks: exampleMarksPayload(exampleMarks)
-                    })
-                });
+                    body: listBody
+                }));
 
                 if (!response.ok) {
                     throw new Error(`Could not update recommendations (HTTP ${response.status}). Reload the page and try again.`);
@@ -1775,7 +1794,21 @@
 
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 } else {
-                    showToast('Error: ' + (data.message || 'Unknown error'));
+                    // The server has no confirmation for its current list. If that is the list on screen, the select
+                    // step opens again, so Continue is there to press; the change that waits stays as it is. If the
+                    // server is on another list (a lost answer, a reload in between, a second tab), confirming here
+                    // would confirm a list that was never shown: the page asks for a reload, as a click on it does.
+                    const unconfirmed = data.code === 'selection_not_confirmed';
+                    const olderList = unconfirmed && Number(data.iteration) !== currentIteration;
+                    if (unconfirmed && !olderList) {
+                        preferencesApproved = false;
+                        applyStep();
+                    }
+                    if (olderList) {
+                        showToast('This page shows an older list. Please reload the page.');
+                    } else {
+                        showToast('Error: ' + (data.message || 'Unknown error'));
+                    }
                 }
             } catch (error) {
                 console.error('Error:', error);
@@ -2132,18 +2165,19 @@
         }
 
         function logFeedback(movieId, action, context = {}) {
-            fetch('{{ url_for("sae_steering.log_movie_feedback") }}', {
+            const body = JSON.stringify({
+                movie_id: movieId,
+                action,
+                iteration: currentIteration,
+                rank: context.rank ?? null,
+                list_id: context.list_id ?? null
+            });
+            inSessionOrder(() => fetch('{{ url_for("sae_steering.log_movie_feedback") }}', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: JSON_CSRF_HEADERS,
-                body: JSON.stringify({
-                    movie_id: movieId,
-                    action,
-                    iteration: currentIteration,
-                    rank: context.rank ?? null,
-                    list_id: context.list_id ?? null
-                })
-            }).then(response => {
+                body
+            })).then(response => {
                 // 409: the click was made on another list (a second tab moved on); the server stored nothing
                 if (response.status === 409) showToast('This page shows an older list. Please reload the page.');
             }).catch(() => {});
@@ -2393,10 +2427,10 @@
             if (!CLICK_HISTORY_EDITABLE) return false;
             let data = {};
             try {
-                const response = await fetch(ROUTES.removeExampleMark, {
-                    method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS,
-                    body: JSON.stringify({ round, movie_id: movieId, marks: exampleMarksPayload(exampleMarks), trigger: 'history' })
-                });
+                const removeBody = JSON.stringify({ round, movie_id: movieId, marks: exampleMarksPayload(exampleMarks), trigger: 'history' });
+                const response = await inSessionOrder(() => fetch(ROUTES.removeExampleMark, {
+                    method: 'POST', credentials: 'same-origin', headers: JSON_CSRF_HEADERS, body: removeBody
+                }));
                 data = await response.json();
                 if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
             } catch (error) {

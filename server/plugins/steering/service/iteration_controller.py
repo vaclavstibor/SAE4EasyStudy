@@ -59,6 +59,7 @@ def _as_int(value):
 def preference_confirmation_error():
     return {
         "status": "error",
+        "code": "selection_not_confirmed",  # the page opens the select step again on this code (Continue is there to press)
         "message": "Please confirm your movie selections before continuing.",
         "recommendations": [],
         "recommendations_a": [],
@@ -297,7 +298,8 @@ def apply_feature_adjustment_iteration(data: dict) -> dict:
     # "every_list" (default) that is every list, the starting list included (it opens with the monitoring selection);
     # with "legacy" the starting list has no selection step, so its request needs no confirmation (from list 2 on it does).
     if not preferences_approved and int(session.get("iteration", 1) or 1) >= first_gated_list(conf):
-        return preference_confirmation_error()
+        # with the list the server is on: the page opens its select step again only if that is the list it shows
+        return {**preference_confirmation_error(), "iteration": int(session.get("iteration", 1) or 1)}
 
     # The study's slider pool: a concept outside it cannot be moved (nor a unit by its raw id). Checked before any
     # state changes, so a refused request leaves the session as it was; the audit's registry check comes too late

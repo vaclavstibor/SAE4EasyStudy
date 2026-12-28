@@ -324,12 +324,22 @@ async function look() {
 """
 
 
+def _in_session_order():
+    """The list request leaves the page through inSessionOrder (2026-12-28), so a stub page has the helper too."""
+    return ("const SESSION_WRITE_WAIT_MS = 50; let sessionWrites = Promise.resolve();\n"
+            + _function_source("inSessionOrder") + "\n")
+
+
+_IN_SESSION_ORDER = _in_session_order()
+
+
 def _box_after(steps, accumulates=True, active=()):
     """Run ``steps`` on the page's own functions (from the removed chip to the reset) with a stub page and server."""
     code = SRC[SRC.index("        async function removeClause(key)") : SRC.index("        async function resetAllControls(")]
     return _node(
         _BOX_PAGE.replace("ACTIVE", json.dumps(list(active)))
         + "const TEXT_ACCUMULATES = %s;" % ("true" if accumulates else "false")
+        + _IN_SESSION_ORDER
         + "".join(_function_source(f) for f in ("textChange", "snapAdjustmentValue", "planTextUpdate", "fetchAndRender"))
         + code
         + "(async () => { %s\n console.log(JSON.stringify(await look())); })();" % steps
@@ -422,6 +432,7 @@ def _box_after_reset(steps):
         + "let resetPending = false, listTextQuery = '', clickHistory = [], listRequestsKey = '';"
         + "const sentAdjustments = {}, removedMarks = new Set();"
         + "const movedConceptIds = () => [], syncMarkUI = none, renderPrevAdjustments = none, returnTilesToGrid = none;"
+        + _IN_SESSION_ORDER
         + "".join(_function_source(f) for f in ("textChange", "snapAdjustmentValue", "planTextUpdate", "fetchAndRender"))
         + code
         + "(async () => { %s\n console.log(JSON.stringify(Object.assign(await look(), { told: input.events || 0 }))); })();" % steps
@@ -445,3 +456,112 @@ def test_the_reset_and_the_undo_tell_the_page_that_the_box_changed():
     assert "requestBox.value = ''" in reset and "requestBox.dispatchEvent(new Event('input'))" in reset
     # the counter, the "nothing found" line and the status line listen to this event
     assert "input.dispatchEvent(new Event('input'))" in _function_source("followRequestInForce")
+
+
+# ---- 2026-12-28: session-writing requests of one page leave it one after another ----------------------------------
+# Rehearsal on the server: a movie click still being saved when Continue was pressed wrote its older copy of the
+# session back and wiped the confirmation; the next list was refused and the page had no way on (two of six scripted
+# participants). In the page the click log, Continue, the example marks and the list request now wait for each other.
+
+
+@needs_node
+def test_session_writes_leave_the_page_one_after_another():
+    """A slow first request (the click) ends before the second (Continue) starts; a failed one blocks nothing."""
+    script = (
+        "const SESSION_WRITE_WAIT_MS = 2000; let sessionWrites = Promise.resolve();\n"
+        + _function_source("inSessionOrder")
+        + """
+        const log = [];
+        const request = (name, ms, fail) => () => new Promise((resolve, reject) => {
+            log.push('start ' + name);
+            setTimeout(() => { log.push('end ' + name); fail ? reject(new Error(name)) : resolve(name); }, ms);
+        });
+        const click = inSessionOrder(request('click', 60));
+        const broken = inSessionOrder(request('broken', 5, true));
+        const approve = inSessionOrder(request('approve', 1));
+        Promise.allSettled([click, broken, approve]).then(results => {
+            console.log(JSON.stringify({log, results: results.map(r => r.status + ':' + (r.value || r.reason.message))}));
+        });
+        """
+    )
+    out = _node(script)
+    assert out["log"] == ["start click", "end click", "start broken", "end broken", "start approve", "end approve"]
+    # each caller gets its own result: the failure reaches the request that failed and no other
+    assert out["results"] == ["fulfilled:click", "rejected:broken", "fulfilled:approve"]
+
+
+@needs_node
+def test_a_request_that_hangs_holds_the_next_one_only_for_the_set_time():
+    """A click whose answer never comes: the next request is sent after the wait, not never, and the requests
+    behind it keep their order (each waits for the one before it, counted from when that one was sent)."""
+    script = (
+        "const SESSION_WRITE_WAIT_MS = 120; let sessionWrites = Promise.resolve();\n"
+        + _function_source("inSessionOrder")
+        + """
+        const t0 = Date.now(), log = [];
+        const request = (name, ms) => () => new Promise(resolve => {
+            log.push('start ' + name);
+            setTimeout(() => { log.push('end ' + name); resolve(Date.now() - t0); }, ms);
+        });
+        inSessionOrder(() => new Promise(() => {}));              // never answered
+        const second = inSessionOrder(request('click', 60));
+        const third = inSessionOrder(request('approve', 1));
+        Promise.all([second, third]).then(() => console.log(JSON.stringify({log, sentAfter: Date.now() - t0})));
+        """
+    )
+    out = _node(script)
+    assert out["log"] == ["start click", "end click", "start approve", "end approve"]
+    assert 150 <= out["sentAfter"] < 1500
+    assert "const SESSION_WRITE_WAIT_MS = 20000;" in SRC
+
+
+@needs_node
+def test_a_queue_longer_than_the_wait_keeps_its_order():
+    """Six slow clicks, together longer than the wait, then Continue: Continue starts after the last click ended."""
+    script = (
+        "const SESSION_WRITE_WAIT_MS = 100; let sessionWrites = Promise.resolve();\n"
+        + _function_source("inSessionOrder")
+        + """
+        const log = [];
+        const request = (name, ms) => () => new Promise(resolve => {
+            log.push('start ' + name);
+            setTimeout(() => { log.push('end ' + name); resolve(); }, ms);
+        });
+        for (let i = 1; i <= 6; i++) inSessionOrder(request('click' + i, 40));
+        inSessionOrder(request('approve', 1)).then(() => console.log(JSON.stringify({log})));
+        """
+    )
+    log = _node(script)["log"]
+    expected = [w + " click%d" % i for i in range(1, 7) for w in ("start", "end")] + ["start approve", "end approve"]
+    assert log == expected
+
+
+def test_the_requests_that_write_the_session_are_sent_in_order():
+    """The click log, Continue, both example-mark requests and the list request go through inSessionOrder."""
+    for target in (
+        """fetch('{{ url_for("sae_steering.log_movie_feedback") }}'""",
+        "fetch(ROUTES.approvePreferences",
+        "fetch(ROUTES.exampleMark",
+        "fetch(ROUTES.removeExampleMark",
+        """fetch('{{ url_for("sae_steering.adjust_features") }}'""",
+    ):
+        assert SRC.count(target) == 1, target
+        assert "inSessionOrder(() => " + target in SRC, target
+
+
+def test_a_list_refused_for_a_missing_confirmation_opens_the_select_step_again():
+    """The server names the refusal; the page then shows Continue again instead of leaving no way on."""
+    code = "selection_not_confirmed"
+    controller = (TEMPLATE.parents[1] / "service/iteration_controller.py").read_text(encoding="utf-8")
+    refusal = controller[controller.index("def preference_confirmation_error"):]
+    assert '"code": "%s"' % code in refusal[: refusal.index("\n\n\n")]
+    branch = SRC[SRC.index("const unconfirmed = data.code === '%s';" % code):]
+    branch = branch[: branch.index("} catch (error)")]
+    # the select step opens again only when the server is on the list this page shows; else the page asks for a reload
+    assert "const olderList = unconfirmed && Number(data.iteration) !== currentIteration;" in branch
+    opened = branch[branch.index("if (unconfirmed && !olderList) {"):]
+    assert "preferencesApproved = false;" in opened and "applyStep();" in opened[: opened.index("}")]
+    older = branch[branch.index("if (olderList) {"):]
+    assert "showToast('This page shows an older list. Please reload the page.');" in older[: older.index("} else {")]
+    assert SRC.count("This page shows an older list. Please reload the page.") == 2   # the sentence a stale click shows
+    assert '"iteration": int(session.get("iteration", 1) or 1)}' in controller

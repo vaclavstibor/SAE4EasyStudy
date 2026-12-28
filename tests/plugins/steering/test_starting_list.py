@@ -40,6 +40,8 @@ def test_from_round_2_on_a_request_still_needs_the_confirmation(flow):
                                                       "liked_movies": [], "preferences_approved": False,
                                                       "excluded_movies": [], "suppressed_features": []}).get_json()
     assert r["status"] == "error" and "confirm your movie selections" in r["message"]
+    # 2026-12-28: the refusal is named and says which list the server is on (the page's way back to Continue)
+    assert r["code"] == "selection_not_confirmed" and r["iteration"] == 2
     with client.session_transaction() as s:
         assert s["iteration"] == 2  # nothing happened
     assert adjust(client, adjustments={"cluster_1": 0.5})["iteration"] == 3  # confirmed: it goes on
