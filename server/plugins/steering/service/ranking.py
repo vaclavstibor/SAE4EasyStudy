@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import html
 from itertools import combinations
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 #: (criterion field, the question): overall preference, recommendation quality, control, ease (the order of F1-F4).
 CRITERIA: Tuple[Tuple[str, str], ...] = (
@@ -207,10 +207,18 @@ _JS = (
 )
 
 
-def render_ranking_html(block_labels: Sequence[str], error: str = "") -> str:
+def shown_name(label: str, names: Optional[Dict[str, str]] = None) -> str:
+    """What the participant reads for the option with key ``label``: its name when the study shows the approaches by
+    name (``names`` = {letter: name}, approach_naming "names"), else "Approach <letter>". Not escaped."""
+    name = str((names or {}).get(label) or "").strip()
+    return name or "Approach %s" % label
+
+
+def render_ranking_html(block_labels: Sequence[str], error: str = "", names: Optional[Dict[str, str]] = None) -> str:
     """The ranking questions: one table per criterion, a row per approach, a column per place. The rows are in the
     fixed order A, B, C (orchestrator 2026-11-27: the random label mapping already balances the position of each
-    condition), whatever order ``block_labels`` (the neutral letters) come in."""
+    condition), whatever order ``block_labels`` (the neutral letters) come in. ``names`` ({letter: name}) only changes
+    the text of a row; the fields and the order are those of the letters."""
     block_labels = sorted(block_labels)
     k = len(block_labels)
     places = [_PLACES.get(r, "%dth" % r) for r in range(1, k + 1)]
@@ -232,16 +240,18 @@ def render_ranking_html(block_labels: Sequence[str], error: str = "") -> str:
                 % (name, r, html.escape(field), " required" if r == 1 else "", places[r - 1])
                 for r in range(1, k + 1)
             )
-            parts.append('<tr class="ranking-row"><th scope="row">Approach %s</th>%s</tr>' % (html.escape(label), cells))
+            parts.append('<tr class="ranking-row" data-label="%s"><th scope="row">%s</th>%s</tr>'
+                         % (html.escape(label), html.escape(shown_name(label, names)), cells))
         parts.append("</tbody></table></div>")
     parts.append("</div>")
     return "".join(parts)
 
 
-def render_best_worst_html(block_labels: Sequence[str], error: str = "") -> str:
+def render_best_worst_html(block_labels: Sequence[str], error: str = "", names: Optional[Dict[str, str]] = None) -> str:
     """The best/worst questions: for every criterion two single-choice questions, one after the other. The rows are in
     the fixed order A, B, C (as the ranking). Every value is escaped. Each question is a fieldset with radio buttons
-    (keyboard: arrow keys inside a group, Tab between groups); no rank is ever shown."""
+    (keyboard: arrow keys inside a group, Tab between groups); no rank is ever shown. ``names`` ({letter: name}) only
+    changes the text of an option; its value and its place are those of the letter."""
     block_labels = sorted(block_labels)
     parts = ['<div class="ranking best-worst" id="ranking">',
              '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" '
@@ -256,16 +266,18 @@ def render_best_worst_html(block_labels: Sequence[str], error: str = "") -> str:
             parts.append('<fieldset class="bw-step bw-%s"><legend class="font-weight-bold h6">%s</legend>'
                          '<div class="choice-row">' % (suffix, html.escape(question)))
             for i, label in enumerate(block_labels):
-                parts.append('<label><input type="radio" name="%s" value="%s"%s><span>Approach %s</span></label>'
-                             % (html.escape(name), html.escape(label), " required" if i == 0 else "", html.escape(label)))
+                parts.append('<label><input type="radio" name="%s" value="%s"%s><span>%s</span></label>'
+                             % (html.escape(name), html.escape(label), " required" if i == 0 else "",
+                                html.escape(shown_name(label, names))))
             parts.append("</div></fieldset>")
         parts.append("</div>")
     parts.append("</div>")
     return "".join(parts)
 
 
-def render_comparison_html(block_labels: Sequence[str], fmt: str = "best_worst", error: str = "") -> str:
+def render_comparison_html(block_labels: Sequence[str], fmt: str = "best_worst", error: str = "",
+                           names: Optional[Dict[str, str]] = None) -> str:
     """The comparison questions of the configured format (``final_comparison_format``)."""
     if fmt == "ranking":
-        return render_ranking_html(block_labels, error)
-    return render_best_worst_html(block_labels, error)
+        return render_ranking_html(block_labels, error, names)
+    return render_best_worst_html(block_labels, error, names)

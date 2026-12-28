@@ -3,6 +3,7 @@
 import datetime
 import json
 import logging
+import re
 import secrets
 import time
 
@@ -15,7 +16,7 @@ from server.platform.persistence.base_models import Participation, UserStudy
 from server.platform.persistence.db import db
 from server.plugins.steering.persistence.models import SaeOrderSlot
 
-from ..study_config import normalize_study_config
+from ..study_config import approach_naming_of, normalize_study_config
 from . import channel
 from .assignment import label_mapping, neutral_label, order_for_slot, pick_slot
 
@@ -337,17 +338,47 @@ def get_approach_labels():
     return labels if isinstance(labels, list) and labels else None
 
 
-def phase_display_name(conf, phase_idx, fallback=None):
-    """What the participant sees as the name of block ``phase_idx``: "Approach A/B" from the
-    per-participant label mapping, so a block is never named after its interface.
-    Falls back to ``fallback`` (the configured name) when there is no assignment."""
+_PLACE_LABEL = re.compile(r"Approach [A-Z]")
+
+
+def phase_letter(conf, phase_idx):
+    """The participant's letter of block ``phase_idx`` ("A", "B", ...) from the per-participant label mapping, or None
+    when there is no assignment. The letters are the keys of the final comparison's answers in every study; with
+    approach_naming "letters" they are also what the participant reads."""
     models = get_effective_models(conf)
     if len(models) <= 1 or not normalize_study_config(conf).get("randomize_approach_order", True):
         raw_order = list(range(len(models)))
     else:
         raw_order = session.get("approach_order")
-    label = neutral_label(raw_order, get_approach_labels(), phase_idx)
-    return label or fallback
+    return neutral_label(raw_order, get_approach_labels(), phase_idx, prefix="")
+
+
+def phase_display_name(conf, phase_idx, fallback=None):
+    """What the participant sees as the name of block ``phase_idx``. With approach_naming "letters" (default):
+    "Approach A/B" from the per-participant label mapping, so a block is never named after its interface; falls back
+    to ``fallback`` (the configured name) when there is no assignment. With "names": the configured name of the
+    approach run in that block (e.g. "Slider Approach"), the same name the dashboard and the data use."""
+    if approach_naming_of(normalize_study_config(conf)) == "names":
+        models = get_effective_models(conf)
+        try:
+            name = str(models[int(phase_idx)].get("name") or "").strip()
+        except (TypeError, ValueError, IndexError, AttributeError):
+            return fallback
+        # an approach stored without a name carries the label of its place in the configuration ("Approach A"): that
+        # is never shown as a name, it would read as, and contradict, the participant's own letter; the letter is shown
+        if name and not _PLACE_LABEL.fullmatch(name):
+            return name
+    letter = phase_letter(conf, phase_idx)
+    return ("Approach %s" % letter) if letter else fallback
+
+
+def phase_name_in_sentence(conf, phase_idx, fallback=None):
+    """The block's name inside a sentence ("Questionnaire for ...", "Continue to ..."): a configured name takes the
+    article ("the Slider Approach"), a letter label does not ("Approach B")."""
+    name = phase_display_name(conf, phase_idx, fallback=fallback)
+    if name and approach_naming_of(normalize_study_config(conf)) == "names" and not name.lower().startswith("the "):
+        return "the %s" % name
+    return name
 
 
 def ensure_participation_for_guid(guid: str, get_lang, accept_new: bool = True):

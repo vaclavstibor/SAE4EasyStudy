@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from server.plugins.steering.study_config import model_page_control, normalize_study_config
+from server.plugins.steering.study_config import config_errors, model_page_control, normalize_study_config
 from server.plugins.steering.study_presets import load_study_presets
 from tests.plugins.steering.test_interface_js_logic import _markup, _render
 
@@ -140,7 +140,7 @@ FORM_PURE = (
     + [
         _form_function(n)
         for n in (
-            "clone", "approachLabel", "isTextControl", "designWords", "modelTemplates", "defaultControl", "nextId",
+            "clone", "showsNames", "approachLabel", "isTextControl", "designWords", "modelTemplates", "defaultControl", "nextId",
             "defaultFinalQuestionnaire", "minWindowMessage", "goalOf", "defaultForm", "resizeForm", "customStudyConfig",
             "withRecruitment", "presetStudyConfig", "studyConfigOf", "approachesWithoutControl",
             # the questionnaire switch of the custom design (2026-11-28): the same for every approach / one each
@@ -183,6 +183,9 @@ def test_two_approaches_take_the_two_way_questionnaire_intro_and_time():
     assert sent["questionnaire_file"] == "sae_interface_study_final_questionnaire.html"
     assert sent["text_overrides"]["study_intro"] == TWO_WAY["text_overrides"]["study_intro"]
     assert sent["time_estimate"] == TWO_WAY["time_estimate"] and sent["approach_count"] == 2
+    # the two-way final page asks about "Approach A" and "Approach B": such a study shows letters, not names (2026-12-28)
+    assert THREE_WAY["approach_naming"] == "names" and "approach_naming" not in sent
+    assert config_errors(sent) == []
     # what the form says otherwise stays as in the three-way study (its options are the custom design's defaults)
     for key in ("slider_pool", "show_steering_history", "recall_steering_line", "text_examples", "selection_signal_weight"):
         assert sent[key] == THREE_WAY[key], key

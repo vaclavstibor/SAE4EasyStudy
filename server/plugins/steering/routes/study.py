@@ -21,10 +21,13 @@ from ..service.participation import (
     get_approach_labels,
     get_effective_models,
     phase_display_name,
+    phase_letter,
+    phase_name_in_sentence,
     sync_prolific_session_from_request,
 )
 from ..study_config import (
     approach_label,
+    approach_naming_of,
     get_active_model_config,
     get_phase_questionnaire_filename,
     model_page_control,
@@ -388,7 +391,7 @@ def _set_approach_questionnaire_context(conf, phase):
     """Goal and neutral name for the block's questionnaire (item G1 shows the goal again). With goal_scope "study" the
     goal is the study's one goal and its label says just "Your goal"; with "block" it is the block's own goal. A study
     without a goal (require_goal false) drops the goal reminder and item G1 from the page (GOAL_ASKED)."""
-    approach = phase_display_name(conf, phase, fallback=approach_label(phase)) or ""
+    approach = phase_name_in_sentence(conf, phase, fallback=approach_label(phase)) or ""
     session["questionnaire_context"] = {
         "APPROACH": approach,
         "GOAL": goals.goal_for_block(conf, phase) or "(no goal was stated)",
@@ -398,12 +401,25 @@ def _set_approach_questionnaire_context(conf, phase):
 
 
 def _block_letters(conf):
-    """The neutral letter of each block in the order the participant met them (e.g. ["B", "A", "C"])."""
+    """The neutral letter of each block in the order the participant met them (e.g. ["B", "A", "C"]): the keys of the
+    final comparison's answers, whatever name the participant reads (approach_naming)."""
     letters = []
     for phase in range(len(get_effective_models(conf))):
-        name = phase_display_name(conf, phase, fallback=approach_label(phase)) or approach_label(phase)
-        letters.append(name.replace("Approach ", "", 1).strip())
+        letter = phase_letter(conf, phase)
+        if not letter:  # no assignment: the letter of the block's place, as the name without an assignment
+            letter = approach_label(phase).replace("Approach ", "", 1).strip()
+        letters.append(letter)
     return letters
+
+
+def _block_names(conf):
+    """{letter: name} for the final comparison of a study that shows the approaches by name (approach_naming "names"),
+    else None (the options then read "Approach A", ...)."""
+    if approach_naming_of(conf) != "names":
+        return None
+    letters = _block_letters(conf)
+    return {letter: phase_display_name(conf, phase, fallback=approach_label(phase)) or approach_label(phase)
+            for phase, letter in enumerate(letters)}
 
 
 def _set_final_questionnaire_context(conf):
@@ -418,9 +434,11 @@ def _set_final_questionnaire_context(conf):
     study_goal = goals.scope_of(conf) == "study"
     asks_goal = goals.goal_required(conf)  # a study without a goal shows none in the recall aid
     blocks = []
+    letters = _block_letters(conf)
     for phase in range(len(models)):
         block = {
             "name": phase_display_name(conf, phase, fallback=approach_label(phase)) or "",
+            "label": letters[phase] if phase < len(letters) else "",
             "goal": None if (monitoring and study_goal) or not asks_goal else goals.goal_for_block(conf, phase),
             "steered": recall.steering_line(model_page_control(conf, models[phase])[0]) if steered else "",
         }
@@ -441,7 +459,7 @@ def _set_final_questionnaire_context(conf):
         "RECALL_HTML": recall_html,
         "RECALL_INTRO": ("Here are the movies you selected in each approach." if monitoring
                          else "Here is what you asked for and what you got in each approach."),
-        "RANKING_HTML": ranking.render_comparison_html(_block_letters(conf), comparison),
+        "RANKING_HTML": ranking.render_comparison_html(_block_letters(conf), comparison, names=_block_names(conf)),
         "COMPARISON_HINT": ranking.HINTS[comparison],
     }
 
@@ -544,7 +562,7 @@ def next_phase():
     models = get_effective_models(conf)
     current_phase = session.get("current_phase", 0)
     next_phase_idx = current_phase + 1
-    current_phase_model_name = phase_display_name(
+    current_phase_model_name = phase_name_in_sentence(
         conf,
         current_phase,
         fallback=get_active_model_config(conf, current_phase).get(

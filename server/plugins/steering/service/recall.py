@@ -133,9 +133,9 @@ def render_selected_recall_html(blocks: List[Dict], study_goal: str = "", rounds
         steered = block.get("steered") or ""
         goal = block.get("goal") or ""
         parts.append(
-            '<div class="card mb-3 recall-block"><div class="card-body">'
+            '<div class="card mb-3 recall-block"%s><div class="card-body">'
             '<h5 class="card-title">%s</h5>%s%s<div class="recall-thumbs">'
-            % (html.escape(block.get("name") or ""),
+            % (_label_attr(block), html.escape(block.get("name") or ""),
                '<p class="recall-steered">%s</p>' % html.escape(steered) if steered else "",
                '<p class="recall-goal"><strong>Your goal:</strong> <em>%s</em></p>' % html.escape(goal) if goal else "")
         )
@@ -147,6 +147,12 @@ def render_selected_recall_html(blocks: List[Dict], study_goal: str = "", rounds
         parts.append("</div></div></div>")
     parts.append("</div>")
     return "".join(parts)
+
+
+def _label_attr(block: Dict) -> str:
+    """`` data-label="B"`` when the block carries its letter (``label``, the key of its answers below), else nothing."""
+    label = str(block.get("label") or "").strip()
+    return ' data-label="%s"' % html.escape(label) if label else ""
 
 
 def render_recall_html(blocks: List[Dict], show_goal: bool = True) -> str:
@@ -161,10 +167,10 @@ def render_recall_html(blocks: List[Dict], show_goal: bool = True) -> str:
         # the look is study.css section 13 (no inline styles): the name and how it was steered on one line, the goal,
         # then the last list's posters with their titles
         parts.append(
-            '<div class="card mb-3 recall-block"><div class="card-body">'
+            '<div class="card mb-3 recall-block"%s><div class="card-body">'
             '<h5 class="card-title">%s</h5>%s%s'
             '<div class="recall-thumbs">'
-            % (html.escape(block.get("name") or ""),
+            % (_label_attr(block), html.escape(block.get("name") or ""),
                '<p class="recall-steered">%s</p>' % html.escape(steered) if steered else "", goal_line)
         )
         for item in block.get("items") or []:

@@ -52,6 +52,7 @@ How the study was shown, as the app acted on it. No participant data.
 | Setting | Meaning |
 |---|---|
 | `allow_finish_early` | Whether the participant could end a block with 'Finish with this list' (default false). |
+| `approach_naming` | How participants were told which approach a block is: `letters` (Approach A, B, C by a random mapping per participant; also every export before 2026-12-28, where the setting did not exist) or `names` (each approach under its configured name, the model_names of the event approach-order-assigned). In both, approach_labels gives the participant's letter of every approach: the key of its answers on the final page and the order of the options there. Added 2026-12-28. |
 | `candidate_movies` | Which movies a list could recommend, the same in every approach: `all` (the whole catalogue; also every export before 2026-12-25, where the setting did not exist) or `reviewed` (only the movies that have reviews, the movies of the text-bridge artefact); `invalid` marks a mistyped setting, with which no list was built. Each list event repeats it with the counts in debug.candidates (setting, catalogue, allowed). Added 2026-12-25. |
 | `click_history_editable` | Whether earlier marks of the click condition could be taken out in Previous adjustments (default true). |
 | `final_comparison_format` | `best_worst`: the final comparison asks best and worst per criterion; `ranking`: the ranking grid. |

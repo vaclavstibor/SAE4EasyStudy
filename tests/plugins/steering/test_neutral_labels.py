@@ -88,6 +88,8 @@ def test_steering_page_and_questionnaire_use_the_helper():
     root = Path(__file__).resolve().parents[3] / "server/plugins/steering"
     controller = (root / "service/session_controller.py").read_text(encoding="utf-8")
     study = (root / "routes/study.py").read_text(encoding="utf-8")
-    assert controller.count("phase_display_name(") >= 2
-    assert "next_phase_name = phase_display_name(" in controller
-    assert "current_phase_model_name = phase_display_name(" in study
+    assert controller.count("phase_display_name(") >= 1
+    # inside a sentence ("Continue to ...", "Questionnaire for ..."): the same name, with the article when it is a
+    # configured name (approach_naming "names", 2026-12-28)
+    assert "next_phase_name = phase_name_in_sentence(" in controller
+    assert "current_phase_model_name = phase_name_in_sentence(" in study

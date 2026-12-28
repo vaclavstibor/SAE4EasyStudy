@@ -125,11 +125,18 @@ cd /app
 echo "Initializing database schema..."
 python /app/server/scripts/init_db.py
 
+# --keep-alive: the host's proxy keeps its connection to the app open and sends the participant's next request on it.
+# gunicorn's default closes an idle connection after 2 s; a request sent in that instant is answered 502 by the proxy,
+# and a POST is not sent again. Rehearsal on the server, 2026-12-28: all six logged 502 answers followed a pause of
+# 1.9 to 2.5 s (of 1,378 POST requests, 127 had such a pause), and one more hit a questionnaire form, whose
+# participant saw the proxy's error page. The app now keeps an idle connection longer than a proxy does, so the
+# proxy closes first. An idle connection holds no worker thread (gthread keeps it in its poller).
 exec python -m gunicorn \
   -w "${GUNICORN_WORKERS:-1}" \
   -k gthread --threads "${GUNICORN_THREADS:-8}" \
   --bind "0.0.0.0:${PORT:-5000}" \
   --timeout "${GUNICORN_TIMEOUT:-300}" \
+  --keep-alive "${GUNICORN_KEEPALIVE:-620}" \
   --preload \
   --log-level "${GUNICORN_LOG_LEVEL:-info}" \
   --access-logfile - \

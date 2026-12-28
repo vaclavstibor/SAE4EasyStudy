@@ -310,6 +310,16 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     old["text_steering"].pop("composition_mode")
     for m in old["models"]:
         m.pop("text_composition_mode", None)
+    # the approaches are shown under their names (supervisor and author, 2026-12-28): the option, the three names and the
+    # one sentence of the introduction that names them; nothing else of the file differs
+    assert new.pop("approach_naming") == "names" and "approach_naming" not in old
+    assert [m["name"] for m in new["models"]] == ["Slider Approach", "Textual Approach", "Example Approach"]
+    for m, earlier_m in zip(new["models"], old["models"]):
+        m["name"] = earlier_m["name"]
+    named = "The approaches are called the Slider Approach, the Textual Approach and the Example Approach."
+    lettered = "The approaches are called Approach A, Approach B and Approach C."
+    assert named in new["text_overrides"]["study_intro"] and lettered in old["text_overrides"]["study_intro"]
+    new["text_overrides"]["study_intro"] = new["text_overrides"]["study_intro"].replace(named, lettered)
     assert new == old
 
 
@@ -326,6 +336,16 @@ def test_the_config_with_the_earlier_catalogue_differs_in_the_catalogue_only():
     assert new.pop("candidate_movies") == "reviewed" and "candidate_movies" not in earlier
     # written out in the study's file only; the earlier file gets the same value from the default
     assert new.pop("prefill_starting_selection") is True and "prefill_starting_selection" not in earlier
+    # the approaches are shown under their names (supervisor and author, 2026-12-28): the option, the three names and the
+    # one sentence of the introduction that names them; nothing else of the file differs
+    assert new.pop("approach_naming") == "names" and "approach_naming" not in earlier
+    assert [m["name"] for m in new["models"]] == ["Slider Approach", "Textual Approach", "Example Approach"]
+    for m, earlier_m in zip(new["models"], earlier["models"]):
+        m["name"] = earlier_m["name"]
+    named = "The approaches are called the Slider Approach, the Textual Approach and the Example Approach."
+    lettered = "The approaches are called Approach A, Approach B and Approach C."
+    assert named in new["text_overrides"]["study_intro"] and lettered in earlier["text_overrides"]["study_intro"]
+    new["text_overrides"]["study_intro"] = new["text_overrides"]["study_intro"].replace(named, lettered)
     assert new == earlier
 
 

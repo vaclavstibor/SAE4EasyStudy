@@ -54,6 +54,19 @@ SELECTION_SCOPES = ("every_list", "legacy")
 #: The final page's comparison of the approaches: "best_worst" (default) two single-choice questions per criterion;
 #: "ranking" the earlier ranking grid.
 FINAL_COMPARISON_FORMATS = ("best_worst", "ranking")
+# How a participant is told which approach a block is (study option approach_naming; supervisor and author 2026-12-28).
+# "letters" (the default, every study before): Approach A, B, C by a random mapping per participant, so a block is never
+# named after its interface. A participant then meets e.g. C, A, B and has to remember which letter was which.
+# "names": each approach under its configured name (models[i].name, e.g. "Slider Approach"), on every page, in the
+# dashboard and in the data alike. In both cases the order of the answer options of the final comparison is the
+# participant's random mapping (approach_labels), and the order of the blocks is the counterbalanced order.
+APPROACH_NAMINGS = ("letters", "names")
+
+
+def approach_naming_of(conf) -> str:
+    """``approach_naming`` of a study: "names", else "letters" (absent or unknown)."""
+    value = str((conf or {}).get("approach_naming") or "").strip().lower()
+    return value if value in APPROACH_NAMINGS else APPROACH_NAMINGS[0]
 #: One goal for the whole study ("study", default) or one per block ("block", the earlier behaviour).
 GOAL_SCOPES = ("study", "block")
 DEFAULT_GRID_ROWS = 2
@@ -509,6 +522,27 @@ def _choice_error(conf, key, allowed):
     return None
 
 
+TWO_WAY_FINAL_QUESTIONNAIRE = "sae_interface_study_final_questionnaire.html"  # asks about "Approach A" and "Approach B"
+
+
+def approach_names_error(conf):
+    """A message when a study that shows the approaches by name (approach_naming "names") cannot do so, else None:
+    every approach needs a name, no two the same (the participant tells them apart by it on the final page), and the
+    final page must not be the two-way one, which prints letters."""
+    if approach_naming_of(conf) != "names":
+        return None
+    models = [m for m in ((conf or {}).get("models") or []) if isinstance(m, dict)]
+    names = [str(m.get("name") or "").strip() for m in models]
+    if any(not name for name in names):
+        return "approach_naming is names: every approach needs a name (participants see it)."
+    if len({name.lower() for name in names}) != len(names):
+        return "approach_naming is names: two approaches have the same name (participants see the names)."
+    if str((conf or {}).get("questionnaire_file") or "").strip() == TWO_WAY_FINAL_QUESTIONNAIRE:
+        return ("approach_naming is names, but the final questionnaire %s asks about Approach A and B; "
+                "use letters for this study." % TWO_WAY_FINAL_QUESTIONNAIRE)
+    return None
+
+
 def config_errors(conf) -> list:
     """Every problem the study creation refuses (a list of messages; empty = fine): the list size and the grid, and the
     values of the interface keys (selection_scope, final_comparison_format, goal_scope)."""
@@ -517,6 +551,8 @@ def config_errors(conf) -> list:
         list_size_error(conf) if grid_rows_error(conf) is None else None,
         _choice_error(conf, "selection_scope", SELECTION_SCOPES),
         _choice_error(conf, "final_comparison_format", FINAL_COMPARISON_FORMATS),
+        _choice_error(conf, "approach_naming", APPROACH_NAMINGS),
+        approach_names_error(conf),
         _choice_error(conf, "goal_scope", GOAL_SCOPES),
     ]
     return [p for p in problems if p]
@@ -579,6 +615,7 @@ def normalize_study_config(conf):
         if str(conf.get("final_comparison_format") or "").strip().lower() in FINAL_COMPARISON_FORMATS
         else FINAL_COMPARISON_FORMATS[0]
     )
+    conf["approach_naming"] = approach_naming_of(conf)
     conf["grid_rows"] = grid_rows_of(conf)
     conf["click_history_editable"] = bool(conf.get("click_history_editable", True))
     # the starting list is the same in every block: from the second block on its selection opens filled in with what

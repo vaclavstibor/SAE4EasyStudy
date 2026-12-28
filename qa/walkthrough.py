@@ -180,8 +180,11 @@ class Walkthrough:
         self.step_name = "setup"
         self.name_to_id = {}
         self.sig_to_id = {}
-        self.label_to_condition = {}   # neutral label shown ("A") -> config approach id
+        self.label_to_condition = {}   # the participant's letter ("A") -> config approach id
         self.current_label = ""
+        self.approach_naming = "letters"   # study option: "letters" (Approach A, B, C) or "names" (the configured names)
+        self.id_to_name = {}           # config approach id -> configured name
+        self.label_to_name = {}        # the participant's letter -> the name the pages show for it
         self.text_requests = 0
         self.clause_removals = 0
         self.early_finishes = 0
@@ -595,7 +598,10 @@ class Walkthrough:
             page.wait_for_selector("#goal")
             self.settle(page)
             heading = page.inner_text("#goal-title").strip()
-            if not re.fullmatch(r"Approach [A-Z]", heading):
+            if self.approach_naming == "names":
+                if heading not in self.id_to_name.values():
+                    self.issue("the goal page does not show an approach's name", heading)
+            elif not re.fullmatch(r"Approach [A-Z]", heading):
                 self.issue("the goal page does not show a neutral label", heading)
             self.shoot(page, "goal_page")
             if page.get_attribute("#goal", "maxlength") != "200":
@@ -617,13 +623,39 @@ class Walkthrough:
             name = page.inner_text(".page-header h1").strip()
         except Exception as exc:
             self.issue("approach heading not found", short(exc))
-        if not re.fullmatch(r"Approach [A-Z]", name) and self.neutral_expected:
-            self.issue("the steering page does not show a neutral label", name)
         sig = self.interface_signature(page)
         approach_id = self.name_to_id.get(name) or self.sig_to_id.get(sig) or slug(name or "approach")
-        self.current_label = name.replace("Approach ", "")
-        self.label_to_condition[self.current_label] = approach_id
+        self.note_block(page, ".page-header h1", name, sig, approach_id)
         return f"a{index}_{approach_id}"
+
+    def note_block(self, page, title_selector, name, sig, approach_id):
+        """Remember the letter and the name of the block on screen, and check that the name is the right kind: a neutral
+        letter label, or (study option approach_naming "names") the configured name of the interface on screen."""
+        letter = ""
+        try:
+            letter = (page.get_attribute(title_selector, "data-label") or "").strip()
+        except Exception:
+            pass
+        if self.approach_naming == "names":
+            by_interface = self.sig_to_id.get(sig)
+            if name not in self.id_to_name.values():
+                self.issue("the steering page does not show an approach's name", name)
+            elif by_interface and self.id_to_name.get(by_interface) != name:
+                self.issue("the name shown is not the name of the interface on screen",
+                           "%r on the %s interface" % (name, sig))
+            if not letter:
+                self.issue("the steering page does not carry the block's letter", name)
+        elif not re.fullmatch(r"Approach [A-Z]", name) and self.neutral_expected:
+            self.issue("the steering page does not show a neutral label", name)
+        self.current_label = letter or name.replace("Approach ", "")
+        self.label_to_condition[self.current_label] = approach_id
+        self.label_to_name[self.current_label] = name
+
+    def shown(self, letter):
+        """What the pages show for the block with this letter: its name in a study with names, else 'Approach <letter>'."""
+        if self.approach_naming == "names" and self.label_to_name.get(letter):
+            return self.label_to_name[letter]
+        return "Approach %s" % letter
 
     def interface_signature(self, page):
         """sliders / text / hybrid / examples, read from the page (the neutral label hides the condition)."""
@@ -1460,7 +1492,10 @@ class Walkthrough:
                                       or page.locator("#goal-reminder-text").count()):
             self.issue("the block questionnaire shows the goal item although no goal is asked")
         heading = page.inner_text(".questionnaire-title").strip()
-        if self.neutral_expected and not re.search(r"Approach [A-Z]\b", heading):
+        if self.approach_naming == "names":
+            if ("the " + self.shown(self.current_label)) not in heading:
+                self.issue("the block questionnaire does not name the approach just used", heading)
+        elif self.neutral_expected and not re.search(r"Approach [A-Z]\b", heading):
             self.issue("the block questionnaire does not show the neutral label", heading)
         shown = page.inner_text("#goal-reminder-text").strip() if page.locator("#goal-reminder-text").count() else ""
         if self.require_goal and shown != GOAL_TEXT:
@@ -1478,21 +1513,21 @@ class Walkthrough:
             self.issue("recall aid does not show every block", "%d of %d" % (blocks, self.n_models))
         recall_text = page.inner_text("#recall-aid") if blocks else ""
         for heading in self.label_to_condition:
-            if f"Approach {heading}" not in recall_text:
-                self.issue(f"recall aid does not name Approach {heading}")
+            if self.shown(heading) not in recall_text:
+                self.issue(f"recall aid does not name {self.shown(heading)}")
         if self.require_goal and recall_text.count(GOAL_TEXT) != blocks:
             self.issue("recall aid does not show each block's goal")
         if not self.require_goal and "Your goal" in recall_text:
             self.issue("recall aid shows a goal although no goal is asked")
         if self.recall_steering_line:  # Q3: each block says how it was steered, from its own condition
             found = page.evaluate("""() => Array.from(document.querySelectorAll('#recall-aid .recall-block')).map(b => [
-                (b.querySelector('.card-title')?.textContent || '').replace('Approach ', '').trim(),
+                b.dataset.label || (b.querySelector('.card-title')?.textContent || '').replace('Approach ', '').trim(),
                 (b.querySelector('.recall-steered')?.textContent || '').trim()])""")
             for letter, line in found:
                 sig = self.id_to_sig.get(self.label_to_condition.get(letter, ""), "")
                 want = RECALL_LINES.get(sig, "")
                 if not want or line != want:
-                    self.issue(f"recall aid line of Approach {letter} is {line!r}, expected {want!r} ({sig})")
+                    self.issue(f"recall aid line of {self.shown(letter)} is {line!r}, expected {want!r} ({sig})")
             self.api("recall steering lines", None, {"found": found})
         if page.locator("#ranking").count():
             self.rank_approaches(page)
@@ -1516,7 +1551,7 @@ class Walkthrough:
         """Rows in the fixed order A, B, C (not the block order), a tie cleared by the page, then RANK_CHOICES."""
         rows = page.evaluate("""() => Array.from(document.querySelector('#ranking .ranking-question')
             .querySelectorAll('th[scope=row]')).map(e => e.textContent.trim())""")
-        fixed = ["Approach %s" % lab for lab in sorted(self.label_to_condition)]
+        fixed = [self.shown(lab) for lab in sorted(self.label_to_condition)]
         if rows != fixed:
             self.issue("the ranking rows are not in the fixed order A, B, C", "%s vs %s" % (rows, fixed))
         cell = lambda field, label, place: page.locator(  # noqa: E731
@@ -1603,6 +1638,7 @@ class Walkthrough:
             return
         models = conf.get("models") or []
         self.neutral_expected = len(models) > 1 and bool(conf.get("randomize_approach_order", True))
+        self.approach_naming = "names" if str(conf.get("approach_naming") or "").strip().lower() == "names" else "letters"
         self.n_models = max(1, len(models))
         self.require_goal = bool(conf.get("require_goal"))
         self.recall_steering_line = bool(conf.get("recall_steering_line"))
@@ -1611,6 +1647,7 @@ class Walkthrough:
         for idx, model in enumerate(models):
             name = model.get("name") or f"Approach {chr(65 + idx)}"
             self.name_to_id[name] = slug(model.get("id") or name)
+            self.id_to_name[slug(model.get("id") or name)] = name
             mods = set(model.get("enabled_modalities") or [])
             sig = ("hybrid" if {"sliders", "text"} <= mods else "text" if "text" in mods
                    else "examples" if "examples" in mods else "sliders")

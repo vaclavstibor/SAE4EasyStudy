@@ -262,3 +262,15 @@ def test_gunicorn_serves_with_threads_and_a_finite_timeout(script):
     text = (Path(__file__).resolve().parents[2] / script).read_text()
     assert "-k gthread" in text
     assert "GUNICORN_TIMEOUT:-0}" not in text
+
+
+def test_the_deployed_server_keeps_an_idle_connection_longer_than_a_proxy_does():
+    """gunicorn's default keep-alive of 2 s against a proxy that reuses its connection: a POST sent in the instant
+    of the close is answered 502 (rehearsal on the server, 2026-12-28)."""
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[2] / "server/docker-entrypoint.sh").read_text()
+    start = text[text.index("exec python -m gunicorn"):]
+    found = re.search(r'--keep-alive "\$\{GUNICORN_KEEPALIVE:-(\d+)\}" \\\n', start)
+    assert found and int(found.group(1)) >= 120

@@ -50,7 +50,7 @@ from ..study_config import (
     step_state_of,
 )
 from . import audit, block_finish, click_history, example_marks, goals, selections, steering_state, text_requests
-from .participation import get_effective_models, phase_display_name
+from .participation import get_effective_models, phase_display_name, phase_letter, phase_name_in_sentence
 
 
 def _default_config(interaction_mode="cumulative"):
@@ -216,7 +216,7 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
         session["active_model_config"] = active_model
     next_phase_name = ""
     if is_sequential and current_phase + 1 < len(models):
-        next_phase_name = phase_display_name(
+        next_phase_name = phase_name_in_sentence(  # read in "Continue to ..."
             conf,
             current_phase + 1,
             fallback=models[current_phase + 1].get("name", f"Model {chr(66 + current_phase)}"),
@@ -437,6 +437,9 @@ def build_steering_page_context(get_min_resolution_settings, phase_questionnaire
             if is_sequential
             else active_model_cfg.get("name", tr("sae_steering_title"))
         ),
+        # the participant's letter of this block (the key of its answers on the final page); never shown, carried as an
+        # attribute of the title so that a study that shows names can still be followed by letter
+        "approach_letter": (phase_letter(conf, current_phase) or "") if is_sequential else "",
         "features": features,
         "iteration": session.get("iteration", 1),
         "max_iterations": max_iterations,

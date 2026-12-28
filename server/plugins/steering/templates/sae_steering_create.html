@@ -383,6 +383,11 @@
             return JSON.parse(JSON.stringify(value));
         }
 
+        // Whether participants of a study with this config read the approaches' names (else Approach A, B, ...).
+        function showsNames(config) {
+            return !!config && config.approach_naming === 'names' && config.questionnaire_file !== QUESTIONNAIRES.twoWay;
+        }
+
         function approachLabel(index) {
             return index < 26 ? `Approach ${String.fromCharCode(65 + index)}` : `Approach ${index + 1}`;
         }
@@ -655,6 +660,9 @@
                 if (!Object.keys(conf.text_overrides).length) delete conf.text_overrides;
             }
             if (form.final_questionnaire) conf.questionnaire_file = form.final_questionnaire; else delete conf.questionnaire_file;
+            // approaches shown by name (approach_naming "names"): not with the two-way final page, which asks about
+            // "Approach A" and "Approach B"; such a study shows the letters on every page
+            if (!showsNames(conf)) delete conf.approach_naming;
             conf.dataset = legacy.dataset;
             return withRecruitment(conf, recruitment);
         }
@@ -965,13 +973,15 @@
 
         function renderApproaches() {
             const n = form.approaches.length;
+            const named = showsNames({ approach_naming: base.approach_naming, questionnaire_file: form.final_questionnaire });
+            const who = named ? 'participants see it' : 'only you see it';
             document.getElementById('approach-configs').innerHTML = `
-                <div class="appr head"><div></div><div>Name (only you see it)</div><div>Interface</div><div></div></div>`
+                <div class="appr head"><div></div><div>Name (${who})</div><div>Interface</div><div></div></div>`
                 + form.approaches.map((a, i) => `
                 <div class="appr" data-approach="${i}">
                     <div class="letter">${String.fromCharCode(65 + i)}</div>
                     <input type="text" class="input" id="approach-name-${i}" value="${escapeHtml(a.name)}"
-                        aria-label="${approachLabel(i)}: name (only you see it; participants see ${approachLabel(i)})"
+                        aria-label="${approachLabel(i)}: name (${named ? who : who + '; participants see ' + approachLabel(i)})"
                         onchange="setApproachName(${i}, this.value)">
                     <select class="input" id="approach-control-${i}" aria-label="${approachLabel(i)}: interface"
                         onchange="setApproachControl(${i}, this.value)">${controlOptions(a.control)}</select>
@@ -981,7 +991,8 @@
             document.getElementById('add-approach').disabled = n >= MAX_APPROACHES;
             const letters = form.approaches.map((_, i) => approachLabel(i).replace('Approach ', ''));
             const listed = letters.length > 1 ? `${letters.slice(0, -1).join(', ')} and ${letters[letters.length - 1]}` : letters[0];
-            document.getElementById('approach-order-note').textContent = `Participants see Approach ${listed}.`;
+            document.getElementById('approach-order-note').textContent = named
+                ? 'Participants see these names; each needs its own.' : `Participants see Approach ${listed}.`;
             renderQuestionnaires();
             refreshTextEvidenceInfo();
             refresh();

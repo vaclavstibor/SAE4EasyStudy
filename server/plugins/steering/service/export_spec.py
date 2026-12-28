@@ -9,6 +9,7 @@ from server.platform.eventlog.export import register_export_table, register_mani
 # longer settings of the page.
 from ..study_config import (  # noqa: E402
     FINAL_COMPARISON_FORMATS,
+    approach_naming_of,
     candidate_movies_of,
     grid_rows_of,
     normalize_slider_pool,
@@ -59,6 +60,14 @@ register_manifest_setting(
     lambda value: (str(value).strip().lower() if str(value or "").strip().lower() in FINAL_COMPARISON_FORMATS
                    else FINAL_COMPARISON_FORMATS[0]),
     "`best_worst`: the final comparison asks best and worst per criterion; `ranking`: the ranking grid.",
+)
+register_manifest_setting(
+    "approach_naming", lambda value: approach_naming_of({"approach_naming": value}),
+    "How participants were told which approach a block is: `letters` (Approach A, B, C by a random mapping per "
+    "participant; also every export before 2026-12-28, where the setting did not exist) or `names` (each approach under "
+    "its configured name, the model_names of the event approach-order-assigned). In both, approach_labels gives the "
+    "participant's letter of every approach: the key of its answers on the final page and the order of the options "
+    "there. Added 2026-12-28.",
 )
 register_manifest_setting(
     "grid_rows", lambda value: grid_rows_of({"grid_rows": value}),
