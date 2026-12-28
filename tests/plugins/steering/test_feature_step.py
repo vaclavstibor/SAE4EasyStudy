@@ -299,6 +299,10 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     old["text_overrides"]["study_intro"] = old["text_overrides"]["study_intro"].replace(goal_li, "")
     # the slider catalogue of the intended study (author, 2026-12-13); the earlier one is study_s_t_c_feature_224.json
     assert new.pop("slider_pool") == "intervention_aware" and old.pop("slider_pool") == "not_mixed"
+    # every list recommends only among the movies with reviews (author, 2026-12-25); the old configuration: all movies
+    assert new.pop("candidate_movies") == "reviewed" and "candidate_movies" not in old
+    # the code's default made explicit (2026-12-27: the file is frozen by checksum)
+    assert new.pop("prefill_starting_selection") is True and "prefill_starting_selection" not in old
     models = {m["id"]: m for m in new["models"]}
     assert models["t"]["text_bridge"].pop("step_norm") == ETA and models["c"]["example_step"].pop("step_norm") == ETA
     # the word is "accumulate" in the file, after the normaliser and in the route (test below)
@@ -318,7 +322,24 @@ def test_the_config_with_the_earlier_catalogue_differs_in_the_catalogue_only():
     earlier = json.loads((qa / "study_s_t_c_feature_224.json").read_text(encoding="utf-8"))
     new.pop("_comment"), earlier.pop("_comment")
     assert new.pop("slider_pool") == "intervention_aware" and earlier.pop("slider_pool") == "not_mixed"
+    # and, since 2026-12-25, in the candidates: the earlier configuration recommends among all movies, as it did
+    assert new.pop("candidate_movies") == "reviewed" and "candidate_movies" not in earlier
+    # written out in the study's file only; the earlier file gets the same value from the default
+    assert new.pop("prefill_starting_selection") is True and "prefill_starting_selection" not in earlier
     assert new == earlier
+
+
+def test_the_written_prefill_key_changes_nothing_the_application_reads():
+    import json
+    from pathlib import Path
+
+    from server.plugins.steering.study_config import normalize_study_config
+
+    written = json.loads((Path(__file__).resolve().parents[3] / "qa/configs/study_s_t_c_feature.json").read_text(
+        encoding="utf-8"))
+    without = {k: v for k, v in written.items() if k != "prefill_starting_selection"}
+    assert len(without) == len(written) - 1
+    assert normalize_study_config(written) == normalize_study_config(without)
 
 
 # -- strength per user action (step_per_action; 2026-12-10) -------------------------------------------------------

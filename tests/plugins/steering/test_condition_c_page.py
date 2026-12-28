@@ -59,7 +59,7 @@ def test_t_and_c_draw_the_same_bars():
     draw = _function_source("renderExampleBars")
     assert "conceptBarsHtml(exampleShown" in draw
     # C's bars have their heading and show only while a mark is in force
-    assert "What your picks change" in draw and "rows.length ? conceptBarsHtml(" in draw
+    assert "What your picks are about" in draw and "What your picks change" not in draw and "rows.length ? conceptBarsHtml(" in draw
 
 
 def test_the_marks_are_separate_from_the_selection_and_reach_the_server():

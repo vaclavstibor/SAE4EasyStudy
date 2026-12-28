@@ -452,7 +452,7 @@ _STOP = frozenset(
 _NEGATIVE_CUES = frozenset(
     "less no not without fewer avoid never dont don hate dislike except minus".split()
 )
-_POSITIVE_CUES = frozenset("more extra plus add want love".split())
+_POSITIVE_CUES = frozenset("more extra plus add want".split())
 _TITLE_CUES = ("like ", "similar to ", "something like ")
 # Sentence punctuation and "but" always end a clause. A comma ends one only under the rule in
 # ``_comma_clauses``; a line break is white space (normalised away before parsing).
@@ -462,10 +462,26 @@ _WHITESPACE_RE = re.compile(r"\s+")
 _CUES = _NEGATIVE_CUES | _POSITIVE_CUES
 _AND_SPLIT_RE = re.compile(r"\s+and\s+")
 _CUE_SPLIT_RE = re.compile(
-    r"\s+(?=(?:%s)\b)" % "|".join(sorted(_NEGATIVE_CUES | _POSITIVE_CUES)), re.IGNORECASE
+    r"\s+(?=(?:%s)\b|(?:i|we)(?:['\u2019]?d)?\s+(?:(?:would|really|also|just|do)\s+)*love\b)"
+    % "|".join(sorted(_NEGATIVE_CUES | _POSITIVE_CUES)), re.IGNORECASE
 )
 # "like" after a subject or an adverb is the verb ("I'd like action"), not "like <title>".
 _VERB_LIKE_RE = re.compile(r"\b(?:i|d|we|you|they|would|really|also|just|do|t)\s+$")
+# "love" is a cue only as a verb, after the same words ("I love dark thrillers" asks for more dark
+# thrillers). Anywhere else it is a content word: "a love story", "no love stories", "war and love".
+_LOVE_RE = re.compile(r"\blove\b", re.IGNORECASE)
+
+
+_LOVE_OPENS_RE = re.compile(r"love\s+(?!(?:stor|triangle|affair|interest|letter|song|and\b|or\b|is\b|in\b))\w")
+
+
+def _verb_love_as_cue(text: str) -> str:
+    """``text`` with the verb "love" replaced by the positive cue "want" and the noun "love" left alone.
+    A view for reading the sign and for dropping the verb from the embedded words; the phrase that is
+    shown and logged keeps the words as typed."""
+    low = text.lower()
+    return _LOVE_RE.sub(lambda m: "want" if _VERB_LIKE_RE.search(low[: m.start()]) or (
+        not low[: m.start()].strip() and _LOVE_OPENS_RE.match(low[m.start():])) else m.group(0), text)
 
 
 def _tokens(text: str) -> List[str]:
@@ -554,17 +570,29 @@ def _starts_with_cue(text: str) -> bool:
     return bool(toks) and toks[0] in _CUES
 
 
+# A part after a comma that opens with one of the intensity words below is a request of its own ("a bit of comedy",
+# "a lot of action", "very dark thrillers"): the sign of the list before it does not pass on to it.
+_QUANTITY_START_RE = re.compile(
+    r"(?:a|an|slightly|somewhat|much|very|really|way|some|something|lots|plenty|i|we|give|show|just|only|maybe|perhaps"
+    r"|preferably|rather|instead|mostly|mainly|like|similar|with|set|focus|looking|let)\b", re.IGNORECASE)
+
+
 def _comma_clauses(chunk: str) -> List[str]:
     """Split a chunk at commas, but only where a clause really ends: the words since the
     previous separator contain a cue word, or the words after the comma begin with one.
-    Otherwise the comma only lists adjectives ("slow, atmospheric science fiction")."""
+    Otherwise the comma only lists adjectives ("slow, atmospheric science fiction").
+    Once a comma has ended a clause, every later comma of the sentence separates items of a
+    list ("less romance, violence, gore" is three phrases, as with "and"), so a part that opens
+    a new request ("..., violence, some action") is never glued to the item before it."""
     segs = [s.strip() for s in _COMMA_RE.split(chunk) if s.strip()]
     out: List[str] = []
     cur = ""
+    listing = False
     for seg in segs:
         if not cur:
             cur = seg
-        elif _has_cue(cur) or _starts_with_cue(seg):
+        elif listing or _has_cue(_verb_love_as_cue(cur)) or _starts_with_cue(seg):
+            listing = True
             out.append(cur)
             cur = seg
         else:
@@ -585,24 +613,30 @@ def parse_request(
     carries to the next phrase and is dropped at the end of the request. Inside a clause, a cue word
     starts a new phrase with its own sign: negative cues ("less", "no",
     "without", ...) lower, positive cues ("more", "want", ...) raise, so
-    "comedy without romance" raises comedy and lowers romance. Words before the
-    first cue and parts joined by "and" inherit the sign of the previous phrase
-    ("less romance and violence" lowers both). A "like <title>" reference that
+    "comedy without romance" raises comedy and lowers romance. The sign then stays
+    until the next cue word or the end of the sentence: a phrase without a cue word,
+    after "and" or after a comma, inherits the sign of the phrase before it ("less
+    romance and violence" and "less romance, violence and gore" lower every item);
+    a new sentence, "but", and a part after a comma that opens with a quantity or
+    degree word ("no romance, a bit of comedy") start again with "more". The verb "love" ("I love
+    westerns") counts as the cue "want"; the noun does not. A "like <title>" reference that
     ``is_title`` recognises is kept whole, so cue words inside a title ("like
     No Country for Old Men") do not split it."""
     out = []
     pending = ""  # a cue left dangling at the end of a part: it governs the next phrase
     text = _WHITESPACE_RE.sub(" ", text or "").strip()
     for sentence in _CLAUSE_SPLIT_RE.split(text):
+        sign = +1  # per sentence: a comma does not reset the sign (a list after "less" stays "less")
         for chunk in _comma_clauses(sentence):
-            sign = +1
+            if _QUANTITY_START_RE.match(chunk.strip()):
+                sign = +1  # "no romance, a bit of comedy": a quantity opens a new request, it cannot continue the list
             for part in _AND_SPLIT_RE.split(chunk.strip()):
                 pieces, dangling = _split_part(part, is_title)
                 for piece, cue_text in pieces:
                     if pending and not _has_cue(cue_text):
                         cue_text = f"{pending} {cue_text}"
                     pending = ""
-                    words = set(_TOKEN_RE.findall(cue_text.lower()))
+                    words = set(_TOKEN_RE.findall(_verb_love_as_cue(cue_text).lower()))
                     if words & _NEGATIVE_CUES:
                         sign = -1
                     elif words & _POSITIVE_CUES:

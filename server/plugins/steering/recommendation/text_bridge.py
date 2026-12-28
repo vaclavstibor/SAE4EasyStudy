@@ -31,7 +31,7 @@ import numpy as np
 import re
 import unicodedata
 
-from .latent_steering import _NEGATIVE_CUES, _POSITIVE_CUES, parse_request, read_intensity
+from .latent_steering import _NEGATIVE_CUES, _POSITIVE_CUES, _verb_love_as_cue, parse_request, read_intensity
 
 ARTIFACT_BUILDER = "bench-taste/build_text_bridge_artifact.py"
 ATOM_KINDS = ("unit", "concept", "decoder")
@@ -145,6 +145,27 @@ class TextBridgeArtifact:
             )
         art.validate()
         return art
+
+
+_REVIEWED_MOVIES: Dict[tuple, frozenset] = {}  # (path, size, modification time) -> the artefact's movie ids
+
+
+def reviewed_movie_ids(path: str) -> frozenset:
+    """The catalogue ids of the movies that have reviews: the movies of the artefact's review keys (``movie_ids``,
+    the same file the text approach reads). Only that array is read, once per file. Raises when the file is missing
+    (FileNotFoundError names it) or holds no review keys, so a caller never gets an empty or a guessed set."""
+    stat = os.stat(path)
+    key = (os.path.abspath(path), stat.st_size, stat.st_mtime_ns)
+    ids = _REVIEWED_MOVIES.get(key)
+    if ids is None:
+        with np.load(path) as data:
+            if "movie_ids" not in data.files:
+                raise ValueError(f"{path} holds no review keys (movie_ids); rebuild it with {ARTIFACT_BUILDER}")
+            ids = frozenset(int(m) for m in np.asarray(data["movie_ids"]).ravel())
+        if not ids:
+            raise ValueError(f"{path} lists no movie with reviews; rebuild it with {ARTIFACT_BUILDER}")
+        _REVIEWED_MOVIES[key] = ids  # threads share the cache: the value is returned, never looked up again
+    return ids
 
 
 # -- the bridge -------------------------------------------------------------------------------
@@ -336,6 +357,7 @@ def parse_clauses(text: str, stoplist: Sequence[str] = ()) -> List[dict]:
     text = unicodedata.normalize("NFC", text or "")  # pasted text may be decomposed (NFD); accents stay in the word
     for clause, sign in parse_request(text):
         clean, _mult, negated = read_intensity(clause)  # intensity words are removed and ignored
+        clean = _verb_love_as_cue(clean)  # "I love westerns" -> the cue "want", dropped below; "a love story" keeps "love"
         clean = _APOSTROPHE_RE.sub("", clean)  # "don't" -> "dont" (a cue word), "I'd" -> "id": no "t"/"d" fragments
         if negated:
             sign = -1

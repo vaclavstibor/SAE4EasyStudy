@@ -487,3 +487,18 @@ def test_the_page_holds_every_step_of_the_log_in_order_inside_the_outline(study)
     assert html.count('<li class="stop"') == 1
     _set_active(False)
     assert "e1_easy_to_use 3" in _page(app, p1)                              # closed: the answers are in the step's line
+
+
+def test_a_text_request_sent_with_the_main_button_is_a_request_and_an_undo_is_not():
+    """The rule of the analysis script (study/analysis/load.py): every text event is a new request, whatever button sent
+    it, except an earlier request that Undo put back."""
+    def event(trigger, implicit=False, changed=True):
+        return {"type": "text-steering-parsed", "payload": {"query": "more thrillers", "trigger": trigger,
+                                                            "implicit": implicit, "changed": changed}}
+    button, main, undo = event("button"), event("get-recommendations", implicit=True), event("undo")
+    assert step_tree.step_class(button) == "steer" and step_tree.step_class(main) == "steer"
+    assert step_tree.step_class(undo) == "request"
+    assert step_tree.steering_words([button, main, undo]) == ["2 text requests"]
+    assert step_tree.steering_words([event("get-recommendations", implicit=True, changed=False)]) == ["1 text request found nothing"]
+    facts = rec.record(main)
+    assert "sent with the main button" in json.dumps(facts) and "re-applied" not in json.dumps(facts)

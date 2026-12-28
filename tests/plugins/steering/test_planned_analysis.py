@@ -2,7 +2,8 @@
 
 - the statistics against cases computed by hand (exact sign test, Wilson interval, Holm, Cronbach's alpha, the coding of
   a rating);
-- one participant's record from their events (the first questionnaire counts, a re-applied text request does not);
+- one participant's record from their events (the first questionnaire counts, an undone text request does not);
+- the exclusions and their order, equal to the analysis script of the thesis repository;
 - the whole report on a small data set written here, every figure computed by hand in the comments;
 - the blind rule: an open study's dashboard payload holds none of the values, a closed one holds them.
 
@@ -124,14 +125,16 @@ def _ranks(control, ease=None, quality=None, overall=None):
             "overall": order(overall or "s t c")}
 
 
-def test_a_participants_record_reads_the_first_submission_and_typed_requests_only():
+def test_a_participants_record_reads_the_first_submission_and_new_requests_only():
     evs = _events(ranks=_ranks("s t c"), answers={"s": {"p2a_control": "7"}}, selected=(2, 0, 5),
                   attention=(True, False, None))
     evs.insert(4, {"type": "approach-questionnaire", "approach_index": 0, "approach_id": "s",
                    "payload": {"answers": {"p2a_control": "1"}, "attention_check_passed": False}})   # a second submission
     evs += [{"type": "text-steering-parsed", "approach_index": 1, "approach_id": "t", "payload": {"changed": True}},
             {"type": "text-steering-parsed", "approach_index": 1, "approach_id": "t",
-             "payload": {"changed": True, "implicit": True}},                                         # re-applied: no request
+             "payload": {"changed": True, "implicit": True, "trigger": "get-recommendations"}},       # the main button: a request
+            {"type": "text-steering-parsed", "approach_index": 1, "approach_id": "t",
+             "payload": {"changed": True, "implicit": False, "trigger": "undo"}},                     # an undo: no request
             {"type": "text-steering-parsed", "approach_index": 1, "approach_id": "t", "payload": {"changed": False}},
             {"type": "example-steering-applied", "approach_index": 2, "approach_id": "c",
              "payload": {"more_movie_ids": [], "less_movie_ids": []}},                                # no mark
@@ -143,7 +146,7 @@ def test_a_participants_record_reads_the_first_submission_and_typed_requests_onl
     assert p["blocks"][0]["answers"] == {"p2a_control": "7"} and p["blocks"][0]["attention_passed"] is True
     assert [p["blocks"][i]["selected"] for i in range(3)] == [2, 0, 5]
     assert [p["blocks"][i]["condition"] for i in range(3)] == ["s", "t", "c"]
-    assert p["blocks"][1]["text_found"] == 1 and p["blocks"][2]["example_marked"] == 1
+    assert p["blocks"][1]["text_found"] == 2 and p["blocks"][2]["example_marked"] == 1
     assert p["ranks"][FIELD["control"]] == {"s": 1, "t": 2, "c": 3}
     assert pa.incomplete_reason(p) is None and pa.exclusion_reasons(p) == []
 
@@ -192,7 +195,7 @@ def _people():
         mk(10, _events(ranks=plain), complete_flag=False, time_excluded=True),                 # log, and time too
         mk(11, _events(ranks=plain, attention=(False, False, True))),                          # two failed checks
         mk(12, _events(ranks=plain, selected=(0, 0, 0))),                                      # no selection
-        mk(13, _events(ranks=plain), time_excluded=None),                                      # time not computable
+        mk(13, _events(ranks=plain), time_excluded=None),                                      # a block without a time
     ]
     return [v1, v2, v3, v4] + others
 
@@ -204,12 +207,51 @@ def test_the_participants_table_counts_every_row_once():
     assert table["finished_incomplete"] == 1
     assert table["completers"] == 8 and table["valid"] == 4 and table["target"] == 60
     assert {r["key"]: (r["first"], r["any"]) for r in table["excluded"]} == {
-        "log": (1, 1), "time": (0, 1), "time_undecided": (1, 1), "attention": (1, 1), "no_selection": (1, 1)}
+        "attention": (1, 1), "time": (1, 1), "log": (1, 2), "no_verdict": (0, 0), "no_selection": (1, 1)}
     assert [p["pid"] for p in valid] == [1, 2, 3, 4] and len(completers) == 8
     # every participant is in exactly one row
     nf = table["not_finished"]
     assert (table["duplicates"] + nf["before_first_block"] + sum(nf["in_block"]) + nf["final_page"]
             + table["finished_incomplete"] + table["completers"]) == table["started"]
+    assert table["completers"] - sum(r["first"] for r in table["excluded"]) == table["valid"]
+
+
+def _case(pid=1, **kw):
+    """A complete case without a reason for exclusion, changed by ``kw`` (events: selected, attention; else person())."""
+    evs = _events(ranks=_ranks("s t c"), **{k: kw.pop(k) for k in ("selected", "attention") if k in kw})
+    return pa.person(pid, evs, **{"finished": True, "duration_s": 1500.0, "complete_flag": True, "time_excluded": False, **kw})
+
+
+def test_the_exclusions_are_in_the_order_of_the_protocol_and_the_first_one_counts():
+    assert [key for key, _, _ in pa.EXCLUSIONS] == ["attention", "time", "log", "no_verdict", "no_selection"]
+    two_failed, nothing = (False, False, True), (0, 0, 0)
+    assert pa.exclusion_reasons(_case()) == []
+    everything = _case(attention=two_failed, time_excluded=True, complete_flag=False, selected=nothing)
+    assert pa.exclusion_reasons(everything) == ["attention", "time", "log", "no_selection"]
+    # one failed check is no exclusion; a block without a time is an incomplete log, once, also when the check failed too
+    assert pa.exclusion_reasons(_case(attention=(False, True, True))) == []
+    assert pa.exclusion_reasons(_case(time_excluded=None)) == ["log"]
+    assert pa.exclusion_reasons(_case(time_excluded=None, complete_flag=False)) == ["log"]
+    # one selected movie on any list of any block is enough
+    assert pa.exclusion_reasons(_case(selected=(0, 0, 1))) == []
+    table, valid, _ = pa.population([everything, _case(2, time_excluded=True, complete_flag=False),
+                                     _case(3, complete_flag=False, selected=nothing), _case(4)])
+    assert {r["key"]: (r["first"], r["any"]) for r in table["excluded"]} == {
+        "attention": (1, 1), "time": (1, 2), "log": (1, 3), "no_verdict": (0, 0), "no_selection": (0, 2)}
+    assert [p["pid"] for p in valid] == [4]
+
+
+def test_a_finished_participant_without_a_completeness_verdict_is_not_valid():
+    broken = pa.person(4, _events(final=False), finished=True, complete_flag=None, time_excluded=False)
+    left = pa.person(5, _events(final=False), finished=False, complete_flag=None)   # still taking part: no verdict is due
+    people = [_case(1), _case(2, complete_flag=None), _case(3, complete_flag=None, attention=(False, False, True)),
+              broken, left, _case(6, complete_flag=None, duplicate=True)]
+    table, valid, completers = pa.population(people)
+    assert [p["pid"] for p in valid] == [1] and table["valid"] == 1 and len(completers) == 3
+    row = next(r for r in table["excluded"] if r["key"] == "no_verdict")
+    # participant 2 counts here, participant 3 under the attention checks, 4 is no complete case: the analysis stops on all three
+    assert (row["first"], row["any"]) == (1, 3) and "analysis stops" in row["rule"]
+    assert table["finished_incomplete"] == 1
     assert table["completers"] - sum(r["first"] for r in table["excluded"]) == table["valid"]
 
 
@@ -288,13 +330,13 @@ def test_best_and_worst_and_the_five_samples_by_hand():
     assert bw["overall"]["best"] == {"s": 2, "t": 2, "c": 0}
     s = {r["label"]: r for r in rep["samples"]}
     assert [r["label"] for r in rep["samples"]] == ["Valid", "All completers", "No failed attention check",
-                                                    "Text request moved a concept", "Example request had a mark"]
+                                                    "Text request with a recognised clause", "Example request had a mark"]
     assert [s[k]["n"] for k in s] == [4, 8, 3, 2, 1]
     h1 = {k: s[k]["values"]["shares"]["H1"] for k in s}
     # H1: valid 3 of 4; the four excluded completers all put S first: 7 of 8; without V2 (a failed check): 2 of 3;
     # with a text request that found something (V1, V2): 2 of 2; with a marked example request (V4): 1 of 1
     assert h1 == {"Valid": 0.75, "All completers": 0.875, "No failed attention check": pytest.approx(2 / 3),
-                  "Text request moved a concept": 1.0, "Example request had a mark": 1.0}
+                  "Text request with a recognised clause": 1.0, "Example request had a mark": 1.0}
     assert set(s["Valid"]["values"]["shares"]) == {"H%d" % i for i in range(1, 10)}
 
 
@@ -418,5 +460,5 @@ def test_the_results_page_explains_the_feature_table_and_lays_out_the_planned_an
         assert words in page, words
     assert "Features by where their name stands" not in page
     for words in ('id="planned"', "plannedHtml(d.planned)", "plan-participants", "plan-confirm", "plan-indices",
-                  "plan-bestworst", "plan-samples", "pl.source_note", "pl.open_note"):
+                  "plan-bestworst", "plan-samples", "pl.source_note", "pl.open_note", '"Not counted yet"'):
         assert words in page, words

@@ -26,6 +26,7 @@ from .latent_steering import (
     _NEGATIVE_CUES,
     _POSITIVE_CUES,
     _TOKEN_RE,
+    _verb_love_as_cue,
     parse_request,
     read_intensity,
     snap_to_slider_grid,
@@ -89,7 +90,7 @@ def parse_phrases(text: str, stoplist: Sequence[str] = ()) -> List[dict]:
             sign = -1
         words = [
             w
-            for w in _TOKEN_RE.findall(clean.lower())
+            for w in _TOKEN_RE.findall(_verb_love_as_cue(clean).lower())
             if w not in _NEGATIVE_CUES and w not in _POSITIVE_CUES and w not in stop
         ]
         if not words:

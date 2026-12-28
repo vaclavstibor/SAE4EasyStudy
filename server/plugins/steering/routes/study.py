@@ -623,7 +623,10 @@ def next_phase():
 
 @bp.route("/_advance-phase", methods=["GET", "POST"])
 def _advance_phase():
-    if request.method == "POST":
+    # The answers are stored only while a block waits for its questionnaire. The form does not say which block it
+    # belongs to, and the first post already moves current_phase on, so a second post (double click, back button)
+    # would otherwise be stored as the answers of the NEXT block, and the analysis keeps the first answer per block.
+    if request.method == "POST" and "pending_next_phase" in session:
         participation_id = session.get("participation_id")
         if participation_id and "final_questionnaire_data" in request.form:
             data = _extract_questionnaire_answers(request.form)

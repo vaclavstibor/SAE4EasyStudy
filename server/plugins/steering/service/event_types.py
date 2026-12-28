@@ -191,7 +191,7 @@ register(
           doc="Text bridge: the read-only bars the page showed after this request (id, label, coef, atoms = the SAE "
           "units merged into the bar); the units and weights behind them are in text_bridge.code. Added 2026-11-28. "
           "From 2026-12-01 the bars are those of the whole acting state (the block's active clauses and this draft)."),
-        F("requests", "any", required=False, free_text_keys=("phrase", "query"),
+        F("requests", "any", required=False, free_text_keys=("phrase", "query", "acting_text"),
           doc="Text bridge, from 2026-12-01 (the block's requests add up): active_before = the block's active clauses "
           "before this apply, draft = the clauses of the request just typed (it replaces the round's earlier draft), "
           "acting_after = the state that will act with the next list (active merged with the draft; each clause "
@@ -208,7 +208,7 @@ register(
         F("removed", "list", free_text_keys=("phrase", "query"),
           doc="The clause removed with the chip's x (phrase, query, sign, count); every count of it leaves the block's "
           "active clauses and this round's draft."),
-        F("requests", "any", free_text_keys=("phrase", "query"),
+        F("requests", "any", free_text_keys=("phrase", "query", "acting_text"),
           doc="The state after the removal: active_before (before it), draft, acting_after, acting_text. The removal "
           "acts with the next Get Recommendations."),
         F("trigger", "str", required=False),

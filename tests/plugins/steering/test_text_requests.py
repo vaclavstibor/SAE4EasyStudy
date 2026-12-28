@@ -353,3 +353,18 @@ def test_a_removal_waits_for_the_next_list_like_every_other_change():
     assert "removedSinceList.add(key)" in _function_source("removeClause")
     assert "removedSinceList.clear()" in _function_source("fetchAndRender")
     assert "reqState = data.text_requests" in _function_source("fetchAndRender")
+
+
+def test_an_anonymised_export_withholds_the_readable_form_of_the_requests():
+    """acting_text repeats the participant's words ('more: noir'), so it is withheld like phrase and query (2026-12-26)."""
+    import server.plugins.steering.service.event_types  # noqa: F401  (registers the event types)
+    from server.platform.eventlog.export import WITHHELD, redact_payload
+
+    for type_name in ("text-steering-parsed", "text-clause-removed"):
+        payload = {"requests": {"active_before": [], "draft": [{"phrase": "more noir", "query": "noir", "sign": 1, "count": 1}],
+                                "acting_after": [{"phrase": "more noir", "query": "noir", "sign": 1, "count": 1}],
+                                "acting_text": "more: noir"}}
+        out = redact_payload(type_name, payload)["requests"]
+        assert out["acting_text"] == WITHHELD
+        assert out["acting_after"][0]["query"] == WITHHELD and out["acting_after"][0]["phrase"] == WITHHELD
+        assert out["acting_after"][0]["sign"] == 1 and out["acting_after"][0]["count"] == 1

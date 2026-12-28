@@ -1,5 +1,5 @@
 {
-  "_comment": "The intended three-interface study (author, 2026-12-13; subject to technical acceptance and the supervisor's approval; NOT frozen). Step approved on 2026-12-10: SAE feature step, common length 0.1322625, one step from the state (step_per_action); one full slider notch = one text clause = one example-based request = 0.1322625 long. Slider catalogue: the 456 SAE features with intervention-aware names of the naming experiment n4, one slider per feature (slider_pool intervention_aware); the earlier catalogue of 224 grouped concepts is study_s_t_c_feature_224.json. The text bridge artifact and its centering are unchanged by the catalogue. Open: the Mac acceptance test, the study dates, recruitment and ethics.",
+  "_comment": "The intended three-interface study (author, 2026-12-13; subject to technical acceptance and the supervisor's approval; NOT frozen). Step approved on 2026-12-10: SAE feature step, common length 0.1322625, one step from the state (step_per_action); one full slider notch = one text clause = one example-based request = 0.1322625 long. Slider catalogue: the 456 SAE features with intervention-aware names of the naming experiment n4, one slider per feature (slider_pool intervention_aware); the earlier catalogue of 224 grouped concepts is study_s_t_c_feature_224.json. The text bridge artifact and its centering are unchanged by the catalogue. Recommended movies (candidate_movies reviewed, author 2026-12-25): every list of every approach recommends only among the movies that have reviews, the 6,666 movies of the text bridge artifact, so the three approaches rank the same candidates. Open: the Mac acceptance test, the study dates, recruitment and ethics.",
   "dataset": "ml-32m-filtered",
   "enable_comparison": true,
   "comparison_mode": "sequential",
@@ -90,9 +90,11 @@
   ],
   "feature_selection_algorithm": "personalized_grouped_topk",
   "slider_pool": "intervention_aware",
+  "candidate_movies": "reviewed",
   "selection_signal_weight": 0,
   "require_goal": false,
   "selection_scope": "every_list",
+  "prefill_starting_selection": true,
   "allow_finish_early": false,
   "goal_scope": "study",
   "final_comparison_format": "best_worst",

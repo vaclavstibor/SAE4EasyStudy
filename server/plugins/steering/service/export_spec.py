@@ -7,7 +7,13 @@ from server.platform.eventlog.export import register_export_table, register_mani
 # because the study's settings do not travel with it. Normalised exactly as the page reads them (study_config.py): an
 # absent or unknown value is the default. The look (steering_theme) and the example requests of T (text_examples) are no
 # longer settings of the page.
-from ..study_config import FINAL_COMPARISON_FORMATS, grid_rows_of, normalize_slider_pool, selection_scope_of  # noqa: E402
+from ..study_config import (  # noqa: E402
+    FINAL_COMPARISON_FORMATS,
+    candidate_movies_of,
+    grid_rows_of,
+    normalize_slider_pool,
+    selection_scope_of,
+)
 from .goals import scope_of as _goal_scope_of  # noqa: E402
 
 register_manifest_setting(
@@ -33,6 +39,20 @@ register_manifest_setting(
     "The slider catalogue of the study: `intervention_aware` (456 SAE features, one per slider), "
     "`intervention_aware_all` (all 1,023 named features), `not_mixed` (224 grouped concepts) or `all` (668 grouped "
     "concepts). The catalogue file and its SHA-256 are in the events study-started and approach-started. Added 2026-12-13.",
+)
+def _candidate_movies(value):
+    try:
+        return candidate_movies_of({"candidate_movies": value})
+    except ValueError:  # the export must not fail on it; such a study has no list (every list request raised)
+        return "invalid"
+
+
+register_manifest_setting(
+    "candidate_movies", _candidate_movies,
+    "Which movies a list could recommend, the same in every approach: `all` (the whole catalogue; also every export "
+    "before 2026-12-25, where the setting did not exist) or `reviewed` (only the movies that have reviews, the movies "
+    "of the text-bridge artefact); `invalid` marks a mistyped setting, with which no list was built. Each list event "
+    "repeats it with the counts in debug.candidates (setting, catalogue, allowed). Added 2026-12-25.",
 )
 register_manifest_setting(
     "final_comparison_format",

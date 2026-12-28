@@ -84,10 +84,11 @@ def slider_pool_size(pool, model_id=None):
 def study_setup_lines(config):
     """What a study was set up with, in plain words, read from its stored configuration (the researcher's pages show
     these lines so that the catalogue, the step and the goal can be checked): the slider catalogue with its size, the
-    step, and whether a goal is asked."""
+    step, whether a goal is asked and, when the study restricts them, which movies a list may recommend."""
     from .constants import DEFAULT_TOPK_SAE_MODEL_ID
     from .study_config import (
         SLIDER_OFFERING_MODES,
+        candidate_movies_of,
         normalize_reranking_strategy,
         normalize_slider_pool,
         normalize_steering_mode,
@@ -118,8 +119,16 @@ def study_setup_lines(config):
         goal = "asked before each approach"
     else:
         goal = "asked once, before the first approach"
-    return [
+    lines = [
         "Slider catalogue: %s" % catalogue,
         "Step: %s" % STEP_WORDS.get(strategy, strategy),
         "Goal: %s" % goal,
     ]
+    try:
+        restricted = candidate_movies_of(config) == "reviewed"
+    except ValueError as exc:  # a mistyped setting: the page says so (every list of such a study fails)
+        lines.append("Recommended movies: INVALID SETTING (%s)" % exc)
+        return lines
+    if restricted:  # a study without the setting keeps its three lines
+        lines.append("Recommended movies: only movies with reviews, in every approach")
+    return lines

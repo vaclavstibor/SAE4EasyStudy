@@ -153,19 +153,21 @@ def _study_settings(**kwargs):
 
 DEFAULT_SETTINGS = {"selection_scope": "every_list", "allow_finish_early": False, "goal_scope": "study",
                     "final_comparison_format": "best_worst", "grid_rows": 2, "click_history_editable": True,
-                    "require_goal": False, "slider_pool": "all", "prefill_starting_selection": True}
+                    "require_goal": False, "slider_pool": "all", "prefill_starting_selection": True,
+                    "candidate_movies": "all"}
 
 
 def test_manifest_records_how_the_study_page_was_shown(app):
     """2026-12-11: the six keys of the study page are study settings; the export names them itself. 2026-12-13: also
     whether a goal was asked and which slider catalogue the study used. 2026-12-17: whether the starting list of a later
-    block opened with the earlier starting selection filled in."""
+    block opened with the earlier starting selection filled in. 2026-12-25: which movies a list could recommend."""
     _populate()
     # absent settings: the defaults of the redesigned page
     assert _study_settings() == DEFAULT_SETTINGS
     legacy = {"selection_scope": "legacy", "allow_finish_early": True, "goal_scope": "block",
               "final_comparison_format": "ranking", "grid_rows": 1, "click_history_editable": False,
-              "require_goal": True, "slider_pool": "not_mixed", "prefill_starting_selection": False}
+              "require_goal": True, "slider_pool": "not_mixed", "prefill_starting_selection": False,
+              "candidate_movies": "reviewed"}
     _set_settings(**legacy)
     assert _study_settings() == _study_settings(anonymise=False) == legacy
     # the interface study: no goal, the catalogue of 456 SAE features
@@ -174,8 +176,11 @@ def test_manifest_records_how_the_study_page_was_shown(app):
     # as the page reads them: an unknown value is the default
     _set_settings(selection_scope="sepia", goal_scope="x", final_comparison_format="y", grid_rows="z",
                   allow_finish_early=None, click_history_editable=None, require_goal=None, slider_pool="no-such-pool",
-                  prefill_starting_selection=None)
+                  prefill_starting_selection=None, candidate_movies=None)
     assert _study_settings() == DEFAULT_SETTINGS
+    # the candidates are the exception: a mistyped value is reported as such, never as the whole catalogue
+    _set_settings(candidate_movies="reviewd")
+    assert _study_settings() == dict(DEFAULT_SETTINGS, candidate_movies="invalid")
 
 
 def test_manifest_copies_only_the_registered_settings(app):

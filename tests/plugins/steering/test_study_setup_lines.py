@@ -32,6 +32,7 @@ def test_the_study_configuration_is_shown_with_the_456_feature_catalogue():
         "Slider catalogue: 456 SAE features, intervention-aware names",
         "Step: SAE feature step",
         "Goal: not asked",
+        "Recommended movies: only movies with reviews, in every approach",
     ]
 
 

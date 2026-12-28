@@ -77,6 +77,30 @@ def test_a_participant_who_joined_before_closing_keeps_going(env, monkeypatch):
     assert [(row.response_type, row.answers.get("p1a_accuracy")) for row in rows] == [("approach", "5")]
 
 
+def test_a_block_questionnaire_sent_twice_is_stored_once(env):
+    """The form of a block's questionnaire does not name its block. A second post of it (double click, back button)
+    arrives when the session is already in the next block: it must not be stored as that block's answers, because
+    the analysis keeps the first answer per block (found 2026-12-28)."""
+    client = env.test_client()
+    assert _join(client).status_code == 302
+    (participation,) = _parts()
+    form = {"final_questionnaire_data": "final_questionnaire_data", "csrf_token": "x"}
+    with client.session_transaction() as s:
+        s.update({"approach_order": [0, 1], "approach_labels": ["A", "B"], "approach_order_logged": True,
+                  "current_phase": 0, "iteration": 1, "pending_next_phase": 1})
+    assert client.post("/sae_steering/_advance-phase", data={**form, "p1a_accuracy": "7"}).status_code == 302
+    # the same form again: no questionnaire is waiting, nothing is stored
+    assert client.post("/sae_steering/_advance-phase", data={**form, "p1a_accuracy": "7"}).status_code == 302
+    # the real questionnaire of the second block
+    with client.session_transaction() as s:
+        assert s["current_phase"] == 1
+        s["pending_next_phase"] = None
+    assert client.post("/sae_steering/_advance-phase", data={**form, "p1a_accuracy": "2"}).status_code == 302
+    rows = SaeQuestionnaireResponse.query.filter_by(participation_id=participation.id).order_by(
+        SaeQuestionnaireResponse.id).all()
+    assert [(row.approach_index, row.answers.get("p1a_accuracy")) for row in rows] == [(0, "7"), (1, "2")]
+
+
 def test_only_the_join_reads_whether_a_study_is_open():
     """No page after the join may start refusing a participant: in the steering plugin only the join route (and the
     study's set-up, which opens it) touches UserStudy.active."""

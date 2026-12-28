@@ -211,13 +211,13 @@ body.r-page { background: var(--bg); }
 .r-page .crumb a { color: var(--muted); text-decoration: none; }
 .r-page .crumb a:hover { color: var(--ink); }
 .r-page .dash-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 20px; }
-.r-page .dash-head .head-text { flex: 0 0 auto; max-width: 100%; }
+.r-page .dash-head .head-text { flex: 1 1 auto; min-width: 0; }   /* the text gives way and wraps; the buttons keep their row */
 .r-page .dash-head h1 { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.45; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
 .r-page .dash-head p { color: var(--muted); margin-top: 4px; }
 .r-page .dash-head p.err { color: var(--danger); }
 .r-page .dash-head .link-code { color: var(--muted); text-decoration: none; }
 .r-page .dash-head .link-code:hover { color: var(--accent); }
-.r-page .head-actions { flex: 1 1 0; min-width: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; position: relative; }
+.r-page .head-actions { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; position: relative; }
 .r-page .toggle-area { display: inline-flex; gap: 6px; align-items: center; }
 .r-page .status.status-live::before { background: var(--accent); }
 .r-page code { color: inherit; font-size: inherit; }

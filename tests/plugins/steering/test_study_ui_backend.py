@@ -800,6 +800,30 @@ def test_the_best_worst_page_script_parses_and_hides_the_chosen_approach_from_th
                    "disabled": [False, True, False]}
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_best_worst_script_waits_for_the_whole_page_when_its_image_loads_while_the_page_is_read():
+    """Found on the real app (2026-12-27): the image that carries the script stands before the questions; when it loaded
+    while the page was still being read, the script met a half-read question (TypeError) or none at all, and the second
+    questions stayed visible with all three approaches. The first pass now waits for DOMContentLoaded."""
+    harness = """
+    const listeners = {}, mkBox = () => { const inputs = [{value: 'A'}, {value: 'B'}, {value: 'C'}],
+        second = {style: {display: ''}, querySelectorAll: () => inputs};
+        return {second, parsed: false, querySelector(sel) { return sel === '.bw-worst' && this.parsed ? second : null; }}; };
+    const boxes = [mkBox(), mkBox()]; let inPage = 1;      // the first question is half read, the second not there yet
+    global.window = {};
+    global.document = {readyState: 'loading', querySelectorAll: () => boxes.slice(0, inPage),
+        addEventListener: (type, fn) => { listeners[type] = fn; }};
+    let error = null;
+    try { %s } catch (e) { error = e.message; }
+    inPage = 2; boxes.forEach(b => { b.parsed = true; }); document.readyState = 'interactive';
+    if (listeners.DOMContentLoaded) listeners.DOMContentLoaded();
+    console.log(JSON.stringify({error, display: boxes.map(b => b.second.style.display),
+        disabled: boxes.map(b => b.second.querySelectorAll().every(i => i.disabled === true))}));
+    """ % ranking._BW_JS
+    out = json.loads(subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True).stdout)
+    assert out == {"error": None, "display": ["none", "none"], "disabled": [True, True]}
+
+
 FORM_REST = {"final_questionnaire_data": "final_questionnaire_data", "csrf_token": "x", "know_author": "no",
              "h_purpose_text": "comparing three interfaces", "demo_age_band": "25-34", "demo_field": "cs_it",
              "demo_movie_familiarity": "4"}

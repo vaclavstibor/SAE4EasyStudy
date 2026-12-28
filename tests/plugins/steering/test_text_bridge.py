@@ -75,6 +75,26 @@ def test_parse_signs_and_intensity_words_are_ignored():
     assert _step("", art, ss, rows, table)["clauses"] == [] and _step("please", art, ss, rows, table)["clauses"] == []
 
 
+def test_a_list_after_less_is_lowered_and_the_noun_love_is_embedded():
+    """What is embedded and with which sign (study author, 2026-12-25): the sign holds over a comma list, the
+    verb "love" is dropped like "want", the noun "love" stays in the embedded words; the phrase is as typed."""
+    from server.plugins.steering.constants import DEFAULT_TEXT_BRIDGE
+
+    stop = tuple(DEFAULT_TEXT_BRIDGE["stoplist"])  # the study's stoplist
+
+    def read(text):
+        return [(c["query"], c["sign"]) for c in tb.parse_clauses(text, stop)]
+
+    assert read("less romance, violence and gore") == [("romance", -1), ("violence", -1), ("gore", -1)]
+    assert read("more feel-good comedies, less romance") == [("feel good comedies", 1), ("romance", -1)]
+    assert read("a love story") == [("love story", 1)]
+    assert read("no romance, a bit of comedy") == [("romance", -1), ("comedy", 1)]  # a quantity opens a new request
+    assert read("no love stories") == [("love stories", -1)]
+    assert read("I love dark thrillers") == [("dark thrillers", 1)]
+    assert read("I don't love horror") == [("horror", -1)]
+    assert [c["phrase"] for c in tb.parse_clauses("I love dark thrillers", stop)] == ["I love dark thrillers"]
+
+
 def test_linear_bridge_formula_and_popularity_projection():
     ss, art, rows = _setup()
     table = _table(art)

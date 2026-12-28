@@ -157,7 +157,7 @@ def _feature_adjustment(p: dict) -> Optional[dict]:
 def _text_request(p: dict) -> Optional[dict]:
     bridge = p.get("text_bridge") if isinstance(p.get("text_bridge"), dict) else {}
     requests = p.get("requests") if isinstance(p.get("requests"), dict) else {}
-    facts = _facts(p, (("request text", "query"), ("sent by", "trigger"), ("re-applied by Get Recommendations", "implicit"),
+    facts = _facts(p, (("request text", "query"), ("sent by", "trigger"), ("sent with the main button", "implicit"),
                        ("found something", "changed"), ("how requests combine", "composition_mode"),
                        ("method", "text_evidence")))
     facts += _facts(bridge, (("bridge form", "form"), ("beta", "beta"), ("features per clause (k)", "k"),

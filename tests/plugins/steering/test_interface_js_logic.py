@@ -263,3 +263,185 @@ def test_rendered_page_script_is_valid_javascript(tmp_path, mode, mods):
     path = tmp_path / "page.js"
     path.write_text("\n;\n".join(scripts), encoding="utf-8")
     subprocess.run(["node", "--check", str(path)], check=True, capture_output=True, timeout=30)
+
+
+# ---------------------------------------------------------------------------
+# The text box after an undo or a removed request: it shows the request in force, so the main button sends nothing again
+# ---------------------------------------------------------------------------
+
+_BOX_PAGE = """
+const boxes = {};
+function box(id) {
+  return boxes[id] = boxes[id] || { id, value: '', innerHTML: '', textContent: '', style: {}, children: [], disabled: false,
+    classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, dispatchEvent(e) { this.events = (this.events || 0) + 1; } };
+}
+const document = { getElementById: box, body: { classList: { add() {}, remove() {} } } };
+class MutationObserver { observe() {} }
+class Event { constructor(type) { this.type = type; } }
+const window = {}, CONFIG = {}, JSON_CSRF_HEADERS = {}, TEXT_STEERING_MAX_CHARS = 200, TEXT_SUGGESTIONS_ENABLED = false;
+const ROUTES = { parseTextSteering: 'parse', clearTextSteering: 'clear', removeTextClause: 'remove' };
+const featureAdjustments = {}, sliderCommitted = {}, likedMovies = {}, exampleMarks = {}, controlHistory = [];
+const removedSinceList = new Set();
+let busy = false, updating = false, textReading = false;
+const none = () => {};
+const logUiEvent = none, renderMainButton = none, renderControlState = none, renderRequestsInForce = none, applyStep = none;
+const refreshUndoButton = none, showToast = none, syncSlider = none, setMark = none;
+const reqBarsHtml = () => '', conceptBarsHtml = () => '', labelText = x => x, exampleMarksPayload = () => [];
+const refreshResolutionGate = () => true, canRequestList = () => true, collectSearchContext = () => ({});
+const buildAdjustmentPayload = () => ({}), pushControlChange = c => { if (c) controlHistory.push(c); };
+console.error = none;
+
+// the server: the clauses of a request are its parts between commas; "xyz" is read as nothing (service/text_requests.py)
+const server = { active: ACTIVE, text: '', draft: [] };
+const entry = q => ({ key: q, query: q, phrase: q, sign: 1, count: 1 });
+const state = () => ({ active: server.active.map(entry), acting: server.active.concat(server.draft).map(entry),
+                       draft_text: server.text, shown: [] });
+const sent = [];
+let requestInForce = '', reqState = state();
+async function fetch(url, options) {
+  const body = JSON.parse(options.body);
+  if (!(url in { parse: 1, clear: 1, remove: 1 })) { sent.push(['list']); return { ok: false, status: 503 }; }   // the test ends here
+  sent.push([url, body.query || body.key || '', body.trigger]);
+  if (url === 'parse' && body.query === 'xyz') return { ok: true, json: async () => ({ status: 'no-match' }) };
+  if (url === 'parse') { server.text = body.query; server.draft = body.query.split(', '); }
+  if (url === 'clear') { server.text = ''; server.draft = []; }
+  if (url === 'remove') {
+    server.active = server.active.filter(q => q !== body.key);
+    server.draft = server.draft.filter(q => q !== body.key);
+    if (!server.draft.length) server.text = '';
+  }
+  return { ok: true, json: async () => ({ status: 'ok', adjustments: {}, requests: state() }) };
+}
+const input = box('text-input');
+const type = text => { input.value = text; };
+const apply = async text => { type(text); return applyTextSteering({ trigger: 'button' }); };
+// what the box shows, the request in force, and what the main button sends then
+async function look() {
+  const from = sent.length, shown = input.value;
+  await fetchAndRender();
+  return { box: shown, inForce: requestInForce, sent: sent.slice(from) };
+}
+"""
+
+
+def _box_after(steps, accumulates=True, active=()):
+    """Run ``steps`` on the page's own functions (from the removed chip to the reset) with a stub page and server."""
+    code = SRC[SRC.index("        async function removeClause(key)") : SRC.index("        async function resetAllControls(")]
+    return _node(
+        _BOX_PAGE.replace("ACTIVE", json.dumps(list(active)))
+        + "const TEXT_ACCUMULATES = %s;" % ("true" if accumulates else "false")
+        + "".join(_function_source(f) for f in ("textChange", "snapAdjustmentValue", "planTextUpdate", "fetchAndRender"))
+        + code
+        + "(async () => { %s\n console.log(JSON.stringify(await look())); })();" % steps
+    )
+
+
+both_text_modes = pytest.mark.parametrize("accumulates", [True, False], ids=["requests-add-up", "one-request"])
+NOTHING_BUT_THE_LIST = [["list"]]
+
+
+@needs_node
+@both_text_modes
+def test_undo_of_an_apply_puts_the_earlier_request_in_the_box(accumulates):
+    res = _box_after("await apply('more action'); await apply('less gore'); await undoLastChange();", accumulates)
+    assert res == {"box": "more action", "inForce": "more action", "sent": NOTHING_BUT_THE_LIST}
+
+
+@needs_node
+@both_text_modes
+def test_undo_of_the_first_apply_empties_the_box(accumulates):
+    res = _box_after("await apply('more action'); await undoLastChange();", accumulates)
+    assert res == {"box": "", "inForce": "", "sent": NOTHING_BUT_THE_LIST}
+
+
+@needs_node
+@both_text_modes
+def test_steps_back_through_several_requests_keep_the_box_with_the_request_in_force(accumulates):
+    """The page has no other step back through requests than Undo pressed again."""
+    applied = "await apply('one'); await apply('two'); await apply('three'); await undoLastChange(); await undoLastChange();"
+    assert _box_after(applied, accumulates) == {"box": "one", "inForce": "one", "sent": NOTHING_BUT_THE_LIST}
+    res = _box_after(applied + "await undoLastChange();", accumulates)
+    assert res == {"box": "", "inForce": "", "sent": NOTHING_BUT_THE_LIST}
+
+
+@needs_node
+def test_a_removed_chip_empties_the_box():
+    res = _box_after("await apply('more action'); await removeClause('more action');")
+    assert res == {"box": "", "inForce": "", "sent": NOTHING_BUT_THE_LIST}
+    # the other text modes: the x on the one request in force
+    res = _box_after("await apply('more action'); await removeRequestInForce('remove', true);", accumulates=False)
+    assert res == {"box": "", "inForce": "", "sent": NOTHING_BUT_THE_LIST}
+
+
+@needs_node
+def test_a_removed_chip_leaves_the_request_that_still_acts_in_the_box():
+    # an earlier list's clause goes, this round's request stays; one clause of this round's request goes: the server keeps its text
+    for key in ("older", "less gore"):
+        res = _box_after("await apply('more action, less gore'); await removeClause('%s');" % key, active=["older"])
+        assert res == {"box": "more action, less gore", "inForce": "more action, less gore", "sent": NOTHING_BUT_THE_LIST}
+
+
+@needs_node
+def test_text_that_found_nothing_is_not_sent_again_after_an_undo_or_a_removal():
+    for change in ("undoLastChange()", "removeClause('more action')"):
+        res = _box_after("await apply('more action'); await apply('xyz'); await %s;" % change)
+        assert res == {"box": "", "inForce": "", "sent": NOTHING_BUT_THE_LIST}
+
+
+@needs_node
+def test_typed_text_never_applied_survives_an_undo_and_a_removal():
+    """New text is the participant's next request: the undo or the removal neither drops nor sends it."""
+    for change, call in (("undoLastChange()", ["clear", "", "undo"]), ("removeClause('more action')", ["remove", "more action", "remove"])):
+        res = _box_after(
+            "await apply('more action'); type('witty comedies'); await %s;"
+            " if (JSON.stringify(sent.slice(1)) !== '%s') throw new Error(JSON.stringify(sent));" % (change, json.dumps([call], separators=(",", ":")))
+        )
+        assert res["box"] == "witty comedies"
+        # the main button applies typed text, as it does without an undo
+        assert res["sent"] == [["parse", "witty comedies", "get-recommendations"], ["list"]]
+
+
+def test_every_undo_and_removal_of_a_request_goes_through_the_box():
+    assert "followRequestInForce(reqState.draft_text || '')" in _function_source("removeClause")
+    assert "followRequestInForce('')" in _function_source("removeRequestInForce")
+    apply_text = SRC[SRC.index("async function applyTextSteering(") : SRC.index("async function resetAllControls(")]
+    assert apply_text.count("followRequestInForce(") == 1
+    # before the applied text moves on: it tells typed text from the text applied last
+    assert apply_text.index("if (trigger === 'undo') followRequestInForce(query);") < apply_text.index("appliedTextQuery = query;\n                if (record)")
+
+
+# "Reset all controls" (the same fault, found by the review of 2026-12-27): the box is a control and goes back to empty
+
+
+def _box_after_reset(steps):
+    """As ``_box_after``, with the page's reset function and the few names it needs on top."""
+    code = SRC[SRC.index("        async function removeClause(key)") : SRC.index("        function buildAdjustmentPayload(")]
+    return _node(
+        _BOX_PAGE.replace("ACTIVE", "[]")
+        + "const TEXT_ACCUMULATES = true, SELECTION_LEGACY = false;"
+        + "let resetPending = false, listTextQuery = '', clickHistory = [], listRequestsKey = '';"
+        + "const sentAdjustments = {}, removedMarks = new Set();"
+        + "const movedConceptIds = () => [], syncMarkUI = none, renderPrevAdjustments = none, returnTilesToGrid = none;"
+        + "".join(_function_source(f) for f in ("textChange", "snapAdjustmentValue", "planTextUpdate", "fetchAndRender"))
+        + code
+        + "(async () => { %s\n console.log(JSON.stringify(Object.assign(await look(), { told: input.events || 0 }))); })();" % steps
+    )
+
+
+@needs_node
+def test_a_reset_empties_the_box_so_the_main_button_sends_no_old_request():
+    res = _box_after_reset("await apply('more action'); input.events = 0; await resetAllControls();")
+    assert res == {"box": "", "inForce": "", "sent": NOTHING_BUT_THE_LIST, "told": 1}
+
+
+@needs_node
+def test_a_reset_also_drops_text_that_was_typed_and_not_applied():
+    res = _box_after_reset("await apply('more action'); type('witty comedies'); await resetAllControls();")
+    assert res["box"] == "" and res["inForce"] == "" and res["sent"] == NOTHING_BUT_THE_LIST
+
+
+def test_the_reset_and_the_undo_tell_the_page_that_the_box_changed():
+    reset = _function_source("resetAllControls")
+    assert "requestBox.value = ''" in reset and "requestBox.dispatchEvent(new Event('input'))" in reset
+    # the counter, the "nothing found" line and the status line listen to this event
+    assert "input.dispatchEvent(new Event('input'))" in _function_source("followRequestInForce")

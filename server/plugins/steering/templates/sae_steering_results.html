@@ -644,13 +644,13 @@
             html += `<h3 class="plan-h">Participants and exclusions</h3><div class="panel plan-panel"><table class="r-table plan-table" id="plan-participants">
                 <thead><tr><th>Participants</th><th>Count</th><th>How it is decided</th></tr></thead><tbody>
                 ${prow("Started", P.started, "every participation that counts; test and withdrawn are left out")}
-                ${prow("Repeated entry", P.duplicates, "the same Prolific ID entered again; the first entry is kept")}
+                ${prow("Repeated entry", P.duplicates, "the same Prolific ID entered again; the first entry is kept; a repeat on the direct link cannot be detected")}
                 ${prow("Not finished: before the first part", nf.before_first_block, pl.open_note ? "while the study is open, the three rows of not finished also hold people who are still taking part" : "")}
                 ${prow("Not finished: in a part", inBlocks, (nf.in_block || []).map((n, i) => `part ${i + 1}: ${n}`).join(", "))}
                 ${prow("Not finished: on the final page", nf.final_page, "")}
                 ${prow("Finished, not a complete case", P.finished_incomplete, "a questionnaire or an order of the approaches is missing")}
                 ${prow("Completed", P.completers, "complete cases: the three questionnaires and the four best-and-worst answers", "strong")}
-                ${(P.excluded || []).map(r => prow(`Excluded: ${esc(r.label.toLowerCase())}`, r.first, esc(r.rule) + (r.any !== r.first ? `; ${r.any} meet this rule, the others are counted under an earlier one` : ""))).join("")}
+                ${(P.excluded || []).map(r => prow(`${r.key === "no_verdict" ? "Not counted yet" : "Excluded"}: ${esc(r.label.toLowerCase())}`, r.first, esc(r.rule) + (r.any !== r.first ? `; ${r.any} meet this rule, the others are counted in an earlier row` : ""))).join("")}
                 ${prow("Valid", P.target ? `${P.valid} of ${P.target} planned` : P.valid, "the main sample of the tables below", "strong")}
                 </tbody></table><div class="plan-foot">Decided in the analysis, not here: ${(pl.not_here || []).map(esc).join("; ")}.</div></div>`;
             // 2 the nine confirmatory tests and overall preference

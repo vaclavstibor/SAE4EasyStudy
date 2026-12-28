@@ -325,6 +325,23 @@ def normalize_reranking_strategy(strategy) -> str:
     return DEFAULT_RERANKING_STRATEGY
 
 
+#: Which movies a list may recommend (``candidate_movies``, one setting for the whole study, so that every approach
+#: ranks the same candidates): "all" = the whole catalogue (the default); "reviewed" = only the movies that have
+#: reviews, i.e. the movies of the text-bridge artefact (study author, 2026-12-25).
+CANDIDATE_MOVIES = ("all", "reviewed")
+
+
+def candidate_movies_of(conf: dict) -> str:
+    """"all" (absent or empty) or "reviewed". Any other value raises: a mistyped setting must never give a study
+    the whole catalogue without anyone noticing."""
+    value = str((conf or {}).get("candidate_movies") or "").strip().lower()
+    if not value:
+        return CANDIDATE_MOVIES[0]
+    if value not in CANDIDATE_MOVIES:
+        raise ValueError(f"candidate_movies must be one of {CANDIDATE_MOVIES}, not {value!r}")
+    return value
+
+
 def get_reranking_settings(conf: dict, model_cfg: dict):
     """Study-level reranking strategy plus its parameters. Strategy-specific
     knobs live on the approach and fall back to study level, then constants."""
@@ -348,6 +365,8 @@ def get_reranking_settings(conf: dict, model_cfg: dict):
         # One user action = one step (the strongest part's length, the signed sum's direction): sliders and text.
         # False (default) = every slider and every clause adds a full step of its own, as before.
         "step_per_action": bool(model_cfg.get("step_per_action", conf.get("step_per_action", False))),
+        # Which movies the list may recommend; read by recommendation/service.py (allowed_movie_ids), study level only.
+        "candidate_movies": candidate_movies_of(conf),
     }
     return strategy, params
 

@@ -169,6 +169,9 @@ _PLACES = {1: "1st", 2: "2nd", 3: "3rd"}
 # The page's own help for the second question (no rule is hidden from the server, which refuses a tampered post): the
 # second question stays hidden until the first is answered and then offers only the other two approaches. Without
 # JavaScript both questions show all three approaches. Registered once from an image's onload, as the ranking's script.
+# The image stands before the questions and can load while the page is still being read, so the first pass over the
+# questions waits for the whole page (DOMContentLoaded comes after the form is mounted): a pass made earlier met a
+# half-read question (an error) or none (the second questions stayed visible with all three approaches).
 _BW_JS = (
     "(function(){if(window.__bestWorstWired)return;window.__bestWorstWired=true;"
     "function sync(box){var best=box.querySelector('.bw-best input:checked');"
@@ -180,7 +183,7 @@ _BW_JS = (
     "function all(){document.querySelectorAll('.bw-question').forEach(sync);}"
     "document.addEventListener('change',function(e){var t=e.target;if(!t||!t.closest)return;"
     "var box=t.closest('.bw-question');if(box)sync(box);});"
-    "all();})();"
+    "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',all);else all();})();"
 )
 
 # The page's own check (no ties): choosing a place clears it for the other approaches of that question, and the

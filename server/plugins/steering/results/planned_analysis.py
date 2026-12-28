@@ -16,9 +16,11 @@ This is a VIEW FOR ORIENTATION. The numbers of the thesis come from the analysis
   is missing; per interface: mean, standard deviation (n - 1), n; the paired difference is the mean over participants
   who have the index for both interfaces; Cronbach's alpha per index and interface over complete answers (at least
   three participants);
-- a complete case finished the study and has the three block questionnaires and four valid orders; the exclusions that
-  the log decides are counted here (repeated entry, completeness check, time rule, attention checks, no selection); the
-  first reason counts in the order of the analysis script.
+- a complete case finished the study and has the three block questionnaires and four valid orders; the exclusions are
+  those of the analysis script in its order (repeated entry, attention checks, time rule, incomplete log, no selection),
+  and a participant counts under the first that applies;
+- a finished participant without a verdict of the completeness check is never counted as valid. The analysis script
+  stops on such a case; here it has a row of its own.
 
 Not computed here (named on the page): the bootstrap intervals and the Wilcoxon tests of the rating differences, the sign
 audit, the order effects and everything that needs the blind coding of free text.
@@ -75,14 +77,18 @@ INDEX_ROWS = (
 GOAL_ROW = ("goal_met", "Goal met", "single item")
 DIFFERENCES = (("s", "t"), ("c", "s"), ("c", "t"))
 Z975 = 1.959963984540054  # Phi^-1(0.975)
+TEXT_UNDO = "undo"  # the trigger of a text event that is no request (study/analysis/fields.py TEXT_UNDO)
 ALPHA = 0.05
 MIN_ALPHA_ROWS = 3
-#: the exclusions the log decides, in the order the analysis script applies them: (key, label, how it is decided)
+#: why a complete case is not valid, in the order of the analysis script (study/analysis/threeway.py EXCLUSIONS):
+#: (key, label, how it is decided). "no_verdict" is not a reason of that script, which stops on such a participant (with
+#: --allow-missing-check it counts them under the incomplete log, so the row stands next to it).
 EXCLUSIONS = (
-    ("log", "Incomplete log", "the completeness check failed"),
-    ("time", "Time", "total under 5 minutes or a block under 1 minute"),
-    ("time_undecided", "Time not computable", "a block without a recorded start or end"),
     ("attention", "Attention", "more than one of the three checks failed"),
+    ("time", "Time", "total under 5 minutes or a block under 1 minute"),
+    ("log", "Incomplete log", "the completeness check failed, or a block has no recorded start or end"),
+    ("no_verdict", "No completeness result", "finished, but the completeness check has no result; the analysis stops until "
+                                             "the check is run again"),
     ("no_selection", "No selection", "no movie selected in any block"),
 )
 NOT_HERE = (
@@ -198,8 +204,8 @@ def person(pid, events: Iterable[dict], *, finished: bool, duration_s: Optional[
            time_excluded: Optional[bool] = None) -> dict:
     """One participant's record from their server events (dicts with ``type``, ``approach_id``, ``approach_index`` and
     ``payload``), as the analysis script reads them from the export: the first block questionnaire and the first final
-    questionnaire count; a text request counts when it was typed (not re-applied) and found something; an example request
-    counts when it carried a mark."""
+    questionnaire count; a text request counts when it found something, whatever button sent it (an undo re-applies the
+    previous request and is not a request); an example request counts when it carried a mark."""
     blocks: Dict[int, dict] = {}
 
     def block(index) -> Optional[dict]:
@@ -232,7 +238,7 @@ def person(pid, events: Iterable[dict], *, finished: bool, duration_s: Optional[
                 b["answers"] = pay.get("answers") if isinstance(pay.get("answers"), dict) else {}
                 b["attention_passed"] = pay.get("attention_check_passed")
                 b["condition"] = cond or b["condition"]
-        elif t == "text-steering-parsed" and not pay.get("implicit"):
+        elif t == "text-steering-parsed" and pay.get("trigger") != TEXT_UNDO:
             b["text_found"] += int(_text_found(pay))
         elif t == "example-steering-applied":
             if (pay.get("more_movie_ids") or []) or (pay.get("less_movie_ids") or []):
@@ -288,14 +294,14 @@ def exclusion_reasons(p: dict, conds: Sequence[str] = CONDITIONS) -> List[str]:
     """The keys of EXCLUSIONS that apply to a complete case, in the order of the analysis script."""
     out = []
     positions = range(len(conds))
-    if p["complete_flag"] is False:
-        out.append("log")
-    if p["time_excluded"] is True:
-        out.append("time")
-    elif p["time_excluded"] is None:
-        out.append("time_undecided")
     if sum(1 for pos in positions if p["blocks"][pos]["attention_passed"] is False) > 1:
         out.append("attention")
+    if p["time_excluded"] is True:
+        out.append("time")
+    if p["complete_flag"] is False or p["time_excluded"] is None:  # an undecided time: a block has no start or no end
+        out.append("log")
+    if p["complete_flag"] is None:
+        out.append("no_verdict")
     if all(p["blocks"][pos]["selected"] == 0 for pos in positions):
         out.append("no_selection")
     return out
@@ -329,6 +335,8 @@ def population(people: List[dict], target: Optional[int] = None) -> Tuple[dict, 
             first[reasons[0]] += 1
         else:
             valid.append(p)
+    # the analysis stops on every finished participant without a verdict, a complete case or not
+    anyr["no_verdict"] = sum(1 for p in unique if p["finished"] and p["complete_flag"] is None)
     table = {
         "started": len(people),
         "duplicates": len(people) - len(unique),
@@ -449,7 +457,7 @@ def samples(valid_rows: List[dict], completer_rows: List[dict]) -> List[dict]:
         ("All completers", "every complete case, without the exclusions", completer_rows),
         ("No failed attention check", "valid, and no check failed",
          [r for r in valid_rows if all(b["attention_passed"] is not False for b in r["p"]["blocks"].values())]),
-        ("Text request moved a concept", "valid, and a typed text request found something",
+        ("Text request with a recognised clause", "valid, and a text request found something, whatever button sent it",
          [r for r in valid_rows if (r["blocks"].get("t") or {}).get("text_found", 0) > 0]),
         ("Example request had a mark", "valid, and a list request of the examples carried a mark",
          [r for r in valid_rows if (r["blocks"].get("c") or {}).get("example_marked", 0) > 0]),

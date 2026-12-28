@@ -72,6 +72,36 @@ def unwrap_recommendation_payload(payload):
     return payload or [], {}
 
 
+def allowed_movie_ids(catalogue_ids, reranking_params=None, reviewed_ids=None):
+    """``(allowed, record)``: the movies a list may recommend and what is logged with the list (``debug.candidates``).
+
+    ``candidate_movies`` "all" (the default) allows the whole catalogue. "reviewed" (a study setting,
+    study_config.candidate_movies_of) allows only the catalogue movies that have reviews: the movies of the text-bridge
+    artefact, the file the text approach reads. Every list of every approach passes here (the starting list, each
+    steered list and the list a round is compared with), so the approaches of one study rank the same candidates.
+    A failure to read the artefact raises: a study that asks for the restriction never shows an unrestricted list.
+    ``reviewed_ids`` replaces the artefact (tests)."""
+    allowed = {int(m) for m in catalogue_ids}
+    setting = str((reranking_params or {}).get("candidate_movies") or "all")
+    record = {"setting": setting, "catalogue": len(allowed)}
+    if setting == "reviewed":
+        if reviewed_ids is None:
+            from .latent_runtime import DATA_DIR
+            from .text_bridge import artifact_path, reviewed_movie_ids
+
+            encoder = os.environ.get("STEERING_TEXT_ENCODER", "").strip()
+            if not encoder:
+                raise RuntimeError("candidate_movies 'reviewed' needs STEERING_TEXT_ENCODER (it names the text-bridge artefact)")
+            reviewed_ids = reviewed_movie_ids(artifact_path(DATA_DIR, encoder))
+        allowed &= {int(m) for m in reviewed_ids}
+        if not allowed:
+            raise RuntimeError("candidate_movies 'reviewed': no catalogue movie has reviews in the text-bridge artefact")
+    elif setting != "all":
+        raise ValueError(f"unknown candidate_movies: {setting!r}")
+    record["allowed"] = len(allowed)
+    return allowed, record
+
+
 def generate_steered_recommendations_for_model(
     loader,
     selected_movies,
@@ -86,10 +116,15 @@ def generate_steered_recommendations_for_model(
 
     suppressed_genres = suppressed_genres or []
     sae_model_id = model_config.get("sae", DEFAULT_TOPK_SAE_MODEL_ID)
+    # Outside the try below on purpose: its fallback list ignores the candidates, so a failure here must stop the request.
+    allowed_ids, candidates = allowed_movie_ids(loader.movies_df_indexed.index.tolist(), reranking_params)
+    restricted = candidates["setting"] != "all"
     try:
         recommender = get_sae_recommender(model_id=sae_model_id)
         recommender.load()
         if recommender.item_features is None or recommender.item_ids is None:
+            if restricted:
+                raise RuntimeError("SAE runtime activations missing; no fallback list while candidate_movies is restricted")
             print(
                 "[generate_steered_recs] SAE runtime activations missing; "
                 "falling back to metadata-based recommendations"
@@ -106,7 +141,8 @@ def generate_steered_recommendations_for_model(
                 exclude_movie_ids.append(int(movie_ref))
             except (ValueError, TypeError):
                 continue
-        allowed_ids = set(loader.movies_df_indexed.index.tolist())
+        if restricted:
+            print(f"[generate_steered_recs] candidates: {candidates}")
 
         elsa_seed_list = session.get("elsa_seed")
         elsa_seed = np.array(elsa_seed_list, dtype=np.float32) if elsa_seed_list else None
@@ -140,6 +176,9 @@ def generate_steered_recommendations_for_model(
                 f"clamp={debug_payload.get('steering_clamp')}, "
                 f"ratio={debug_payload.get('steering_ratio')})"
             )
+
+        if isinstance(debug_payload, dict):
+            debug_payload["candidates"] = candidates  # logged with the list: which movies it could recommend
 
         overviews = load_tmdb_overviews()
         results = []
@@ -222,6 +261,8 @@ def generate_steered_recommendations_for_model(
     except Exception as exc:
         print(f"[generate_steered_recommendations_for_model] Error: {exc}")
         traceback.print_exc()
+        if restricted:  # the fallback list knows no candidates: fail the request, never show another catalogue
+            raise
         return fallback_genre_recommendations(loader, selected_movies, feature_adjustments, k)
 
 

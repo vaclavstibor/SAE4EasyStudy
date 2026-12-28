@@ -52,6 +52,7 @@ How the study was shown, as the app acted on it. No participant data.
 | Setting | Meaning |
 |---|---|
 | `allow_finish_early` | Whether the participant could end a block with 'Finish with this list' (default false). |
+| `candidate_movies` | Which movies a list could recommend, the same in every approach: `all` (the whole catalogue; also every export before 2026-12-25, where the setting did not exist) or `reviewed` (only the movies that have reviews, the movies of the text-bridge artefact); `invalid` marks a mistyped setting, with which no list was built. Each list event repeats it with the counts in debug.candidates (setting, catalogue, allowed). Added 2026-12-25. |
 | `click_history_editable` | Whether earlier marks of the click condition could be taken out in Previous adjustments (default true). |
 | `final_comparison_format` | `best_worst`: the final comparison asks best and worst per criterion; `ranking`: the ranking grid. |
 | `goal_scope` | `study`: one goal for the whole study; `block`: one goal before each block. Read it only when `require_goal` is true. |
@@ -442,7 +443,7 @@ Condition T (text bridge): the participant removed a clause chip. Added 2026-12-
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
 | `removed` | list | yes | **in** `phrase`, `query` | The clause removed with the chip's x (phrase, query, sign, count); every count of it leaves the block's active clauses and this round's draft. |
-| `requests` | any | yes | **in** `phrase`, `query` | The state after the removal: active_before (before it), draft, acting_after, acting_text. The removal acts with the next Get Recommendations. |
+| `requests` | any | yes | **in** `phrase`, `query`, `acting_text` | The state after the removal: active_before (before it), draft, acting_after, acting_text. The removal acts with the next Get Recommendations. |
 | `trigger` | str | no |  |  |
 | `shown` | list | no |  | The read-only bars of the acting state after the removal (id, label, coef, atoms, and the feature trace: feature, name, name_status, evidence). Added 2026-12-13. |
 | `code` | list | no |  | Every feature of the acting state after the removal, as the rows of text_bridge.code of a text request (atom_id, label, coef, coef_raw and the feature trace). Empty when no clause is left. Added 2026-12-13. |
@@ -466,7 +467,7 @@ A text request was parsed into concept adjustments (text bridge: into this round
 | `text_bridge` | any | no | **in** `query` | Text-bridge only: form, beta, k, nonneg, dictionary, atom kind, conditional_pool (exploratory switch, off in the study), per clause the query, sign, residual, code (atom id, label, coefficient) and pool ('all', or 'clause 1' when it attended within the first clause's pool), the relative residual (the part of the request vector the code cannot express), the realised norm of the summed step (step_norm) and the per-clause step norm (step_norm_clause), and the latency in ms of embedding, bridge and OMP. |
 | `features` | list | no |  | Matched concepts: id, label, weight, match_score. |
 | `shown` | list | no |  | Text bridge: the read-only bars the page showed after this request (id, label, coef, atoms = the SAE units merged into the bar); the units and weights behind them are in text_bridge.code. Added 2026-11-28. From 2026-12-01 the bars are those of the whole acting state (the block's active clauses and this draft). |
-| `requests` | any | no | **in** `phrase`, `query` | Text bridge, from 2026-12-01 (the block's requests add up): active_before = the block's active clauses before this apply, draft = the clauses of the request just typed (it replaces the round's earlier draft), acting_after = the state that will act with the next list (active merged with the draft; each clause {phrase, query, sign, count}) and acting_text, its readable form. In this event text_bridge.clauses, text_bridge.code and segments are the draft's own (one request = one count of 'a request holds the concept'); text_bridge.step_norm and acting_step_norm are the norm of the whole acting step. |
+| `requests` | any | no | **in** `phrase`, `query`, `acting_text` | Text bridge, from 2026-12-01 (the block's requests add up): active_before = the block's active clauses before this apply, draft = the clauses of the request just typed (it replaces the round's earlier draft), acting_after = the state that will act with the next list (active merged with the draft; each clause {phrase, query, sign, count}) and acting_text, its readable form. In this event text_bridge.clauses, text_bridge.code and segments are the draft's own (one request = one count of 'a request holds the concept'); text_bridge.step_norm and acting_step_norm are the norm of the whole acting step. |
 | `refs` | dict | no |  | Ids of derived-table rows written with this event. |
 
 ### Recommendation lists and feedback

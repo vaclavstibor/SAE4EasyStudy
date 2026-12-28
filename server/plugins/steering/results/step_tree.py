@@ -63,8 +63,8 @@ def step_class(s: dict) -> str:
     t = s.get("type")
     if t in SELECT:
         return "select"
-    if t == "text-steering-parsed" and _payload(s).get("implicit"):
-        return "request"  # the request in force, applied again by Get Recommendations: not a new action
+    if t == "text-steering-parsed" and _payload(s).get("trigger") == "undo":
+        return "request"  # an earlier request put back by Undo: not a new action (the rule of the analysis script)
     if t in STEER:
         return "steer"
     if t in PAGE:
@@ -105,7 +105,7 @@ def steering_words(steps_: List[dict]) -> List[str]:
             restored += 1
         elif t == "feature-search":
             searches += 1
-        elif t == "text-steering-parsed" and not p.get("implicit"):
+        elif t == "text-steering-parsed" and p.get("trigger") != "undo":   # the main button sends new text too
             if p.get("changed") is False:
                 nothing += 1
             else:

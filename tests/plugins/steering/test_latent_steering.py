@@ -1006,7 +1006,21 @@ def _bare(parsed):
         ("slow, atmospheric science fiction without\r\n  action", [("slow atmospheric science fiction", 1), ("action", -1)]),
         ("slow, atmospheric science fiction without action", [("slow atmospheric science fiction", 1), ("action", -1)]),
         ("less violence, more feel-good comedy", [("violence", -1), ("feel-good comedy", 1)]),
-        ("less violence, romance", [("violence", -1), ("romance", 1)]),
+        # The sign stays until the next cue word or the end of the sentence (study author, 2026-12-25): a list
+        # after "less" is lowered as a whole; a new sentence and "but" start again with "more".
+        ("less violence, romance", [("violence", -1), ("romance", -1)]),
+        ("less romance, violence and gore", [("romance", -1), ("violence", -1), ("gore", -1)]),
+        ("no horror, gore or violence", [("horror", -1), ("gore or violence", -1)]),
+        ("less romance, and violence", [("romance", -1), ("and violence", -1)]),
+        ("less romance, more action, comedy", [("romance", -1), ("action", 1), ("comedy", 1)]),
+        ("comedy without romance, thrillers", [("comedy", 1), ("romance", -1), ("thrillers", -1)]),
+        ("less romance. violence", [("romance", -1), ("violence", 1)]),
+        ("less romance but action", [("romance", -1), ("action", 1)]),
+        # A part after a comma that opens with a quantity or degree word is a request of its own.
+        ("no romance, a bit of comedy", [("romance", -1), ("a bit of comedy", 1)]),
+        ("no horror, a lot of action", [("horror", -1), ("a lot of action", 1)]),
+        ("less romance, very dark thrillers", [("romance", -1), ("very dark thrillers", 1)]),
+        ("less romance, much less violence", [("romance", -1), ("much violence", -1)]),
         # A comma between plain words lists adjectives.
         ("dark, gritty crime thrillers", [("dark gritty crime thrillers", 1)]),
         ("comedy, romance, less horror", [("comedy romance", 1), ("horror", -1)]),
@@ -1022,6 +1036,71 @@ def _bare(parsed):
 )
 def test_parse_request_line_breaks_commas_and_dangling_cues(text, expected):
     assert _bare(ls.parse_request(text)) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # "love" is a cue only as a verb after a subject; the noun is content and stays in the phrase.
+        ("a love story", [("a love story", 1)]),
+        ("no love stories", [("no love stories", -1)]),
+        ("war and love", [("war", 1), ("love", 1)]),
+        ("I love dark thrillers", [("I love dark thrillers", 1)]),
+        ("I don't love horror", [("I don't love horror", -1)]),
+        # The verb sets the sign like "want": after "less ...," it starts a raised phrase.
+        ("less romance, I love action", [("less romance", -1), ("I love action", 1)]),
+    ],
+)
+def test_love_is_a_cue_only_as_a_verb(text, expected):
+    assert ls.parse_request(text) == expected
+    assert "love" not in ls._POSITIVE_CUES
+
+
+@pytest.mark.parametrize(
+    "text, signs",
+    [
+        # The verb "love" starts a new raised request without a comma and without a subject.
+        ("no horror I love comedies", [-1, 1]),
+        ("less romance I'd love action", [-1, 1]),
+        ("hate horror, love comedies", [-1, 1]),
+        ("love action movies", [1]),
+        # A new statement or a quantity after the comma is a new request for more, not an item of the list.
+        ("I don't like horror, I like comedies", [-1, 1]),
+        ("I don't like horror, give me comedies", [-1, 1]),
+        ("no romance, some comedy", [-1, 1]),
+        ("no horror, something funny", [-1, 1]),
+        ("not a comedy, a drama", [-1, 1]),
+        # The lists that the rule was made for stay lowered.
+        ("less romance, violence and gore", [-1, -1, -1]),
+        ("no horror, gore or violence", [-1, -1]),
+        # Known cost of the rule: a bare wish after the comma is read as an item of the list.
+        ("not scary, funny", [-1, -1]),
+        # The same holds after a second item of the list: a new request is not glued to the item before it.
+        ("less romance, violence, some action", [-1, -1, 1]),
+        ("less romance, violence, I like comedies", [-1, -1, 1]),
+        ("no horror, dark, a comedy", [-1, -1, 1]),
+    ],
+)
+def test_sign_after_a_comma_and_the_verb_love(text, signs):
+    assert [sign for _phrase, sign in ls.parse_request(text)] == signs
+
+
+@pytest.mark.parametrize(
+    "text, phrases",
+    [
+        # After a comma has ended a clause, the later commas of the sentence separate items, as "and" does.
+        ("less romance, violence, gore", [("romance", -1), ("violence", -1), ("gore", -1)]),
+        ("I love comedies, dramas, thrillers", [("comedies", 1), ("dramas", 1), ("thrillers", 1)]),
+        ("no horror, some comedy, drama", [("horror", -1), ("comedy", 1), ("drama", 1)]),
+        # Without a cue word a comma still only lists adjectives.
+        ("slow, atmospheric science fiction", [("slow atmospheric science fiction", 1)]),
+        ("comedy, romance, less horror", [("comedy romance", 1), ("horror", -1)]),
+    ],
+)
+def test_items_of_a_list_after_a_cue_word_are_separate_phrases(text, phrases):
+    got = ls.parse_request(text)  # phrases as typed, cue words included
+    assert [sign for _phrase, sign in got] == [sign for _phrase, sign in phrases]
+    assert all(want in have for (have, _), (want, _) in zip(got, phrases))
 
 
 def test_parse_request_title_survives_line_breaks():
