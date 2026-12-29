@@ -34,4 +34,12 @@ function load(file, handler, opts = {}) {
   return { dom, d, q, qa, st, calls, errors, nav, w: dom.window };
 }
 const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
-module.exports = { load, tick, recs, OUT };
+// Update recommendations as a participant gets a list: with nothing changed in the round the page asks first (its
+// button reads "Update anyway") and fetches on a second press, which it takes only after 0.7 s (2026-12-29).
+async function update(p, ms = 60) {
+  p.q('#apply-btn').click();
+  await tick(20);
+  if (p.q('#apply-btn').textContent.trim() === 'Update anyway') { await tick(800); p.q('#apply-btn').click(); }
+  await tick(ms);
+}
+module.exports = { load, tick, recs, update, OUT };

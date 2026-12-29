@@ -391,7 +391,7 @@ A steering step was applied (sliders, toggles, text, examples).
 | `strategy` | str | no |  | Reranking strategy of the approach. |
 | `modality` | str | no |  | Control that produced the step (sliders, text, examples, ...). |
 | `source` | str | no |  | Where the values came from (e.g. slider, text, suggestion). |
-| `steering_changed` | bool | no |  | False when nothing that acts changed since the previous list (slider values, the text request in force, the example marks): the page then says why the list changed little. |
+| `steering_changed` | bool | no |  | False when nothing that acts changed since the previous list (slider values, the text request in force, the example marks). The page shows no note with such a list; since 2026-12-29 it asks before the request instead (ui-event, action no-change-asked). |
 | `features` | list | no |  | Feature trace (intervention-aware catalogues, added 2026-12-13): one row per SAE feature of a slider moved in this action: feature (the decoder row), control_id, label (as shown), name (plain), name_status (study_catalogue, limited_evidence, unnamed), coef (the value sent), before and after (when the page sent its control state). |
 | `acting_features` | list | no |  | Feature trace: one row per SAE feature that acts after this action (the values used for ranking: sliders accumulated, and the selected-movie examples when used): feature, label, name, name_status, coef. |
 | `text_requests` | any | no | **in** `phrase`, `query`, `acted_text` | Text bridge, from 2026-12-01: acted = the block's active clauses ({phrase, query, sign, count}) that acted on this list (after this round's draft was committed), acted_text their readable form and draft_committed the draft clauses merged in by this request. |
@@ -677,13 +677,13 @@ Open-ended interface event (extra fields allowed, e.g. suggestion clicks).
 
 | Field | Type | Required | Free text | Meaning |
 |---|---|---|---|---|
-| `action` | str | no |  |  |
+| `action` | str | no |  | What happened on the page: slider-change, slider-info, undo, remove-request, suggestion-click, and no-change-asked (2026-12-29): Update recommendations was pressed with nothing waiting to be applied; the page fetched nothing, said so and its button read 'Update anyway'. A second press updates (that list's request says steering_changed false); a change made instead ends the question. `source` is then the interface (sliders, text, examples) and `trigger` says which sentence was shown: untouched (nothing was moved, written or marked in the round) or taken-back (a change was made and taken back, or a text request found nothing). A request with steering_changed false is not always preceded by this event: the page and the server can differ on a change that ends in the same state (e.g. a reset followed by the same values). |
 | `source` | str | no |  |  |
 | `found_via_query` | str | no | **yes** |  |
 | `suggestions` | list | no |  |  |
 | `feature_id` | any | no |  | slider-change / undo: the concept id moved (or, for a mark, the movie id). slider-info (2026-12-17): the concept whose description panel (the (i) after a slider's name) was opened. |
 | `label` | str | no |  | slider-change / slider-info: the concept's label on screen. |
-| `trigger` | str | no |  | slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle, remove (the Remove button of a concept in Previous adjustments: back to 0). |
+| `trigger` | str | no |  | slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle, remove (the Remove button of a concept in Previous adjustments: back to 0). no-change-asked: untouched or taken-back (see action). |
 | `place` | str | no |  | slider-change: where the slider was: grid (the concept grid) or history (Previous adjustments, 2026-12-11); absent in earlier exports. slider-info: grid, history or search (the search results). |
 | `before` | any | no | **yes** | slider-change / undo: the value before (a number for a slider or a mark; a text undo's request is free text). |
 | `after` | any | no | **yes** | slider-change / undo: the value after. |

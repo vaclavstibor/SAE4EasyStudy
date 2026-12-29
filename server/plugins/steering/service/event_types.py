@@ -330,7 +330,8 @@ register(
         F("source", "str", required=False, doc="Where the values came from (e.g. slider, text, suggestion)."),
         F("steering_changed", "bool", required=False,
           doc="False when nothing that acts changed since the previous list (slider values, the text request in "
-          "force, the example marks): the page then says why the list changed little."),
+          "force, the example marks). The page shows no note with such a list; since 2026-12-29 it asks before the "
+          "request instead (ui-event, action no-change-asked)."),
         F("features", "list", required=False,
           doc="Feature trace (intervention-aware catalogues, added 2026-12-13): one row per SAE feature of a slider moved in "
           "this action: feature (the decoder row), control_id, label (as shown), name (plain), name_status "
@@ -558,7 +559,15 @@ _UI_OPEN = dict(allow_extra=True, source="both", group="ui")
 register(
     "ui-event",
     [
-        F("action", "str", required=False),
+        F("action", "str", required=False,
+          doc="What happened on the page: slider-change, slider-info, undo, remove-request, suggestion-click, and "
+          "no-change-asked (2026-12-29): Update recommendations was pressed with nothing waiting to be applied; the "
+          "page fetched nothing, said so and its button read 'Update anyway'. A second press updates (that list's "
+          "request says steering_changed false); a change made instead ends the question. `source` is then the "
+          "interface (sliders, text, examples) and `trigger` says which sentence was shown: untouched (nothing was "
+          "moved, written or marked in the round) or taken-back (a change was made and taken back, or a text request "
+          "found nothing). A request with steering_changed false is not always preceded by this event: the page and "
+          "the server can differ on a change that ends in the same state (e.g. a reset followed by the same values)."),
         F("source", "str", required=False),
         F("found_via_query", "str", required=False, free_text=True),
         F("suggestions", "list", required=False),
@@ -570,7 +579,8 @@ register(
         F("label", "str", required=False, doc="slider-change / slider-info: the concept's label on screen."),
         F("trigger", "str", required=False,
           doc="slider-change: how the slider moved: change (drag or keys), dblclick (set back to 0), toggle, remove "
-          "(the Remove button of a concept in Previous adjustments: back to 0)."),
+          "(the Remove button of a concept in Previous adjustments: back to 0). no-change-asked: untouched or "
+          "taken-back (see action)."),
         F("place", "str", required=False,
           doc="slider-change: where the slider was: grid (the concept grid) or history (Previous adjustments, "
           "2026-12-11); absent in earlier exports. slider-info: grid, history or search (the search results)."),

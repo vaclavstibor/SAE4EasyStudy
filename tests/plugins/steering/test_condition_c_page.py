@@ -112,8 +112,14 @@ def test_the_request_line_names_every_mark_in_force():
     assert [(r["movie_id"], r["direction"]) for r in got["rows"]] == [(7, 1), (9, -1), (12, 1), (15, -1)]
     assert got["rows"][3]["title"] == "Movie 15"                                    # a movie without a card on screen
     line = got["line"]
-    assert '<span class="request-part more"><i class="tri up" aria-hidden="true"></i><b>More like</b> The Matrix, Heat</span>' in line
-    assert '<b>Less like</b> &lt;i&gt;Alien&lt;/i&gt;, Movie 15</span>' in line and "<i>Alien" not in line
+    # every movie is a tag of its own in the row of its direction (the author, 2026-12-29), read-only, with its whole
+    # title for a tag that is cut short
+    tag = lambda name: '<span class="request-chip" role="listitem" title="%s">%s</span>' % (name, name)   # noqa: E731
+    assert ('<span class="request-part more"><i class="tri up" aria-hidden="true"></i><b>More like</b>'
+            '<span class="request-chips" role="list">' + tag("The Matrix") + tag("Heat") + '</span></span>') in line
+    assert ('<b>Less like</b><span class="request-chips" role="list">' + tag("&lt;i&gt;Alien&lt;/i&gt;") + tag("Movie 15")
+            + '</span></span>') in line and "<i>Alien" not in line
+    assert line.count("request-chip\"") == 4 and "<button" not in line and ", " not in line
     # more first, then less; room and the triangles set them apart, no separator dot (the author's rule of 2026-12-14)
     assert line.index("request-part more") < line.index("request-part less") and "\u00b7" not in line and "request-sep" not in line
     assert "(1999)" not in line                                                     # as a card shows the title: no year

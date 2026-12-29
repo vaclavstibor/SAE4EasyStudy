@@ -314,6 +314,8 @@ def describe(e: dict, ctx: dict) -> Optional[tuple]:
             return "removed the text request (x)", "", ""
         if act == "suggestion-click":
             return "clicked a suggestion", str(p.get("cluster_id")), repr(p.get("text"))
+        if act == "no-change-asked":
+            return "pressed Update without a change (asked first)", str(p.get("source") or ""), str(p.get("trigger") or "")
         return "page event %s" % act, str(p.get("source") or ""), ""
     if t == "slider-restored-from-history":
         return "restored slider from history", str(p.get("feature_id")), _num(p.get("value"), 2)

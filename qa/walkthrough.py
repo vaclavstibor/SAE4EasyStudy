@@ -823,6 +823,15 @@ class Walkthrough:
             lambda r: "/adjust-features" in r.url, timeout=self.slow_ms
         ) as info:
             page.click("#apply-btn")
+            # nothing changed in this round: the page asks first (its sentence, the button reads "Update anyway")
+            # and updates on a second press, which it takes only after the sentence could be read (0.7 s)
+            page.wait_for_timeout(250)
+            if page.inner_text("#apply-btn").strip() == "Update anyway":
+                if "You have not" not in page.inner_text("#foot-status"):
+                    self.issue("Update anyway is offered without the sentence that says why",
+                               page.inner_text("#foot-status"))
+                page.wait_for_timeout(800)
+                page.click("#apply-btn")
         data = safe_json(info.value)
         self.api(
             "adjust-features",

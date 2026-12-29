@@ -5,6 +5,7 @@ its instruction, a short status and its button; the bar at the bottom is gone. T
 rendered with jinja, the pure functions are cut out of it and run in node, the stylesheet is read as text.
 The inside of the three controls (S, T, C) is pinned in test_console_page.py and the tests of each control."""
 
+import json
 import re
 import shutil
 from html.parser import HTMLParser
@@ -407,3 +408,154 @@ def test_the_foot_status_and_the_round_text_say_only_what_is_true():
     assert got[:5] == ["2 movies selected", "1 movie selected", "No changes yet", "1 change ready to apply", "3 changes ready to apply"]
     assert got[5] == {"text": "Part 1 of 2, round 2 of 3", "pct": 50}
     assert got[6] == {"text": "Part 1 of 2, final list", "pct": 100} and got[7]["text"] == "Round 1 of 3"
+
+
+# ---- a round without change is asked about once (the author, 2026-12-29) -------------------------------------------------
+
+NO_CHANGE_SENTENCES = {"sliders": "You have not moved any slider in this round.",
+                       "text": "You have not written a request in this round.",
+                       "examples": "You have not marked any movie in this round."}
+GENERAL_SENTENCE = "You have not changed anything in this round."
+MODE_KIND = {"sliders": "S", "text": "T", "examples": "C"}
+_ASK_CONSTS = "const NO_CHANGE_READ_MS = 700;\n"
+
+
+@needs_node
+def test_update_without_a_change_is_held_once_and_says_what_is_missing():
+    got = _node(_ASK_CONSTS + "\n".join(_function_source(n) for n in (
+        "noChangeText", "holdsUpdateToAsk", "pressTooSoon", "mainButtonText")) + """
+        console.log(JSON.stringify({
+            text: ['sliders', 'text', 'examples', 'both', 'toggles'].map(m => noChangeText(m, false)),
+            touched: ['sliders', 'text', 'examples'].map(m => noChangeText(m, true)),
+            held: [holdsUpdateToAsk('S', 0, false), holdsUpdateToAsk('T', 0, false), holdsUpdateToAsk('C', 0, false)],
+            passed: [holdsUpdateToAsk('S', 0, true), holdsUpdateToAsk('S', 1, false), holdsUpdateToAsk('T', 2, true),
+                     holdsUpdateToAsk('N', 0, false)],
+            soon: [pressTooSoon(true, 1000, 1100), pressTooSoon(true, 1000, 1699), pressTooSoon(true, 1000, 1700),
+                   pressTooSoon(false, 1000, 1001)],
+            button: [mainButtonText(false, false), mainButtonText(false, true), mainButtonText(true, true), mainButtonText(true, false)],
+        }));""")
+    assert got["text"][:3] == [NO_CHANGE_SENTENCES[m] for m in ("sliders", "text", "examples")]
+    assert got["text"][3] == got["text"][4] == GENERAL_SENTENCE      # any other control: the general sentence
+    # a change made and taken back, or a text request that found nothing: "you have not moved / written / marked" would
+    # not be true, so the general sentence
+    assert got["touched"] == [GENERAL_SENTENCE] * 3
+    assert got["held"] == [True, True, True]                 # nothing waiting, not asked yet: the press is held
+    # asked already, or something waits, or the page has no control (N): the press goes through
+    assert got["passed"] == [False, False, False, False]
+    # a press within 0.7 s of the question is the same double click, not an answer
+    assert got["soon"] == [True, True, False, False]
+    assert got["button"] == ["Update recommendations", "Update anyway", "Updating...", "Updating..."]
+
+
+_PRESS_PAGE = """
+const logged = [], ran = [];
+let pending = 0, updating = false, busy = false, STEER_KIND = %(kind)s, controlStateReady = true, step = 'steer', now = 1000;
+const performance = { now: () => now };
+const CONFIG = { steeringMode: %(mode)s };
+const attrs = {};
+const els = { 'foot-status': { textContent: '', classList: { on: {}, toggle(c, v) { this.on[c] = !!v; } } },
+              'apply-btn': { textContent: 'Update recommendations', disabled: false,
+                             setAttribute(k, v) { attrs[k] = v; }, removeAttribute(k) { delete attrs[k]; } } };
+const document = { getElementById: id => els[id] || null };
+function logUiEvent(type, payload) { logged.push([type, payload]); }
+function pendingChangeCount() { return pending; }
+function currentStep() { return step; }
+function selectedOnScreen() { return 0; }
+function selectedCountText(n) { return ''; }
+function somethingToReset() { return false; }
+function canRequestList() { return true; }
+let textReading = false, isStudyLocked = false, isFinalIterationPending = false;
+function runBusy(fn) { ran.push(fn.name); }
+function fetchAndRender() {}
+const later = () => { now += 800; };   // the participant read the sentence
+"""
+
+
+def _press(mode, steps):
+    names = ("footStatusText", "noChangeText", "holdsUpdateToAsk", "pressTooSoon", "mainButtonText", "pressUpdate",
+             "renderControlState", "renderMainButton")
+    kind = MODE_KIND.get(mode, "N" if mode == "none" else "S")
+    script = (_PRESS_PAGE % {"kind": json.dumps(kind), "mode": json.dumps(mode)} + _ASK_CONSTS
+              + "let noChangeAsked = false, noChangeAskedAt = 0, roundTouched = false;\n"
+              + "\n".join(_function_source(n) for n in names) + "\n" + steps + """
+        console.log(JSON.stringify({ status: els['foot-status'].textContent, asking: !!els['foot-status'].classList.on['is-asking-change'],
+            pendingLook: !!els['foot-status'].classList.on['has-pending'], button: els['apply-btn'].textContent, ran, logged,
+            describedby: attrs['aria-describedby'] || null }));""")
+    return _node(script)
+
+
+def _asked(mode, trigger="untouched"):
+    return ["ui-event", {"action": "no-change-asked", "source": mode, "trigger": trigger}]
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["sliders", "text", "examples"])
+def test_the_first_press_without_a_change_fetches_nothing_and_the_second_updates(mode):
+    first = _press(mode, "pressUpdate();")
+    assert first["ran"] == [] and first["button"] == "Update anyway"
+    assert first["status"] == NO_CHANGE_SENTENCES[mode] and first["asking"] and not first["pendingLook"]
+    assert first["logged"] == [_asked(mode)]
+    assert first["describedby"] == "foot-status"             # the button is described by the sentence while it stands
+    second = _press(mode, "pressUpdate(); later(); pressUpdate();")
+    assert second["ran"] == ["fetchAndRender"] and len(second["logged"]) == 1          # asked once, then the list is fetched
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["sliders", "text", "examples"])
+def test_a_double_click_does_not_answer_the_question(mode):
+    # the second click of a double click, or a held Enter, comes before the sentence can be read: nothing is fetched
+    got = _press(mode, "pressUpdate(); pressUpdate(); now += 300; pressUpdate();")
+    assert got["ran"] == [] and got["button"] == "Update anyway" and len(got["logged"]) == 1
+    # with something waiting there is no question, and the old guard (runBusy) takes care of a double click
+    changed = _press(mode, "pending = 1; pressUpdate(); pressUpdate();")
+    assert changed["ran"] == ["fetchAndRender", "fetchAndRender"] and changed["logged"] == []
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["sliders", "text", "examples"])
+def test_a_change_after_the_question_takes_it_away_and_the_press_then_updates_at_once(mode):
+    got = _press(mode, "pressUpdate(); pending = 1; renderControlState();")
+    assert got["button"] == "Update recommendations" and not got["asking"] and "You have not" not in got["status"]
+    assert got["describedby"] is None
+    # S and T show the count of changes again, C shows nothing on its line (its card counts the movies)
+    assert got["status"] == ("" if mode == "examples" else "1 change ready to apply")
+    after = _press(mode, "pressUpdate(); pending = 1; renderControlState(); pressUpdate();")
+    assert after["ran"] == ["fetchAndRender"] and len(after["logged"]) == 1          # no wait: this press answers nothing
+    # the change taken back again: the next press asks again, now with the general sentence (something was touched)
+    again = _press(mode, "pressUpdate(); pending = 1; renderControlState(); pending = 0; renderControlState(); pressUpdate();")
+    assert again["ran"] == [] and again["button"] == "Update anyway" and again["status"] == GENERAL_SENTENCE
+    assert again["logged"] == [_asked(mode), _asked(mode, "taken-back")]
+
+
+@needs_node
+def test_text_that_found_nothing_is_not_called_no_request():
+    # T: a request was typed (it waited), the server found nothing for it, so nothing waits: the sentence must not say
+    # that no request was written
+    got = _press("text", "pending = 1; renderControlState(); pending = 0; renderControlState(); pressUpdate();")
+    assert got["status"] == GENERAL_SENTENCE and got["logged"] == [_asked("text", "taken-back")] and got["ran"] == []
+
+
+@needs_node
+def test_a_press_with_a_change_waiting_or_on_a_page_without_a_control_or_while_busy_never_asks():
+    with_change = _press("sliders", "pending = 2; pressUpdate();")
+    assert with_change["ran"] == ["fetchAndRender"] and with_change["logged"] == []
+    no_control = _press("none", "pressUpdate();")
+    assert no_control["ran"] == ["fetchAndRender"] and no_control["logged"] == [] and no_control["button"] == "Update recommendations"
+    # a request is running (a chip or a mark being removed): what waits is not known yet, the press does nothing
+    busy = _press("text", "busy = true; pressUpdate();")
+    assert busy["ran"] == [] and busy["logged"] == [] and busy["button"] == "Update recommendations"
+
+
+@needs_node
+def test_the_question_ends_with_the_step_and_with_a_new_list():
+    left = _press("text", "pressUpdate(); step = 'select'; renderControlState();")
+    assert left["button"] == "Update recommendations" and not left["asking"] and left["status"] == ""
+    # a new list is a new round: the page forgets that it asked and that something was touched
+    fetch = _function_source("fetchAndRender")
+    done = fetch[fetch.index("data.status === 'success'"):][:500]
+    assert "noChangeAsked = false;" in done and "roundTouched = false;" in done
+    # the sentence has its own look on the line and never hides the button
+    css = (Path(__file__).resolve().parents[3] / "server/static/study.css").read_text(encoding="utf-8")
+    assert ".foot-status.is-asking-change { color: var(--warn); font-weight: 600; }" in css
+    # the page shows no note with the list that follows: the question is the only notice (the comment says so)
+    assert "no_change_message" not in SRC and "the page shows no note" in SRC

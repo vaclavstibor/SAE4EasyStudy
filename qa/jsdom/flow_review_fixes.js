@@ -1,5 +1,5 @@
 // The fixes of the review round: cumulative selection and the ticks of the list, reload, Reset, the place of a slider edit, skip link.
-const { load, tick, recs } = require('./lib.js');
+const { load, tick, recs, update } = require('./lib.js');
 const feats = () => Array.from({length: 16}, (_, i) => ({id: 'cluster_' + (i + 1), label: 'Concept ' + (i + 1), description: '', movie_count: 1}));
 const ok = (name, cond, extra = '') => console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
 (async () => {
@@ -16,7 +16,7 @@ const ok = (name, cond, extra = '') => console.log((cond ? 'PASS ' : 'FAIL ') + 
   p = load('S_list1.html', (u) => u.endsWith('adjust_features') ? { status: 'success', recommendations: recs(20, 200), iteration: 2, updated_features: feats() } : { status: 'ok' });
   await tick(20);
   p.qa('.rec-card')[1].click(); p.q('#approve-preferences-btn').click(); await tick();
-  p.q('#apply-btn').click(); await tick(60);
+  await update(p);   // nothing is changed: the page asks, then updates
   p.qa('.rec-card')[3].click(); await tick(); p.q('#approve-preferences-btn').click(); await tick();
   const ap = p.calls.filter(c => c.url.endsWith('approve_preferences')).map(c => c.body);
   ok('list 1 approve', ap[0].selected_on_list.length === 1 && ap[0].liked_movies.length === 1);

@@ -164,7 +164,9 @@ def test_run_busy_blocks_a_second_submit_while_the_first_runs():
 
 
 def test_wiring_undo_enter_remove_and_the_busy_guard():
-    assert "addEventListener('click', () => runBusy(fetchAndRender))" in SRC
+    # 2026-12-29: the click goes through pressUpdate, which asks once when nothing was changed and else runs the same
+    assert "getElementById('apply-btn').addEventListener('click', pressUpdate)" in SRC
+    assert "runBusy(fetchAndRender);" in SRC[SRC.index("function pressUpdate()"):][:700]
     assert "addEventListener('click', () => runBusy(undoLastChange))" in SRC
     assert "event.key === 'Enter' && !event.isComposing" in SRC     # the box is one line since 2026-12-17
     assert "removeRequestInForce('remove', true)" in SRC

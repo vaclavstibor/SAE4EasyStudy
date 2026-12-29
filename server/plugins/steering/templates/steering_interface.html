@@ -513,6 +513,54 @@
             return pending === 1 ? '1 change ready to apply' : `${pending} changes ready to apply`;
         }
 
+        // ---- a round without change is asked about once (the author, 2026-12-29) ----
+        // Update pressed with nothing waiting to be applied: nothing is fetched, the line says what is missing and the button
+        // reads "Update anyway". A change made now takes the sentence away and gives the button its words back; a second
+        // press updates as before (the server logs that request with steering_changed false; the page shows no note with
+        // the next list, so this sentence is the only notice). No second button: the participant either changes something
+        // or presses again.
+        let noChangeAsked = false;
+        let noChangeAskedAt = 0;      // when the question appeared (ms): a press right after it is the same double click
+        let roundTouched = false;     // something waited to be applied at some moment of this round (and was taken back)
+        const NO_CHANGE_READ_MS = 700;
+        // Pure; unit-tested. The sentence: per interface while nothing was touched in the round (sliders, text, examples);
+        // the general one after a change that was taken back or a text request that found nothing (the sentence about a
+        // slider, a request or a mark would not be true then), and for any other control.
+        function noChangeText(mode, touched) {
+            const general = 'You have not changed anything in this round.';
+            if (touched) return general;
+            return ({ sliders: 'You have not moved any slider in this round.',
+                      text: 'You have not written a request in this round.',
+                      examples: 'You have not marked any movie in this round.' })[mode] || general;
+        }
+        // Pure; unit-tested. Whether this press of Update is held back to ask first: only where there is something to
+        // change (N, the page without a control, never asks), only with nothing waiting, and once per round.
+        function holdsUpdateToAsk(kind, pending, asked) {
+            return kind !== 'N' && !pending && !asked;
+        }
+        // Pure; unit-tested. A press that comes sooner after the question than it can be read (the second click of a
+        // double click, a held Enter) is not an answer to it.
+        function pressTooSoon(asked, askedAt, now) {
+            return asked && (now - askedAt) < NO_CHANGE_READ_MS;
+        }
+        // Pure; unit-tested.
+        function mainButtonText(updating, asked) {
+            return updating ? 'Updating...' : (asked ? 'Update anyway' : 'Update recommendations');
+        }
+        function pressUpdate() {
+            if (busy) return;   // a request is running (a removed chip, a mark): what waits is not known yet
+            if (holdsUpdateToAsk(STEER_KIND, pendingChangeCount(), noChangeAsked)) {
+                noChangeAsked = true;
+                noChangeAskedAt = performance.now();
+                logUiEvent('ui-event', { action: 'no-change-asked', source: CONFIG.steeringMode, trigger: roundTouched ? 'taken-back' : 'untouched' });
+                renderControlState();
+                renderMainButton();
+                return;
+            }
+            if (pressTooSoon(noChangeAsked, noChangeAskedAt, performance.now())) return;
+            runBusy(fetchAndRender);
+        }
+
         // The top bar's words and the fill of the thin bar under it (pure; unit-tested). The final list fills it.
         function roundStatus(partLabel, iteration, maxIter, final) {
             const round = final ? 'Final list' : `Round ${iteration} of ${maxIter}`;
@@ -567,11 +615,19 @@
                 const text = step === 'steer' ? '' : footStatusText(step, selectedOnScreen(), 0);
                 if (picked.textContent !== text) picked.textContent = text;
             }
+            if (pending > 0) roundTouched = true;
+            // the question about a round without change ends with the first change, and with the step
+            if (noChangeAsked && (pending > 0 || step !== 'steer')) {
+                noChangeAsked = false;
+                renderMainButton();
+            }
             const box = document.getElementById('foot-status');
             if (box) {
-                const text = (step === 'steer' && STEER_KIND !== 'C') ? footStatusText(step, 0, pending) : '';
+                const text = noChangeAsked ? noChangeText(CONFIG.steeringMode, roundTouched)
+                    : ((step === 'steer' && STEER_KIND !== 'C') ? footStatusText(step, 0, pending) : '');
                 if (box.textContent !== text) box.textContent = text;
-                box.classList.toggle('has-pending', !!text && pending > 0);
+                box.classList.toggle('has-pending', !noChangeAsked && !!text && pending > 0);
+                box.classList.toggle('is-asking-change', noChangeAsked);
             }
             const reset = document.getElementById('reset-all-btn');
             if (reset) reset.disabled = !somethingToReset();
@@ -597,8 +653,11 @@
         function renderMainButton() {
             const apply = document.getElementById('apply-btn');
             if (!apply) return;
-            const text = updating ? 'Updating...' : 'Update recommendations';
+            const text = mainButtonText(updating, noChangeAsked);
             if (apply.textContent !== text) apply.textContent = text;
+            // while the question stands, the button is described by its sentence (C's line is empty until then, and a
+            // live region that appears together with its text is not announced reliably)
+            if (noChangeAsked) apply.setAttribute('aria-describedby', 'foot-status'); else apply.removeAttribute('aria-describedby');
             apply.disabled = updating || !canRequestList() || textReading || isStudyLocked || isFinalIterationPending;
         }
 
@@ -1080,15 +1139,18 @@
         function titleWithoutYear(title) {
             return naturalTitle(title).replace(/\s*\(\d{4}\)\s*$/, '');
         }
-        // The read-only line: "More like A, B" and "Less like C", each part with the triangle and the colour of the bars;
-        // grey words when nothing is marked. The two parts are set apart by room and by their triangles, with no dot
-        // between them (the author, 2026-12-14: no generic separator dots on the page). One line: a long request scrolls
-        // sideways (the stylesheet). Pure; unit-tested.
+        // The read-only request: a row "More like" and a row "Less like", each with the triangle and the colour of the
+        // bars and with every movie as a tag of its own, framed like the tags of a text request (the author, 2026-12-29:
+        // easier to find one's way in than titles in a sentence); grey words when nothing is marked. No dot between the
+        // rows (the author, 2026-12-14). The tags go on in a further line when a row does not fit (the stylesheet). A
+        // tag is read-only: a mark is taken back on its movie or in Previous adjustments. Pure; unit-tested.
         function requestLineHtml(rows) {
             if (!rows || !rows.length) return '<span class="request-empty">No movies marked yet.</span>';
             const part = (dir, words) => {
                 const names = rows.filter(r => r.direction === dir).map(r => escapeText(titleWithoutYear(r.title)));
-                return names.length ? `<span class="request-part ${dir > 0 ? 'more' : 'less'}"><i class="tri ${dir > 0 ? 'up' : 'down'}" aria-hidden="true"></i><b>${words}</b> ${names.join(', ')}</span>` : '';
+                if (!names.length) return '';
+                const tags = names.map(n => `<span class="request-chip" role="listitem" title="${n}">${n}</span>`).join('');
+                return `<span class="request-part ${dir > 0 ? 'more' : 'less'}"><i class="tri ${dir > 0 ? 'up' : 'down'}" aria-hidden="true"></i><b>${words}</b><span class="request-chips" role="list">${tags}</span></span>`;
             };
             return part(1, 'More like') + part(-1, 'Less like');
         }
@@ -1715,6 +1777,8 @@
 
                 if (data.status === 'success') {
                     commitSentSnapshot(sentAdjustments, sentSnapshot);
+                    noChangeAsked = false;      // a new list, a new round: nothing is asked yet
+                    roundTouched = false;
                     controlHistory.length = 0;  // undo works within a round
                     refreshUndoButton();
                     listTextQuery = requestInForce;   // the status of line 2: what the new list was made with
@@ -1819,7 +1883,7 @@
             }
         }
 
-        document.getElementById('apply-btn').addEventListener('click', () => runBusy(fetchAndRender));
+        document.getElementById('apply-btn').addEventListener('click', pressUpdate);
         // The skip link goes to what the step asks for: the control in the steer step, else the main button (the control is inert).
         document.getElementById('skip-to-steering')?.addEventListener('click', event => {
             event.preventDefault();

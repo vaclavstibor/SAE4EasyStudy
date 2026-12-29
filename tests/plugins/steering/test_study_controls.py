@@ -217,11 +217,37 @@ def test_c_is_the_card_of_t_with_a_read_only_line_and_the_marks_are_on_the_cards
     assert 'id="sliders-container"' not in page and 'id="text-input"' not in page and 'type="range"' not in page
     for gone in ("example-stats", "sk-stat", "sk-ghost"):
         assert gone not in page
-    # the line: 40px, light grey, one line that scrolls sideways with a scrollbar the page draws (a Mac hides its own)
-    rule = CONTROLS[CONTROLS.index(".request-box {"):][:420]
-    for part in ("height: 40px;", "background: var(--bg);", "white-space: nowrap;", "overflow-x: auto;"):
+    # the box: at least 40px, light grey; "More like" and "Less like" are rows of their own, one under the other, and a
+    # row that does not fit goes on in a further line: nothing scrolls sideways (the author, 2026-12-29: the one line that
+    # scrolled hid one of the two parts)
+    rule = CONTROLS[CONTROLS.index(".request-box {"):]
+    rule = rule[:rule.index("}")]
+    for part in ("min-height: 40px;", "background: var(--bg);", "flex-direction: column;"):
         assert part in rule, part
-    assert ".request-box::-webkit-scrollbar { height: 7px; }" in CONTROLS and ".request-box::-webkit-scrollbar-thumb" in CONTROLS
+    for gone in ("white-space: nowrap", "overflow-x"):
+        assert gone not in rule, gone
+    assert not re.search(r"(?<!min-)height: 40px", rule)               # no fixed height: the box grows with its rows
+    assert ".request-box::-webkit-scrollbar" not in CONTROLS
+    row = CONTROLS[CONTROLS.index(".request-part {"):]
+    row = row[:row.index("}")]
+    assert "display: grid;" in row and "minmax(0, 1fr)" in row          # the tags take the rest of the row and wrap in it
+    # every movie is a tag in a frame, like the tags of a text request (the author, 2026-12-29): a row of tags wraps, a
+    # tag is never wider than its row, and it has the colours of its direction
+    tags = CONTROLS[CONTROLS.index(".request-chips {"):]
+    assert "flex-wrap: wrap;" in tags[:tags.index("}")]
+    chip = CONTROLS[CONTROLS.index(".request-chip {"):]
+    chip = chip[:chip.index("}")]
+    for part in ("max-width: 100%;", "text-overflow: ellipsis;", "border-radius: 999px;", "height: 26px;", "font-weight: 600;"):
+        assert part in chip, part
+    assert ".request-part.more .request-chip { background: var(--more-tint); color: var(--more); border-color: var(--more); }" in CONTROLS
+    assert ".request-part.less .request-chip { background: var(--less-tint); color: var(--less); border-color: var(--less); }" in CONTROLS
+    # the same frame and colours as the text request's tags
+    text_tag = CONTROLS[CONTROLS.index(".text-request-chip {"):]
+    text_tag = text_tag[:text_tag.index("}")]
+    for part in ("border-radius: 999px;", "font-size: 13px;", "font-weight: 600;", "border: 1px solid var(--line-strong);"):
+        assert part in text_tag and part in chip, part
+    # one row of tags is as tall as the empty box: 26px of tags and 2 x 6px of padding, inside a 1px border (40px)
+    assert "padding: 6px 10px;" in rule
     # the colours of the two parts are the colours of the bars
     assert ".request-part.more b, .request-part.more .tri { color: var(--more); }" in CONTROLS
     assert ".request-part.less b, .request-part.less .tri { color: var(--less); }" in CONTROLS

@@ -502,3 +502,30 @@ def test_a_text_request_sent_with_the_main_button_is_a_request_and_an_undo_is_no
     assert step_tree.steering_words([event("get-recommendations", implicit=True, changed=False)]) == ["1 text request found nothing"]
     facts = rec.record(main)
     assert "sent with the main button" in json.dumps(facts) and "re-applied" not in json.dumps(facts)
+
+
+def test_an_update_without_a_change_reads_in_plain_words():
+    """2026-12-29: the page asks before an update that changes nothing. The researcher reads the question as a step of its
+    own in the round's Steer group, and the round's summary names it; the list that follows says "nothing changed"."""
+    asked = {"type": "ui-event", "payload": {"action": "no-change-asked", "source": "text", "trigger": "untouched"}}
+    back = {"type": "ui-event", "payload": {"action": "no-change-asked", "source": "sliders", "trigger": "taken-back"}}
+    assert step_tree.step_class(asked) == "steer"
+    assert step_tree.steering_words([asked]) == ["asked about an update without a change"]
+    assert step_tree.steering_words([asked, back]) == ["asked about an update without a change (2 times)"]
+    # the question is no use of a control: a part or a steer step with nothing else still says "no control used"
+    assert step_tree.control_words([asked, back]) == []
+    assert step_tree.used_words([asked]) == ["no control used", "asked about an update without a change"]
+    moved = {"type": "ui-event", "payload": {"action": "slider-change", "feature_id": 3}}
+    assert step_tree.used_words([moved, asked]) == ["1 slider moved", "asked about an update without a change"]
+    assert step_tree.used_words([]) == ["no control used"]
+    # the records table: action, object (the interface), value (which sentence was shown)
+    assert steps.describe(asked, {}) == ("pressed Update without a change (asked first)", "text", "untouched")
+    # the participant's page
+    words = pv._Words(CONF, [0, 1], ["A", "B"], "direct", TITLES, False, None)
+    line = words(asked, T0)
+    assert line["text"] == "Pressed Update without a change: the page asked first"
+    assert line["detail"] == "nothing was moved, written or marked in the round"
+    assert words(back, T0)["detail"] == "a change was taken back, or a text request found nothing"
+    # the update that follows is its own step and says that nothing changed
+    update = {"type": "feature-adjustment", "payload": {"steering_changed": False}}
+    assert "nothing changed: the next list followed the same settings" in (words(update, T0)["detail"] or "")

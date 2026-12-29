@@ -198,6 +198,11 @@ class _Words:
                 text = "Removed the text request (×)"
             elif act == "suggestion-click":
                 text = "Clicked the suggestion %s" % _q(p.get("text"))
+            elif act == "no-change-asked":
+                # the press that the page held back (2026-12-29); the update that may follow is its own step
+                text = "Pressed Update without a change: the page asked first"
+                detail = {"untouched": "nothing was moved, written or marked in the round",
+                          "taken-back": "a change was taken back, or a text request found nothing"}.get(p.get("trigger"))
             else:
                 text = "Page event: %s" % act
         elif t == "slider-restored-from-history":

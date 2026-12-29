@@ -89,7 +89,24 @@ def is_prefill_record(s: dict) -> bool:
 # ---- summaries (from a group's own steps) -------------------------------------------------------------------------------
 
 
+def asked_words(steps_: List[dict]) -> List[str]:
+    """Update pressed with nothing waiting: the page asked first (2026-12-29). Not a use of a control; whether a list
+    followed is the round's own word ("nothing changed")."""
+    n = sum(1 for s in steps_ if s.get("type") == "ui-event" and _payload(s).get("action") == "no-change-asked")
+    return ["asked about an update without a change" + (" (%d times)" % n if n > 1 else "")] if n else []
+
+
 def steering_words(steps_: List[dict]) -> List[str]:
+    """What was done on the steer step: the controls (control_words), then the question about an update without a change."""
+    return control_words(steps_) + asked_words(steps_)
+
+
+def used_words(steps_: List[dict]) -> List[str]:
+    """As steering_words, with "no control used" when no control was used (the question alone is no use of a control)."""
+    return (control_words(steps_) or ["no control used"]) + asked_words(steps_)
+
+
+def control_words(steps_: List[dict]) -> List[str]:
     """What was done with the controls, in a few words per kind of action."""
     sliders, moves, searches, undo, restored = set(), 0, 0, 0, 0
     text, nothing, removed, marks, unmarked, resets = 0, 0, 0, 0, 0, 0
@@ -423,7 +440,7 @@ class _Outline:
         if level == "select":
             return selection_words(own) + (["confirmed"] if "preferences-approved" in types else ["not confirmed yet"])
         if level == "steer":
-            return steering_words(own) or ["no control used"]
+            return used_words(own)
         if level == "round":
             n_sel = selected_count(own)
             if part is not None and n_sel is not None:
@@ -467,7 +484,7 @@ class _Outline:
                 sel = "selected %s" % (" + ".join(str(x) for x in per_list) + (" = %d" % sum(per_list) if len(per_list) > 1 else ""))
             steer = [s for s in own if step_class(s) == "steer"]
             return [_plural(requests, "round") if requests else "no list request yet", sel,
-                    ", ".join(steering_words(steer)) or "no control used", _minutes(own) or "",
+                    ", ".join(used_words(steer)), _minutes(own) or "",
                     "finished early" if "block-finished-early" in types else ""]
         return []
 

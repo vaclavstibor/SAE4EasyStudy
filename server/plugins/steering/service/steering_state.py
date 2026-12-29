@@ -2,8 +2,9 @@
 
 The state that acts after a request is the cumulative slider values, the text request in force and the example
 marks of the block. If it equals the state that produced the previous list, the round changed nothing: the next
-list continues from the same settings and only skips the movies already shown in the block, and the page says so
-(``NO_CHANGE_MESSAGE``, the same words in every condition). Scoped by (study guid, block), like the text request.
+list continues from the same settings and only skips the movies already shown in the block. The answer carries
+``NO_CHANGE_MESSAGE``, which the study page does not show (the note left the page with its redesign); since
+2026-12-29 the page asks before such a request instead. Scoped by (study guid, block), like the text request.
 Keep free of heavy imports.
 """
 
@@ -15,7 +16,7 @@ from flask import session
 
 SESSION_KEY = "steering_state_at_last_list"
 
-#: Shown above a list that follows a round without any change (participant-visible wording).
+#: Sent with a list that follows a round without any change. The study page does not show it.
 NO_CHANGE_MESSAGE = (
     "Nothing was changed in this round, so this list follows the same settings as the previous one. "
     "It only shows movies you have not seen yet in this approach."

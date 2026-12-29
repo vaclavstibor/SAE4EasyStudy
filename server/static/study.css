@@ -549,6 +549,9 @@ body.is-busy .steering-panel, body.is-busy .recs-panel, body.is-busy .prev-adjus
 .foot-status { flex: none; font-size: 14px; color: var(--muted); white-space: nowrap; }
 .foot-status:empty { display: none; }
 .foot-status.has-pending { color: var(--ink); font-weight: 600; }
+/* Update pressed with nothing changed in the round: the sentence that says so, beside the button that now reads
+   "Update anyway" (the author, 2026-12-29) */
+.foot-status.is-asking-change { color: var(--warn); font-weight: 600; }
 .finish-confirm { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; color: var(--ink); }
 .step-line.is-asking .foot-status, .step-line.is-asking #finish-early-btn, .step-line.is-asking #apply-btn { display: none; }
 .toast-container {
@@ -674,19 +677,22 @@ body.is-busy .steering-panel, body.is-busy .recs-panel, body.is-busy .prev-adjus
 /* the hint under the request box of T, as wide as the box: the box and Apply share a row, the hint has the box's column */
 .text-steering .ctl-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 5px; }
 .ctl-hint { grid-column: 1; margin: 0; font-size: 12.5px; line-height: 1.35; font-style: italic; color: var(--muted); }
-/* C: the request as one read-only line on a light grey ground. A request that does not fit stays on one line and
-   scrolls sideways; its scrollbar is drawn by the page, so it shows on a Mac too (a system scrollbar hides there). */
+/* C: the request, read-only, on a light grey ground: "More like" on its own row and "Less like" on the row under it
+   (the author, 2026-12-29: one line that scrolled sideways hid one of the two), every movie a tag of its own, framed
+   and coloured like the tags of a text request. Tags that do not fit go on in a further line; nothing scrolls. The
+   card stands under the list, so its height moves no movie. One row of tags is as tall as the empty box (40px). */
 .request-box {
-    flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 20px; padding: 0 10px;
-    border: 1px solid var(--line); border-radius: var(--r-s); background: var(--bg); color: var(--ink); font-size: 14px;
-    white-space: nowrap; overflow-x: auto; overflow-y: hidden;
+    flex: 1; min-width: 0; min-height: 40px; display: flex; flex-direction: column; justify-content: center; gap: 6px;
+    padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--bg); color: var(--ink);
+    font-size: 14px; line-height: 1.4;
 }
-.request-box::-webkit-scrollbar { height: 7px; }
-.request-box::-webkit-scrollbar-track { background: transparent; }
-.request-box::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--tick); }
-@supports not selector(::-webkit-scrollbar) { .request-box { scrollbar-width: thin; scrollbar-color: var(--tick) transparent; } }
-.request-part { display: inline-flex; flex: none; align-items: center; gap: 5px; }
-.request-part b { font-weight: 600; }
+.request-part { display: grid; grid-template-columns: 9px 68px minmax(0, 1fr); column-gap: 6px; align-items: start; }
+.request-part .tri { margin-top: 9.5px; }   /* in the middle of the first line of tags (26px), also when they take more lines */
+.request-part b { font-weight: 600; white-space: nowrap; line-height: 26px; }
+.request-chips { display: flex; flex-wrap: wrap; gap: 5px 6px; min-width: 0; }
+.request-chip { max-width: 100%; height: 26px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 13px; font-weight: 600; line-height: 24px; }
+.request-part.more .request-chip { background: var(--more-tint); color: var(--more); border-color: var(--more); }
+.request-part.less .request-chip { background: var(--less-tint); color: var(--less); border-color: var(--less); }
 .request-part.more b, .request-part.more .tri { color: var(--more); }
 .request-part.less b, .request-part.less .tri { color: var(--less); }
 .request-empty { color: var(--faint); }

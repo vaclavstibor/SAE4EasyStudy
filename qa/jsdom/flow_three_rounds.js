@@ -1,4 +1,4 @@
-const { load, tick, recs } = require('./lib.js');
+const { load, tick, recs, update } = require('./lib.js');
 (async () => {
   for (const k of ['S', 'T', 'C']) {
     console.log('=== ' + k);
@@ -25,7 +25,7 @@ const { load, tick, recs } = require('./lib.js');
     for (const r of [2, 3]) {
       p.qa('.rec-card')[0].click(); await tick(); p.q('#approve-preferences-btn').click(); await tick();
       log('list ' + r + ' steer');
-      p.q('#apply-btn').click(); await tick(60); log('after update ' + r);
+      await update(p); log('after update ' + r);   // nothing is changed in these rounds: the page asks, then updates
     }
     p.qa('.rec-card')[0].click(); await tick(); log('final: card click');
     p.q('#approve-preferences-btn').click(); await tick(); log('final confirmed; nav=' + p.nav.length);
