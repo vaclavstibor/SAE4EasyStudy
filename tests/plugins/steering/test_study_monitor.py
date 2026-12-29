@@ -129,6 +129,39 @@ def test_the_flag_route(env):
     assert client.get("/sae_steering/study-monitor/g1").get_json()["totals"]["test"] == 1
 
 
+def test_the_prolific_code_can_be_set_changed_and_cleared_after_creation(env):
+    """Author, 2026-12-29: Prolific gives its code when the study is set up there, possibly after the direct
+    participants started; only this one key of the stored settings changes, and the dashboard shows the field."""
+    from server.platform.persistence.base_models import UserStudy
+    from server.plugins.steering.service import channel
+
+    def stored():
+        db.session.expire_all()
+        return json.loads(UserStudy.query.filter(UserStudy.guid == "g1").one().settings)
+
+    client, url = env.test_client(), "/sae_steering/study/g1/prolific-code"
+    before = stored()
+    assert "prolific_code" not in before
+
+    def post(code):
+        return client.post(url, data=json.dumps({"prolific_code": code}), content_type="application/json")
+
+    r = post("  C1AB2CD3 ")
+    assert r.get_json() == {"status": "ok", "prolific_code": "C1AB2CD3",
+                            "completion_url": channel.completion_url("C1AB2CD3")}
+    assert stored() == {**before, "prolific_code": "C1AB2CD3"}  # nothing else of the settings moved
+    assert post("my-own_code9").get_json()["prolific_code"] == "my-own_code9"  # changed
+    for bad in ("two words", "a/b", "x" * 65, "ž"):
+        assert post(bad).status_code == 400
+    for body in ("[1]", "{}", '{"prolific_code": 7}', "not json"):  # a body without the string is refused too
+        assert client.post(url, data=body, content_type="application/json").status_code == 400
+    assert stored()["prolific_code"] == "my-own_code9"  # a refused value changes nothing
+    assert post("").get_json() == {"status": "ok", "prolific_code": None, "completion_url": None}  # cleared
+    assert stored() == before
+    assert client.post("/sae_steering/study/nope/prolific-code", data=json.dumps({"prolific_code": "A1"}),
+                       content_type="application/json").status_code == 404
+
+
 def test_preview_starts_a_fresh_test_participation_with_the_approach_first(env, monkeypatch):
     from server.plugins.steering.routes import study
 

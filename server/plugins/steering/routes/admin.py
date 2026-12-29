@@ -109,6 +109,50 @@ def study_monitor_view(guid):
         return jsonify({"error": "Study not found"}), 404
 
 
+PROLIFIC_CODE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+@bp.route("/study/<guid>/prolific-code", methods=["POST"])
+@study_required(JSON, by_guid_arg(PLUGIN_NAME))
+def set_prolific_code(guid):
+    """Set, change or clear the study's Prolific completion code after the study was created (author, 2026-12-29):
+    Prolific gives its code when the study is set up there, which may be days after the direct participants started.
+    Only this one key of the stored settings changes. The code is read when a participant reaches the final page
+    (participant_flow.finish, study.join), so it holds for everyone who finishes after the change. The anonymised
+    export and the analysis do not read it; the researcher's pages do (results/analytics.py, participant_view.py),
+    and they word every finished Prolific participation by the code stored now, not by the one it finished with."""
+    import json
+
+    import flask
+
+    from server.platform.persistence.db import db
+
+    from ..service import channel
+
+    study = flask.g.study
+    if study is None:
+        return jsonify({"error": "Study not found"}), 404
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("prolific_code"), str):
+        return jsonify({"error": "prolific_code must be a string; an empty string clears the code."}), 400
+    code = data["prolific_code"].strip()
+    if code and not PROLIFIC_CODE.fullmatch(code):
+        return jsonify({"error": "The code may hold letters, digits, - and _ only (at most 64)."}), 400
+    try:
+        settings = json.loads(study.settings or "{}")
+    except ValueError:
+        settings = None
+    if not isinstance(settings, dict):
+        return jsonify({"error": "The stored settings of this study cannot be read."}), 500
+    if code:
+        settings["prolific_code"] = code
+    else:
+        settings.pop("prolific_code", None)
+    study.settings = json.dumps(settings)
+    db.session.commit()
+    return jsonify({"status": "ok", "prolific_code": code or None, "completion_url": channel.completion_url(code)})
+
+
 @bp.route("/participation/<int:participation_id>/flag", methods=["POST"])
 @study_required(JSON, by_participation_arg("participation_id", PLUGIN_NAME), "Participation not found")
 def flag_participation(participation_id):

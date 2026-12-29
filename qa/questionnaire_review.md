@@ -32,16 +32,16 @@ There are no right or wrong answers. It takes about 30 to 35 minutes. Please do 
 
 Please check the informed consent declaration and only continue with the study if you agree with it:
 
-- I familiarized myself with the aim and targets of the research project and I do not mind to contribute on it (e.g., the research topic does not go against my beliefs etc.). I agree that authors of the project may utilize my (anonymous) responses and my demographic data while presenting research outcomes - e.g. in scientific papers. I do not require any monetary compensation for my participation in the research.
-- We (study authors) will never publish data that could breach your identity (we do not have such data anyway:-). We also neither share your contact details to third parties nor disclose it publicly. In the prospective paper, we would like to publish an anonymized dataset of user responses. The dataset should contain following information:
+- I familiarized myself with the aim and targets of the research project and I do not mind to contribute on it (e.g., the research topic does not go against my beliefs etc.). I agree that authors of the project may utilize my (anonymous) responses and my demographic data while presenting research outcomes - e.g. in scientific papers.
+- We (study authors) will never publish data that could breach your identity (we do not have such data anyway). We also neither share your contact details to third parties nor disclose it publicly. In the prospective paper, we would like to publish an anonymized dataset of user responses. The dataset should contain following information:
 - randomly generated ID of the participant (i.e. UID = 468201)
 - demographic data of the participant (e.g., age group, education, movie consumption frequency)
 - participant's interactions (clicks, steering settings)
 - participant's responses to questionnaires
 - In the released dataset, there will be no mapping between the ID of the user and their true identity (we do not have such data anyway).
-- You can stop your participation at any time (just close the browser window:-).
+- You can stop your participation at any time (just close the browser window).
 - You can always revert your consent to use your data - just write to us an email with your details (your participant code, shown on this page and on the final page, time when you started participation etc.).
-- Any disputes (hopefully, none should arise:-) will be governed by the law and jurisdiction of Czech Republic.
+- Any disputes (hopefully, none should arise) will be governed by the law and jurisdiction of Czech Republic.
 Your participant code: (a code is shown here)
 
 Confirmation required before you can continue
@@ -176,9 +176,9 @@ Your goal: (the participant's one goal)
 
 You steered by moving sliders.
 
-Round 1 · Example Movie One
+Round 1: Example Movie One
 
-Final list · Example Movie Two
+Final list: Example Movie Two
 
 
 #### Approach B
@@ -192,7 +192,7 @@ You did not select a movie in this part.
 
 You steered by marking movies as more or less like this.
 
-Round 2 · Example Movie Three
+Round 2: Example Movie Three
 
 
 **Which approach?**
@@ -267,9 +267,9 @@ Your goal: (the participant's one goal)
 
 You steered by moving sliders.
 
-Round 1 · Example Movie One
+Round 1: Example Movie One
 
-Final list · Example Movie Two
+Final list: Example Movie Two
 
 
 #### Approach B
@@ -283,7 +283,7 @@ You did not select a movie in this part.
 
 You steered by marking movies as more or less like this.
 
-Round 2 · Example Movie Three
+Round 2: Example Movie Three
 
 
 **Which approach?**

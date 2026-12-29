@@ -37,6 +37,7 @@ Minimum required set for a first deploy:
 | `SAE_MODEL_RELEASE_TAG` | `v2.0` |
 | `STUDY_AUTHOR_NAME` | your name |
 | `STUDY_AUTHOR_CONTACT` | your e-mail |
+| `ADMIN_PASSWORD` | optional: the administrator's password. When set, the account `ADMIN_EMAIL` (default `admin@admin.com`) signs in with it after the next start; the account must exist (the first sign-up makes it) |
 
 > For private releases add `GITHUB_TOKEN=<PAT>`.
 

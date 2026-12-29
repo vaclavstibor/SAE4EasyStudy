@@ -102,7 +102,8 @@ CONSENT_COMPENSATION = {
         "I do not require any further monetary compensation for my participation in the research beyond what "
         "has been offered via the Prolific.com service."
     ),
-    DIRECT: "I do not require any monetary compensation for my participation in the research.",
+    # Direct participants are unpaid volunteers; the consent says nothing about payment (author, 2026-12-29).
+    DIRECT: "",
 }
 CONSENT_WITHDRAWAL = {
     PROLIFIC: (

@@ -125,6 +125,18 @@ cd /app
 echo "Initializing database schema..."
 python /app/server/scripts/init_db.py
 
+# The administrator's password from the environment (author, 2026-12-29). With ADMIN_PASSWORD set, the existing account
+# ADMIN_EMAIL (default admin@admin.com) signs in with that password after every start; without it nothing is touched
+# (server/scripts/set_password.py). A failure (no such account, a password the login form would refuse) is said loudly
+# and does not stop the server: a running study must not go down over the researcher's login; neither does a step
+# that hangs (a locked row, a database that stops answering), which ends after a minute. The variable is then
+# dropped, so the server process does not carry the password.
+if [ -n "${ADMIN_PASSWORD:-}" ]; then
+  timeout 60 python /app/server/scripts/set_password.py \
+    || echo "WARNING: the administrator's password was NOT set from ADMIN_PASSWORD (see the line above)." >&2
+fi
+unset ADMIN_PASSWORD
+
 # --keep-alive: the host's proxy keeps its connection to the app open and sends the participant's next request on it.
 # gunicorn's default closes an idle connection after 2 s; a request sent in that instant is answered 502 by the proxy,
 # and a POST is not sent again. Rehearsal on the server, 2026-12-28: all six logged 502 answers followed a pause of

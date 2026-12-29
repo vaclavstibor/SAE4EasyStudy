@@ -159,6 +159,146 @@ def test_make_admin_runs_as_the_documented_command(accounts_db):
     assert admins()["researcher@example.org"] is True
 
 
+# ---- the administrator's password from the environment (author, 2026-12-29) ----------------------------------------
+
+
+def _stored_passwords(url):
+    import sqlite3
+
+    con = sqlite3.connect(url[len("sqlite:///"):])
+    try:
+        return dict(con.execute('select email, password from "user"').fetchall())
+    finally:
+        con.close()
+
+
+def test_set_password_sets_an_existing_accounts_password_from_the_environment(accounts_db, capsys, monkeypatch):
+    from werkzeug.security import check_password_hash
+
+    from server.scripts import set_password
+
+    url, admins = accounts_db
+    before = _stored_passwords(url)
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    monkeypatch.delenv("ADMIN_EMAIL", raising=False)
+    # nothing usable in the environment, or no such account: nothing changes
+    assert set_password.main(["researcher@example.org"]) == 2
+    monkeypatch.setenv("ADMIN_PASSWORD", "   ")
+    assert set_password.main(["researcher@example.org"]) == 2
+    monkeypatch.setenv("ADMIN_PASSWORD", "five5")  # the login form would refuse it
+    assert set_password.main(["researcher@example.org"]) == 2
+    monkeypatch.setenv("ADMIN_PASSWORD", "x" * 129)
+    assert set_password.main(["researcher@example.org"]) == 2
+    monkeypatch.setenv("ADMIN_PASSWORD", "a-good-Pass9")
+    assert set_password.main(["nobody@example.org"]) == 1
+    assert set_password.main([]) == 1  # the default account, admin@admin.com, is not in this database
+    assert _stored_passwords(url) == before
+    capsys.readouterr()
+
+    # set: the blanks around the value are dropped, only this account's password changes, nothing secret is printed
+    monkeypatch.setenv("ADMIN_PASSWORD", "  a-good-Pass9 \n")
+    assert set_password.main(["researcher@example.org"]) == 0
+    said = capsys.readouterr()
+    stored = _stored_passwords(url)
+    assert check_password_hash(stored["researcher@example.org"], "a-good-Pass9")
+    assert not check_password_hash(stored["researcher@example.org"], "a-good-Pass8")
+    assert stored["researcher@example.org"].startswith("pbkdf2:sha256:")
+    assert stored["admin@example.com"] == before["admin@example.com"]
+    assert admins() == {"admin@example.com": True, "researcher@example.org": False}  # no other field moved
+    assert "was set from ADMIN_PASSWORD" in said.out
+    for secret in ("a-good-Pass9", stored["researcher@example.org"]):
+        assert secret not in said.out and secret not in said.err
+
+    # the same value again (every later start of the server): nothing is written
+    assert set_password.main(["researcher@example.org"]) == 0
+    assert "nothing changed" in capsys.readouterr().out
+    assert _stored_passwords(url) == stored
+
+    # the account can come from ADMIN_EMAIL; a new value replaces the old one
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@example.com")
+    monkeypatch.setenv("ADMIN_PASSWORD", "Another-one-7")
+    assert set_password.main([]) == 0
+    after = _stored_passwords(url)
+    assert check_password_hash(after["admin@example.com"], "Another-one-7")
+    assert after["researcher@example.org"] == stored["researcher@example.org"]
+
+
+def test_set_password_prints_no_hash_when_the_database_refuses_the_write(accounts_db, capsys, monkeypatch):
+    """The driver's error message lists the values of the statement, the new hash among them: only its kind is said."""
+    from server.platform.persistence.db import db
+    from server.scripts import set_password
+
+    url, _ = accounts_db
+    before = _stored_passwords(url)
+
+    def refused():
+        raise RuntimeError("UPDATE user SET password=? [parameters: ('pbkdf2:sha256:1$salt$feed', 'researcher')]")
+
+    monkeypatch.setattr(db.session, "commit", refused, raising=False)
+    monkeypatch.setenv("ADMIN_PASSWORD", "a-good-Pass9")
+    assert set_password.main(["researcher@example.org"]) == 3
+    said = capsys.readouterr()
+    assert "the database refused the write (RuntimeError)" in said.err
+    assert "pbkdf2" not in said.out + said.err and "a-good-Pass9" not in said.out + said.err
+    monkeypatch.undo()
+    assert _stored_passwords(url) == before
+
+
+def test_set_password_runs_as_the_start_script_runs_it_and_the_stored_hash_matches_the_new_password(accounts_db):
+    from werkzeug.security import check_password_hash
+
+    url, _ = accounts_db
+    env = dict(os.environ, DATABASE_URL=url, ADMIN_PASSWORD="Start-script-pass-1", ADMIN_EMAIL="researcher@example.org")
+    done = subprocess.run([sys.executable, str(REPO / "server/scripts/set_password.py")],
+                          cwd=str(REPO), env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "the password of researcher@example.org was set from ADMIN_PASSWORD" in done.stdout
+    assert "Start-script-pass-1" not in done.stdout + done.stderr
+    # the check the login route makes on the stored value (auth/routes.py, login_post)
+    assert check_password_hash(_stored_passwords(url)["researcher@example.org"], "Start-script-pass-1")
+
+
+def _password_block():
+    text = (REPO / "server/docker-entrypoint.sh").read_text(encoding="utf-8")
+    block = text[text.index('if [ -n "${ADMIN_PASSWORD:-}" ]; then'):]
+    return text, block[:block.index("unset ADMIN_PASSWORD") + len("unset ADMIN_PASSWORD")]
+
+
+def test_the_start_script_sets_the_password_only_when_the_variable_is_set():
+    text, block = _password_block()
+    assert "timeout 60 python /app/server/scripts/set_password.py" in block  # a step that hangs ends after a minute
+    assert "ADMIN_PASSWORD}" not in block.replace('"${ADMIN_PASSWORD:-}"', "")  # the value is never echoed or passed
+    # after the schema exists, before the server starts
+    assert text.index("init_db.py") < text.index(block) < text.index("exec python -m gunicorn")
+
+
+@pytest.mark.parametrize("variable, python_exit, called, warned", [
+    ("secret-value", 0, True, False),   # set: the script runs
+    ("secret-value", 1, True, True),    # the script fails: a warning, and the start goes on
+    (None, 0, False, False),            # not set: the script is not called
+])
+def test_the_start_scripts_password_block_never_stops_the_start(tmp_path, variable, python_exit, called, warned):
+    """The block itself, run by a shell as the start script runs it (set -eu), with stand-ins for python and timeout."""
+    _, block = _password_block()
+    marker = tmp_path / "called"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python").write_text("#!/bin/sh\n: > '%s'\nexit %d\n" % (marker, python_exit), encoding="utf-8")
+    (bin_dir / "timeout").write_text('#!/bin/sh\nshift\nexec "$@"\n', encoding="utf-8")  # macOS has no timeout
+    for stand_in in bin_dir.iterdir():
+        stand_in.chmod(0o755)
+    env = {"PATH": "%s:%s" % (bin_dir, os.environ.get("PATH", "/usr/bin:/bin"))}
+    if variable is not None:
+        env["ADMIN_PASSWORD"] = variable
+    done = subprocess.run(["sh", "-eu", "-c", block + '\necho "after=${ADMIN_PASSWORD-gone}"'],
+                          env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "after=gone"  # the server process does not carry the password
+    assert marker.exists() is called
+    assert ("WARNING" in done.stderr) is warned
+    assert "secret-value" not in done.stdout + done.stderr
+
+
 # ---- the secret key ---------------------------------------------------------------------------------------------
 
 

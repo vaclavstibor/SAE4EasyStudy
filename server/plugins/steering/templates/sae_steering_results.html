@@ -30,6 +30,15 @@
                 <p>{% if named %}{{ study.design }}, {% endif %}created <time data-format="date" datetime="{{ study.created }}">{{ (study.created or '')[:10] }}</time>{% if study.ready %}, link <a class="link-code" href="{{ study.join_url }}" target="_blank" rel="noopener" title="Open the participant link: {{ study.join_url }}">…/join?guid={{ study.guid[:8] }}…{{ study.guid[-4:] }}</a>{% endif %}</p>
                 <p class="setup-lines" id="study-setup">{% for line in study.setup_lines %}<span>{{ line }}</span>{% endfor %}</p>
                 {% if study.status.key == 'error' %}<p class="err">The set-up failed: {{ study.error_line }}</p>{% endif %}
+                {% if study.ready %}
+                {# the Prolific completion code can be set or changed after creation (author, 2026-12-29) #}
+                <p class="setup-lines" id="prolific-code-row">
+                    <label for="prolific-code" title="Participants who come from Prolific are sent back with this code when they finish. Enter the same code in the study on Prolific. A change holds for everyone who finishes after it.">Prolific completion code</label>
+                    <input type="text" class="input" id="prolific-code" maxlength="64" size="14" autocomplete="off" placeholder="none" value="{{ study.config.prolific_code or '' }}">
+                    <button type="button" class="btn small" id="prolific-code-save">Save</button>
+                    <span id="prolific-code-note" role="status"></span>
+                </p>
+                {% endif %}
             </div>
             <div class="head-actions">
                 <button type="button" class="btn" id="copy-link" {% if not study.ready %}disabled title="The link works once the study is set up"{% endif %}>Copy participant link</button>
@@ -286,6 +295,33 @@
             });
         }
         renderToggle(false);
+
+        // ---- the Prolific completion code: set, change or clear it after the study was created ----------------
+        const codeSave = document.getElementById("prolific-code-save");
+        if (codeSave) codeSave.addEventListener("click", async () => {
+            const note = document.getElementById("prolific-code-note");
+            note.textContent = "Saving…";
+            let res, body = {};
+            try {
+                res = await fetch("{{ url_for('sae_steering.set_prolific_code', guid=guid) }}", {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+                    body: JSON.stringify({ prolific_code: document.getElementById("prolific-code").value }),
+                });
+                body = await res.json().catch(() => ({}));
+            } catch (e) {
+                note.textContent = "Not saved (no connection).";
+                return;
+            }
+            if (res.ok) {
+                document.getElementById("prolific-code").value = body.prolific_code || "";
+                note.textContent = body.prolific_code
+                    ? "Saved. Whoever finishes from now on is sent back to Prolific with this code."
+                    : "Saved: no code.";
+            } else {
+                note.textContent = "Not saved: " + (body.error || "HTTP " + res.status);
+            }
+        });
 
         // ---- the four figures, from the monitor (and the attention checks of the finished) ----------------------
         function attentionThreshold(rows) {

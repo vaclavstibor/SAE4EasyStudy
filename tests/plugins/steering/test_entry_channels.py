@@ -46,7 +46,8 @@ SETTINGS = {
     "prolific_code": "C0DE1234",
 }
 PROLIFIC_SENTENCES = (channel.CONSENT_COMPENSATION["prolific"], channel.CONSENT_WITHDRAWAL["prolific"])
-DIRECT_SENTENCES = (channel.CONSENT_COMPENSATION["direct"], channel.CONSENT_WITHDRAWAL["direct"])
+# the direct path has no sentence on payment since 2026-12-29 (unpaid volunteers); only non-empty sentences are compared
+DIRECT_SENTENCES = tuple(s for s in (channel.CONSENT_COMPENSATION["direct"], channel.CONSENT_WITHDRAWAL["direct"]) if s)
 
 
 @pytest.fixture()
@@ -123,6 +124,7 @@ def test_exactly_two_consent_sentences_differ_between_the_channels():
     for sentence in PROLIFIC_SENTENCES:
         assert sentence not in src
     assert channel.CONSENT_COMPENSATION["prolific"].endswith("via the Prolific.com service.")
+    assert channel.CONSENT_COMPENSATION["direct"] == ""  # unpaid volunteers: no sentence on payment
     assert "Prolific identifier" in channel.CONSENT_WITHDRAWAL["prolific"]
     assert "participant code" in channel.CONSENT_WITHDRAWAL["direct"]
 

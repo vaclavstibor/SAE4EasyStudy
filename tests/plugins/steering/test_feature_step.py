@@ -287,7 +287,7 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     old = json.loads((qa / "study_s_t_c.json").read_text(encoding="utf-8"))
     new = json.loads((qa / "study_s_t_c_feature.json").read_text(encoding="utf-8"))
     comment = new.pop("_comment")
-    assert "Step approved on 2026-12-10" in comment and "NOT frozen" in comment
+    assert "Step approved on 2026-12-10" in comment and "fixes this file by its checksum" in comment
     assert new.pop("num_sliders") == 16  # the code's default made explicit
     assert new.pop("slider_step_norm") == ETA and new.pop("reranking_strategy") == "latent-feature"
     assert new.pop("step_per_action") is True
@@ -319,6 +319,18 @@ def test_the_proposed_study_config_is_the_old_one_with_the_feature_step():
     named = "The approaches are called the Slider Approach, the Textual Approach and the Example Approach."
     lettered = "The approaches are called Approach A, Approach B and Approach C."
     assert named in new["text_overrides"]["study_intro"] and lettered in old["text_overrides"]["study_intro"]
+    # the announced time (author, 2026-12-29): 25 to 30 minutes in the study's file; the earlier files keep 30 to 35
+    assert new.pop("time_estimate") == "about 25 to 30 minutes" and old.pop("time_estimate") == "about 30 to 35 minutes"
+    assert "It takes about 25 to 30 minutes." in new["text_overrides"]["study_intro"]
+    # two sentences on the task and the catalogue (author, 2026-12-29), in the study's file only
+    note = ("<p>This is a recommender, not a search engine: you are not looking for one particular movie. "
+            "We are interested in what each approach recommends once you have told it what you want. "
+            "The catalogue of movies is limited, so a title you know may be missing; this is by design, so please do "
+            "not let it put you off.</p>")
+    assert new["text_overrides"]["study_intro"].count(note) == 1
+    new["text_overrides"]["study_intro"] = new["text_overrides"]["study_intro"].replace(note, "")
+    new["text_overrides"]["study_intro"] = new["text_overrides"]["study_intro"].replace(
+        "It takes about 25 to 30 minutes.", "It takes about 30 to 35 minutes.")
     new["text_overrides"]["study_intro"] = new["text_overrides"]["study_intro"].replace(named, lettered)
     assert new == old
 
@@ -345,6 +357,18 @@ def test_the_config_with_the_earlier_catalogue_differs_in_the_catalogue_only():
     named = "The approaches are called the Slider Approach, the Textual Approach and the Example Approach."
     lettered = "The approaches are called Approach A, Approach B and Approach C."
     assert named in new["text_overrides"]["study_intro"] and lettered in earlier["text_overrides"]["study_intro"]
+    # the announced time (author, 2026-12-29): 25 to 30 minutes in the study's file; the earlier files keep 30 to 35
+    assert new.pop("time_estimate") == "about 25 to 30 minutes" and earlier.pop("time_estimate") == "about 30 to 35 minutes"
+    assert "It takes about 25 to 30 minutes." in new["text_overrides"]["study_intro"]
+    # two sentences on the task and the catalogue (author, 2026-12-29), in the study's file only
+    note = ("<p>This is a recommender, not a search engine: you are not looking for one particular movie. "
+            "We are interested in what each approach recommends once you have told it what you want. "
+            "The catalogue of movies is limited, so a title you know may be missing; this is by design, so please do "
+            "not let it put you off.</p>")
+    assert new["text_overrides"]["study_intro"].count(note) == 1
+    new["text_overrides"]["study_intro"] = new["text_overrides"]["study_intro"].replace(note, "")
+    new["text_overrides"]["study_intro"] = new["text_overrides"]["study_intro"].replace(
+        "It takes about 25 to 30 minutes.", "It takes about 30 to 35 minutes.")
     new["text_overrides"]["study_intro"] = new["text_overrides"]["study_intro"].replace(named, lettered)
     assert new == earlier
 

@@ -135,6 +135,9 @@ ROUTES = {
                                              lambda t: "/sae_steering/participation/%s/flag" % t["pid"],
                                              body=lambda t: {"flag": "test", "value": False}),
     "sae_steering.study_monitor_view": study(STUDY_JSON, 200, lambda t: "/sae_steering/study-monitor/%s" % _guid(t)),
+    "sae_steering.set_prolific_code": study(STUDY_JSON, 200,
+                                            lambda t: "/sae_steering/study/%s/prolific-code" % _guid(t),
+                                            body=lambda t: {"prolific_code": "CODE1"}),
     "sae_steering.initialize": study(
         STUDY_PAGE, 302, lambda t: "/sae_steering/initialize?guid=%s&continuation_url=/administration" % _guid(t)),
     "sae_steering.dispose": study(STUDY_JSON, 200, lambda t: "/sae_steering/dispose?guid=%s" % _guid(t)),
@@ -460,7 +463,25 @@ def test_another_researcher_cannot_close_delete_flag_or_reopen_a_study(world):
         assert send(world, who, "POST", "/sae_steering/participation/%s/flag" % pid,
                     {"flag": "withdrawn", "value": True})[0] in (401, 404)
         assert send(world, who, "DELETE", "/sae_steering/dispose?guid=%s" % guid)[0] in (401, 404)
+        assert send(world, who, "POST", "/sae_steering/study/%s/prolific-code" % guid,
+                    {"prolific_code": "X1"})[0] in (401, 404)
     assert state() == before
+
+    # the Prolific completion code (author, 2026-12-29): the refused requests above stored nothing; the creator's
+    # change is stored, the dashboard shows it in its field, and clearing it leaves the settings as they were
+    def settings():
+        with world["app"].app_context():
+            return json.loads(UserStudy.query.filter(UserStudy.id == sid).one().settings)
+
+    code_url, kept = "/sae_steering/study/%s/prolific-code" % guid, settings()
+    assert kept.get("prolific_code") != "X1"
+    assert send(world, CREATOR, "POST", code_url, {"prolific_code": "MYCODE7"})[0] == 200
+    assert settings() == {**kept, "prolific_code": "MYCODE7"}
+    page = send(world, CREATOR, "GET", "/sae_steering/results?guid=%s" % guid)[2].decode("utf-8")
+    assert 'id="prolific-code"' in page and 'value="MYCODE7"' in page and 'id="prolific-code-save"' in page
+    assert code_url in page
+    assert send(world, CREATOR, "POST", code_url, {"prolific_code": kept.get("prolific_code") or ""})[0] == 200
+    assert settings() == kept
     # closing the study, then an initialize of another plugin with its guid (was open to anyone): it stays closed
     assert send(world, CREATOR, "POST", "/user-study-active", {"user_study_id": sid, "active": False})[0] == 200
     for who in WHO:
